@@ -26,7 +26,7 @@ const overview=['comparison','gps.overview','gps.history','periods','weekly','ar
 const sections=[overview,['gps.daily_activity','timeline','gps.start_finish','gps.concentration','gps.visit_details','gps.other_stops','gps.travel_store_time','gps.schedule_comparison','gps.review_flags','gps.missing_dates','by_subject'],
   ['gps.store_summary','store_subjects','gps.visit_details','gps.repeat_visits','gps.concentration','gps.short_visits','gps.other_assignments'],
   ['other_summary','gps.other_stops','gps.supply_stops'],['gps.schedule_comparison','gps.other_assignments'],
-  ['gps.overview','gps.history','weekly','gps.travel_store_time','gps.mileage','timeline'],
+  ['gps.overview','gps.history','weekly','gps.daily_activity','gps.travel_store_time','gps.mileage','timeline'],
   ['gps.review_flags','gps.management_notes','gps.missing_dates','gps.coverage','calendar'],[],[]]
 const cards=[
   ['Coverage and workdays',{expected_days:1,observed_days:1,covered_days:6,review_days:6}],
@@ -39,7 +39,7 @@ const primary='date weekday start end number employee vehicle store_number locat
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
 const show=(k,v)=>v==null||v===''?'Unavailable':typeof v==='boolean'?v?'Yes':'No':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:2})+(k.endsWith('_percent')?'%':''):String(v)
-const clean={session_id:'',event_id:'',sort:'',focus:''}
+const clean={timeline_kind:'',session_id:'',event_id:'',sort:'',focus:''}
 
 function MapPanel({points,route}){
   const all=points.map((row,i)=>({...row,id:i+1,latitude:row.lat,longitude:row.lon,store_number:row.store_number||row.location||'Stop'}))
@@ -136,7 +136,7 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
   const priority={
     comparison:'employee vehicle travel_percent driving_target travel_ratio_minutes denominator_minutes omitted_travel_days miles unique_stores visits coverage',
     'gps.history':'start end travel_percent travel_ratio_minutes denominator_minutes driving_target miles unique_stores coverage',
-    timeline:'number kind start end minutes miles location address employee vehicle match match_meters',
+    timeline:'number kind start end minutes miles excluded location address employee vehicle match match_meters',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
     'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
     'gps.daily_activity':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
@@ -161,7 +161,11 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
   const chart=['gps.history','gps.daily_activity','weekly','comparison','gps.repeat_visits'].includes(id)
   return <Panel title={title} subtitle={total+' records'} action={exportable?<SectionActions workspace={workspace} id={parent||id} filters={parent?{...filters,variant:id}:filters} title={title}/>:null}>
     {definition && <details><summary>How this is calculated</summary><p>{definition}</p></details>}
-    {table.points && <MapPanel points={table.points} route={id==='timeline'}/>}
+    {id==='timeline' && !evidence && <Select label="Timeline activity" value={filters.timeline_kind || ''}
+      onChange={timeline_kind=>change({timeline_kind})} options={[{value:'',label:'All activity'},
+        {value:'travel',label:'Travel'},{value:'stop',label:'Stops'},{value:'idle',label:'Idle'}]} />}
+    {id==='timeline' && filters.timeline_kind && <p>Only {filters.timeline_kind} intervals are shown here. Daily totals include all activity. Excluded intervals do not contribute to driving share.</p>}
+    {table.points?.length>0 && <MapPanel points={table.points} route={id==='timeline'}/>}
     {chart && rows.length>0 && <Trend rows={rows} open={open} kind={id}/>}
     <div ref={editorRef}/>
     {editor && <Editor {...{base,filters,refresh}} review={id==='gps.review_flags'} row={editor} close={()=>edit(null)}/>}
@@ -258,7 +262,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       <p>{summary.travel_percent_days} days included · {summary.omitted_travel_days} observed days omitted · {summary.outside_days} outside coverage · {summary.uncertain_days} uncertain</p>
       <p>{summary.upper_percent == null ? 'Choose a PMT technician and configure optional bounds in Imports & Settings.' :
         'PMT target · '+(summary.lower_percent==null?'Up to ':summary.lower_percent+'–')+summary.upper_percent+'%'} Low driving alone does not indicate a performance issue. GPS measures vehicle activity. Paid hours require separate records.</p>
-      <Button onClick={()=>go(5,{focus:'timeline',sort:'minutes',descending:true})}>Longest intervals first</Button>
+      <Button onClick={()=>go(5,{timeline_kind:'travel',focus:'timeline',sort:'minutes',descending:true})}>Longest trips first</Button>
     </TaskPanel>}
     {summary && <details className="gps-more"><summary>More totals · workdays, travel time, assignments and schedules</summary><div className="gps-cards">{cards.map(([title,metrics])=><section key={title}><h3>{title}</h3>
       {Object.entries(metrics).map(([k,target])=><button key={k} onClick={()=>go(target)}>
@@ -320,15 +324,19 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
   const pick=(key,title,options,reset={})=><Select label={title} options={options} value={filters[key]||''}
     onChange={value=>change({...reset,...(['employee_id','team_id','vehicle','schedule'].includes(key)?{compare_areas:false}:{}),[key]:value})}/>
   const periods=source && filters.start && filters.end
-  const active=['employee_id','team_id','vehicle','store','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
+  const active=['employee_id','team_id','vehicle','store','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
   return <div className="gps">
     <div className="gps-title"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
-      {config.management && tab!==8 && <Button icon={Upload} variant="primary" onClick={()=>go(8)}>Upload GPS Report</Button>}
+      {tab!==8 && <div className="gps-flex" role="group" aria-label="GPS actions">
+        {periods && tab!==7 && <Button onClick={()=>go(7)}>Export reports</Button>}
+        {config.management && <Button onClick={()=>go(8)}>GPS settings</Button>}
+        {config.management && <Button icon={Upload} variant="primary" onClick={()=>go(8)}>Upload GPS Report</Button>}
+      </div>}
     </div>
     {periods && <TaskPanel title="What do you want to check?" help="Choose a technician and period, then open a day to review the trip timeline. Store matching uses available identifiers and locations. Investigate uncertain matches before drawing conclusions. GPS alone cannot verify service, attendance or misconduct.">
       <div className="gps-nav" aria-label="GPS destinations" role="group">
         {[[0,'Overview'],[1,'Technician day'],[2,'Store visits'],[5,'Drive time'],[6,'Items to review']].map(([i,t])=>
-          <button key={i} aria-pressed={tab===i} onClick={()=>set({tab:i,filters})}>{t}</button>)}
+          <button key={i} aria-pressed={tab===i} onClick={()=>set({tab:i,filters:{...filters,...clean}})}>{t}</button>)}
         <Select label="More GPS reports" value={[3,4,7,8].includes(tab)?String(tab):''}
           options={[{value:'',label:'Choose a report'},...[3,4,7,8].map(i=>({value:String(i),label:tabs[i]}))]}
           onChange={v=>{if(v)set({tab:Number(v),filters})}} />
@@ -368,8 +376,8 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       </details><Compare key={[filters.compare_start,filters.compare_end].join("/")} filters={filters} change={change}/>
     </div>}
     {(periods||tab===8)&&<div className="gps-guide"><b>{tabs[tab]}</b> {guides[tab]}</div>}
-    {['store','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
-      {['store','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
+    {['store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
+      {['store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
         onClick={()=>change(k.startsWith('compare_')?{compare_start:'',compare_end:''}:{[k]:''})}>{label(k)} · {filters[k]} ×</Button>)}
     </div>}
     {stack.length>0 && <Button icon={ArrowLeft} onClick={()=>{set(stack.at(-1));save(stack.slice(0,-1))}}>Back to {tabs[stack.at(-1).tab]}</Button>}

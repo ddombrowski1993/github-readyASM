@@ -193,6 +193,7 @@ def _validate(filters):
         "focus",
         "assignment",
         "evidence_filter",
+        "timeline_kind",
     }
     if (
         not isinstance(filters, dict)
@@ -200,6 +201,8 @@ def _validate(filters):
         or any(type(v) not in (str, int, bool) or len(str(v)) > 256 for v in filters.values())
     ):
         raise ValueError("Check the GPS filters.")
+    if filters.get("timeline_kind") not in (None, "", "travel", "stop", "idle"):
+        raise ValueError("Choose an activity type.")
     if filters.get("evidence_filter") not in (None, "", "unmatched", "missing", "matched", "pending"):
         raise ValueError("Choose a GPS evidence filter.")
     if filters.get("service", "PMT") not in context.SERVICES:
@@ -632,6 +635,8 @@ def visible_rows(results, key, filters, manager, employee=False):
         ]
     if key in ("gps.visit_details", "gps.other_stops", "timeline") and filters.get("session_id"):
         rows = [r for r in rows if r.get("session_id") == filters["session_id"]]
+    if key == "timeline" and filters.get("timeline_kind"):
+        rows = [r for r in rows if r["kind"] == filters["timeline_kind"]]
     if key == "timeline" and filters.get("event_id"):
         rows = [r for r in rows if r["event_id"] == filters["event_id"]]
     if filters.get("sort") and filters.get("focus") == key:
@@ -642,6 +647,8 @@ def visible_rows(results, key, filters, manager, employee=False):
             return (0, v) if isinstance(v, (int, float)) else (1, str(v or "").casefold())
 
         rows = sorted(rows, key=sort_value, reverse=filters.get("descending") is True)
+        if key == "timeline" and field == "minutes":
+            rows.sort(key=lambda row: row.get("minutes") is None)
     if manager and not employee:
         return rows
     hidden = set(PRIVATE)
@@ -786,6 +793,8 @@ def export_sections(session, actor, filters, ids, audience, modules):
 
     def table(key, title, definition):
         rows = visible_rows(results, key, filters, manager, employee)
+        if key == "timeline" and filters.get("timeline_kind"):
+            definition += " · Activity type: " + filters["timeline_kind"] + ". Daily totals retain all activity."
         table = export_table(title, rows, metadata, definition)
         if key == "timeline" and not employee:
             table["visual"] = "stops"

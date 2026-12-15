@@ -92,6 +92,15 @@ def test_periods_access_and_files(api_environment):
         day = dict(FILTERS, start="2026-11-20", end="2026-11-20", employee_id="1")
         detail = report(client, day, "gps.daily_activity", "timeline", "gps.review_flags")
         assert len(detail["timeline"]) == 2
+        travel = dict(day, timeline_kind="travel", sort="minutes", focus="timeline", descending=True)
+        trips = report(client, travel, "timeline", "gps.daily_activity")
+        assert [row["kind"] for row in trips["timeline"]] == ["travel"]
+        assert trips["gps.daily_activity"] == detail["gps.daily_activity"]
+        exported = client.post(BASE + "section-export", json=dict(
+            format="xlsx", sections=["gps.daily_activity"], filters=dict(travel, variant="timeline")))
+        assert exported.is_success
+        sheet = list(load_workbook(BytesIO(exported.content))["Activity timeline"].values)
+        assert [row[sheet[0].index("Kind")] for row in sheet[1:]] == ["travel"]
         assert detail["gps.daily_activity"][0]["qualifying_visits"] == 1
         review = next(r for r in detail["gps.review_flags"] if r["rule"] == "max_miles")
         ok(
