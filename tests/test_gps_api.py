@@ -956,6 +956,53 @@ def test_chain_legacy_numbers_and_competition():
     assert addresses.chain_name("7 Eleven Store")=="7-Eleven"
 
 
+def seed_drive_minutes(client):
+    gap = TRIP.replace("11/20","11/21").replace("9:00 AM,3600,3600,1h",",3600,,")
+    upload(client,"minutes.csv",(HEAD+TRIP+gap).encode(),
+           **{"from":"2026-11-20","to":"2026-11-21","vehicles":"004","coverage":"complete"})
+    ok(client.post(GPS+"mapping",json=dict(kind="vehicle",value="004",employee_id=1,**{"from":"2026-11-01"})))
+
+
+def test_drive_minutes(api_environment):
+    from datetime import timedelta
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_drive_minutes(client)
+        scope = dict(start="2026-11-20",end="2026-11-21",employee_id="1")
+        data = report(client,scope,"gps.overview","gps.daily_activity","timeline")
+        summary, = data["gps.overview"]
+        assert (summary["travel_ratio_minutes"],summary["denominator_minutes"],summary["omitted_travel_days"]) == (60,120,1)
+        omitted = "Day omitted · missing stop duration"
+        assert data["gps.daily_activity"][1]["driving_basis"] == omitted
+        assert [(r["included_travel_minutes"],r["included_measured_minutes"]) for r in data["timeline"]] == [
+            (60,60),(None,60),(None,None),(None,None)]
+        filters = dict(scope,timeline_kind="travel",variant="timeline")
+        for fmt in ("xlsx","pdf"):
+            response = client.post(BASE+"section-export",json=dict(sections=["gps.daily_activity"],filters=filters,format=fmt))
+            assert response.is_success
+            if fmt == "xlsx":
+                header, trip, gap = load_workbook(BytesIO(response.content))["Activity timeline"].values
+                assert trip[header.index("Included travel minutes")] == timedelta(minutes=60)
+                assert trip[header.index("Included measured minutes")] == timedelta(minutes=60)
+                assert gap[header.index("Driving basis")] == omitted
+                assert gap[header.index("Included travel minutes")] == "Unavailable"
+            else:
+                from pypdf import PdfReader
+                content = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
+                assert "missing stop duration" in " ".join(content.split())
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_drive_minutes_browser(api_environment,monkeypatch):
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_drive_minutes(client)
+    monkeypatch.setenv("FIELD_PLANNER_DRIVE_MINUTES","1")
+    run_browser_workflow(monkeypatch,"gps.cjs")
+
+
 def test_pmt_driving_target(api_environment):
     migrate(api_environment)
     with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:

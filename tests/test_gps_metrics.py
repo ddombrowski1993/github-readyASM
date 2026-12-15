@@ -90,6 +90,8 @@ def test_weighted_travel_and_idle():
     assert report["gps.overview"][0]["miles"] == 85
     day = report["gps.daily_activity"][0]
     assert day["idle_minutes"] == 15
+    assert report["timeline"][2]["driving_basis"] == "Idle excluded"
+    assert report["timeline"][2]["included_measured_minutes"] is None
     assert day["store_minutes"] == 60
     assert day["measured_minutes"] == 120
     assert day["travel_percent"] == 50
@@ -214,6 +216,9 @@ def test_midday_change_and_commute():
     assert [r["assignment"] for r in report["gps.visit_details"]] == ["Own", "Other technician"]
     assert report["gps.overview"][0]["miles"] == 4
     assert report["gps.overview"][0]["travel_minutes"] == 5
+    assert report["timeline"][0]["driving_basis"] == "Commute excluded"
+    assert report["timeline"][0]["included_travel_minutes"] is None
+    assert report["timeline"][0]["included_measured_minutes"] is None
     assert report["gps.overview"][0]["other_minutes"] == 5
     assert report["gps.overview"][0]["mixed_stores"] == 1
     assert len(report["gps.other_stops"]) == 1
@@ -353,6 +358,38 @@ def test_unlinked_home_is_private_without_establishing_commuting():
     assert report["gps.overview"][0]["miles"] == 9
     assert report["gps.start_finish"][0]["home_base_departure"] is None
     assert report["timeline"][0]["segment"] == "Unclassified"
+
+
+def test_driving_midnight_contributions():
+    events = [event(1,1420,60,kind="travel"),event(2,1480,20)]
+    data = calc(events,end="2026-11-03")
+    start, continuation, stop = data["timeline"]
+    assert start["continues"] and start["included_travel_minutes"] == 20
+    assert continuation["carried_in"] and continuation["included_travel_minutes"] == 40
+    assert stop["included_measured_minutes"] == 20
+    assert data["gps.overview"][0]["travel_percent"] == 75
+    assert calc(events,start="2026-11-03",end="2026-11-03")["timeline"] == [continuation,stop]
+
+
+def test_driving_contributions():
+    data = calc([
+        event(1,0,60,kind="travel"),event(2,60,120),event(3,120,120),
+        event(4,240,None),event(5,1440,30,kind="travel"),event(6,1470,30),
+        event(7,2880,60,kind="travel"),event(8,2910,60),
+        event(9,4320,30,kind="travel"),event(10,4350,None),
+    ],end="2026-11-05")
+    intervals = data["timeline"]
+    overview, = data["gps.overview"]
+    assert overview["travel_percent"] == 30
+    assert sum(r["included_travel_minutes"] or 0 for r in intervals) == overview["travel_ratio_minutes"] == 90
+    assert sum(r["included_measured_minutes"] or 0 for r in intervals) == overview["denominator_minutes"] == 300
+    assert intervals[2]["included_measured_minutes"] == 60
+    assert intervals[2]["driving_basis"] == "Overlap counted once"
+    assert intervals[3]["driving_basis"] == "Duration unavailable"
+    assert intervals[6]["driving_basis"] == "Day omitted · conflicting intervals"
+    assert intervals[8]["driving_basis"] == "Day omitted · missing stop duration"
+    assert data["gps.travel_store_time"][2]["driving_basis"] == intervals[6]["driving_basis"]
+    assert data["gps.daily_activity"][3]["driving_basis"] == intervals[8]["driving_basis"]
 
 
 def test_period_driving_share_and_optional_pmt_target():

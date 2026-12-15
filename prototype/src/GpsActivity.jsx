@@ -34,7 +34,7 @@ const cards=[
   ['Time and distance',{store_minutes:2,travel_minutes:5,travel_percent:5,idle_minutes:5,miles:5,miles_per_day:5,average_span_minutes:1}],
   ['Assignment and schedule',{assigned_stores:4,other_technician_stores:4,scheduled_stores:4,schedule_percent:4}],
 ]
-const columnNames={driving_change_pp:'Driving change (pp)',miles_change:'Change (mi)',comparison_note:'Month comparison',threshold_minutes:'Minimum visit (min)',window_days:'Days in window',travel_percent:'Driving share',travel_ratio_minutes:'Included travel (min)',denominator_minutes:'Measured (min)',driving_target:'PMT range',assignee:'Assigned to',employee:'Visiting technician',match_meters:'Distance to store (m)',match:'Store match',minutes:'Duration (min)',address_status:'Address source',location:'Location',travel_minutes:'Travel (min)',store_minutes:'Store time (min)',idle_minutes:'Idle (min)'}
+const columnNames={driving_basis:'Driving share calculation',included_travel_minutes:'Included travel (min)',included_measured_minutes:'Included measured time (min)',measured_minutes:'Measured time (min)',driving_change_pp:'Driving change (pp)',miles_change:'Change (mi)',comparison_note:'Month comparison',threshold_minutes:'Minimum visit (min)',window_days:'Days in window',travel_percent:'Driving share',travel_ratio_minutes:'Included travel (min)',denominator_minutes:'Measured (min)',driving_target:'PMT range',assignee:'Assigned to',employee:'Visiting technician',match_meters:'Distance to store (m)',match:'Store match',minutes:'Duration (min)',address_status:'Address source',location:'Location',travel_minutes:'Travel (min)',store_minutes:'Store time (min)',idle_minutes:'Idle (min)'}
 const primary='date weekday start end number employee vehicle store_number location address address_status match match_meters assignee schedule kind minutes miles idle_minutes travel_minutes store_minutes span_minutes travel_percent visits repeat_visits main_store concentration_percent assignment schedule status rule finding severity evidence coverage state'.split(' ')
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
@@ -184,10 +184,11 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
     comparison:'employee vehicle travel_percent driving_target travel_ratio_minutes denominator_minutes omitted_travel_days miles unique_stores visits coverage',
     'gps.schedule_comparison':'store_number assignee evidence coverage threshold_minutes minutes qualifying_sessions start end completion order service',
     'gps.history':'start end travel_percent driving_change_pp miles miles_change comparison_note coverage driving_target travel_ratio_minutes denominator_minutes unique_stores',
-    timeline:'number kind start end minutes miles excluded location address employee vehicle match match_meters',
+    timeline:tab===5?'number kind start end minutes miles driving_basis included_travel_minutes included_measured_minutes location employee vehicle':'number kind start end minutes miles excluded location address employee vehicle match match_meters',
+    'gps.travel_store_time':'date driving_basis travel_percent travel_minutes measured_minutes store_minutes other_minutes home_minutes idle_minutes unmeasured_gap_minutes coverage',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
     'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
-    'gps.daily_activity':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
+    'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent travel_minutes measured_minutes miles store_minutes idle_minutes coverage':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
     'gps.review_flags':'date finding rule severity status employee vehicle location evidence',
     'gps.other_stops':'location category start end minutes employee vehicle match match_reason',
   }[id]?.split(' ')||[]
@@ -219,6 +220,8 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
     <div ref={editorRef}/>
     {editor && <Editor {...{base,filters,refresh}} review={id==='gps.review_flags'} row={editor} close={()=>edit(null)}/>}
     {detail && <div className="gps-editor"><h3>Supporting record</h3>
+      {id==='timeline' && <><p>Driving share · {detail.driving_basis}</p>
+        <Facts values={{'Included travel (min)':detail.included_travel_minutes,'Included measured time (min)':detail.included_measured_minutes,Source:detail.source}}/></>}
       {detail.location && <><h3>{detail.location}</h3>
         {detail.address && <p>{detail.address} · {detail.address_status}</p>}
         {detail.kind==='travel'?<Facts values={{Departure:localTime(detail.start),Arrival:localTime(detail.end),'Travel minutes':detail.minutes,Miles:detail.miles}}/>:
@@ -313,6 +316,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       <p>{summary.travel_percent_days} days included · {summary.omitted_travel_days} observed days omitted · {summary.outside_days} outside coverage · {summary.uncertain_days} uncertain</p>
       <p>{summary.upper_percent == null ? 'Choose a PMT technician and configure optional bounds in Imports & Settings.' :
         'PMT target · '+(summary.lower_percent==null?'Up to ':summary.lower_percent+'–')+summary.upper_percent+'%'} Low driving alone does not indicate a performance issue. GPS measures vehicle activity. Paid hours require separate records.</p>
+      <p>Daily Activity explains omitted days. The timeline shows each interval’s contribution before detail filters. Overlapping minutes count once.</p>
       <Button onClick={()=>go(5,{timeline_kind:'travel',focus:'timeline',sort:'minutes',descending:true})}>Longest trips first</Button>
     </TaskPanel>}
     {summary && <details className="gps-more"><summary>More totals · workdays, travel time, assignments and schedules</summary><div className="gps-cards">{cards.map(([title,metrics])=><section key={title}><h3>{title}</h3>

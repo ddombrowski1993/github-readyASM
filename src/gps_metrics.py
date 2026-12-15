@@ -34,7 +34,9 @@ DEFINITIONS = {
     "gps.overview": "Unique resolved stores and arrival sessions. Time sums measured vehicle minutes, not labor. "
     "Average distance uses observed dates. Review days are distinct dates with findings.",
     "gps.daily_activity": "Local dates include dates without observations. Span runs from first to last supported "
-    "boundary and includes gaps. Vehicle span and reported hours measure different things.",
+    "boundary and includes gaps. Vehicle span and reported hours measure different things. "
+    "Timeline minutes included in driving share use the full selected day before detail filters. "
+    "Divide summed included travel minutes by summed included measured minutes. Overlap counts once.",
     "gps.start_finish": "Departure and arrival require trip evidence. Home and base require confirmed classification. "
     "First and last activity are observed boundaries only.",
     "gps.travel_store_time": "Travel % = reported travel ÷ measured travel and stops, excluding unknown durations and days without an "
@@ -298,13 +300,13 @@ def file_sessions(events, gap_minutes):
     return len(visits), sum(v["events"][0].get("store_id") is not None for v in visits)
 
 
-def _measure(events, left, right):
+def _measure(events, left, right, contributions=None):
     """Sum observations per vehicle. Union duplicate interval evidence.
 
     Exact reported durations win over rounded timestamp differences for an
     intact segment. Intersections without sufficient precision stay unknown.
     """
-    if len(events) == 1:
+    if contributions is None and len(events) == 1:
         minutes = _clip(events[0], left, right)[2]
         return minutes, int(minutes is None)
     latest, totals, missing = {}, [], 0
@@ -314,6 +316,8 @@ def _measure(events, left, right):
             missing += 1
             continue
         if end is None:
+            if contributions is not None:
+                contributions[event["id"]] = minutes
             totals.append(minutes)
             continue
         identities = [("vehicle", _stream(event))]
@@ -322,6 +326,8 @@ def _measure(events, left, right):
         covered = max(latest.get(key, start) for key in identities)
         if covered > start:
             minutes = max(0, _elapsed(covered, end))
+        if contributions is not None:
+            contributions[event["id"]] = minutes
         totals.append(minutes)
         for key in identities:
             latest[key] = max(latest.get(key, end), end)
@@ -574,7 +580,7 @@ def _store_metrics(rows, rules):
     )
 
 
-def _times(events, left, right):
+def _times(events, left, right, contributions=None):
     groups = defaultdict(list)
     for e in events:
         if e["kind"] == "stop":
@@ -585,9 +591,11 @@ def _times(events, left, right):
             kind = e["kind"]
         if not e.get("excluded"):
             groups[kind].append(e)
+    travel = {} if contributions is not None else None
+    measured_parts = {} if contributions is not None else None
     stats = {}
     for key in ("travel", "store", "other", "home", "idle", "unclassified"):
-        minutes, missing = _measure(groups[key], left, right)
+        minutes, missing = _measure(groups[key], left, right, travel if key == 'travel' else None)
         stats[key + "_minutes"] = minutes
         stats["incomplete_" + key] = missing
     idle = [
@@ -620,7 +628,7 @@ def _times(events, left, right):
     measured = [e for e in active if e["end"] is not None and _clip(e, left, right)[2] is not None]
     partial = len(measured) != len(active)
     valid = measured and not conflict and (not partial or any(e["kind"] == "stop" for e in measured))
-    denominator = _measure(measured, left, right)[0] if valid else None
+    denominator = _measure(measured, left, right, measured_parts)[0] if valid else None
     stats["denominator_basis"] = (
         "Unavailable"
         if not denominator or stats["travel_minutes"] is None
@@ -674,6 +682,43 @@ def _times(events, left, right):
             else None
         ),
     )
+    if contributions is not None:
+        included = stats["travel_percent"] is not None
+        if included:
+            basis = "Included · measured intervals only" if partial else "Included"
+        elif not events:
+            basis = "No recorded activity"
+        elif conflict:
+            basis = "Day omitted · conflicting intervals"
+        elif not active:
+            basis = "Day omitted · no eligible activity"
+        elif stats["travel_minutes"] is None:
+            basis = "Day omitted · no measured travel"
+        elif partial and any(e["kind"] == "stop" for e in active) and not valid:
+            basis = "Day omitted · missing stop duration"
+        else:
+            basis = "Day omitted · no valid denominator"
+        stats["driving_basis"] = basis
+        for event in events:
+            key = event["id"]
+            numerator = travel.get(key) if included else None
+            denominator_part = measured_parts.get(key) if included else None
+            reason = basis
+            if event.get("excluded"):
+                reason = "Commute excluded"
+            elif event["kind"] == "idle":
+                reason = "Idle excluded"
+            elif included:
+                duration = _clip(event, left, right)[2]
+                if duration is None:
+                    reason = "Duration unavailable"
+                elif denominator_part is None:
+                    reason = "End time unavailable"
+                elif denominator_part != duration or numerator is not None and numerator != duration:
+                    reason = "Overlap counted once"
+                else:
+                    reason = "Travel and measured time" if numerator is not None else "Measured time only"
+            contributions[key] = (numerator, denominator_part, reason)
     return stats
 
 
@@ -752,7 +797,7 @@ def _status(day, observed):
     return "Expected driving unknown"
 
 
-def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, calendar, hours):
+def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, calendar, hours, contributions=None):
     by_day = events_by_day(events, first, last, zone)
     by_visit = events_by_day(visits, first, last, zone)
     by_calendar = _index(calendar, lambda x: _date(x["date"]))
@@ -779,7 +824,7 @@ def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, 
             state=_joined(states) or "Report coverage unavailable",
             other_stops=sum(r["category"] not in {"home", "store"} and not r["carried_in"] for r in rows),
             **_store_metrics(stores, rules),
-            **_times(active, left, right),
+            **_times(active, left, right, contributions[day] if contributions is not None else None),
             **_boundaries(active, left, right, zone),
         )
         routes = []
@@ -904,7 +949,7 @@ def _findings(day, events, rows, rules, service, notes, version):
         )
 
 
-def _timeline(events, visits, zone, first, last, assignments, schedules):
+def _timeline(events, visits, zone, first, last, assignments, schedules, contributions):
     links = {e["id"]: v["session_id"] for v in visits for e in v["events"]}
     inbound = {}
     for visit in visits:
@@ -918,6 +963,7 @@ def _timeline(events, visits, zone, first, last, assignments, schedules):
         number = 0
         for event in active:
             start, end, minutes = _clip(event, left, right)
+            travel, measured, basis = contributions[day][event["id"]]
             trip = event["kind"] == "travel"
             if event["kind"] == "stop":
                 number += 1
@@ -933,6 +979,9 @@ def _timeline(events, visits, zone, first, last, assignments, schedules):
                 start=_local(start, zone),
                 end=_local(end, zone),
                 minutes=minutes,
+                included_travel_minutes=travel,
+                included_measured_minutes=measured,
+                driving_basis=basis,
                 carried_in=event["start"] < left,
                 continues=bool(event["end"] and event["end"] > right),
                 miles=event.get("miles") if trip and event["start"] >= left else None,
@@ -1037,6 +1086,7 @@ def analyze(
             subjects.append(day)
     by_date = _index(findings, lambda r: r["date"])
     daily = []
+    contributions = defaultdict(dict)
     for day, active, rows in _day_rows(
         first,
         last,
@@ -1048,6 +1098,7 @@ def analyze(
         schedules,
         days,
         hours if len(groups.keys() | calendars.keys() | by_hours.keys()) <= 1 else [],
+        contributions,
     ):
         flags = by_date[day["date"]]
         day["findings"] = _joined(f["finding"] for f in flags)
@@ -1144,7 +1195,7 @@ def analyze(
             "gps.review_flags": findings,
             "gps.management_notes": notes or [],
             "gps.missing_dates": [r for r in subjects if not r["observed"]],
-            "timeline": list(_timeline(events, visits, zone, first, last, assignments, schedules)),
+            "timeline": list(_timeline(events, visits, zone, first, last, assignments, schedules, contributions)),
             "by_subject": subjects,
         }
     )
@@ -1368,7 +1419,7 @@ def _daily_tables(daily):
         "concentration": "unique_stores visits short_visits main_store main_store_tie main_store_minutes "
         "longest_main_minutes main_store_returns other_stores other_store_minutes store_changes "
         "concentration_percent travel_minutes miles",
-        "travel_store_time": "travel_minutes store_minutes other_minutes home_minutes unclassified_minutes "
+        "travel_store_time": "driving_basis travel_minutes store_minutes other_minutes home_minutes unclassified_minutes "
         "idle_minutes measured_minutes unmeasured_gap_minutes travel_percent denominator_basis idle_percent overlap_conflict incomplete_travel "
         "incomplete_store incomplete_other",
         "mileage": "miles incomplete_miles route_review route_comparison travel_minutes travel_percent idle_minutes store_minutes "
