@@ -87,7 +87,7 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
     return <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={!!checks[key]}
       onChange={e => setChecks({ ...checks, confirmed: false, [key]: e.target.checked })} />{text}</label>
   }
-  return <Panel title="Import PMT assignments" subtitle="Review ownership and optional employee updates before saving. Published stops and other service assignments are preserved.">
+  return <Panel title="Import PMT assignments" help="Use a roster to update owners. Match each store and technician, review any employee changes and confirm the import. For example, after moving a territory, review its published stops separately. They keep their original technicians." subtitle="Review ownership and optional employee updates before saving. Published stops and other service assignments are preserved.">
     <div className="filterbar">
       <label className="select-control">Assignment workbook<input ref={input} type="file"
         onClick={event=>{if(file && !window.confirm('Replace the current workbook and its mappings?')) event.preventDefault()}}

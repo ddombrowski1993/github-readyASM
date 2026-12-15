@@ -18,7 +18,7 @@ export default function PmtMapRoute({ plan, layers, initial, initialMonth, route
     ? initial : String(plan.people[0].employee_id))
   const { data, error } = useResource(path + '?' + new URLSearchParams({ employee, direction: 'Store number' }), onExpired)
   const [busy, setBusy] = useState(false)
-  return <Panel title="Map Route Builder" subtitle="Draw or select stops in order. Apply replaces this PMT’s unfinished route from the chosen month onward."
+  return <Panel title="Map Route Builder" help="Select stops in visit order. For example, start with the farthest store and work back. Check the sequence before applying it to the draft. Published stops stay unchanged until publication." subtitle="Draw or select stops in order. Apply replaces this PMT’s unfinished route from the chosen month onward."
     action={<Select label="Route technician" value={employee} disabled={busy}
       onChange={value => { if (!routeGuard.current || routeGuard.current()) setEmployee(value) }}
       options={plan.people.map(row => ({ value: String(row.employee_id), label: row.technician_name }))} />}>

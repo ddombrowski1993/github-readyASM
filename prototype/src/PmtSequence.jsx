@@ -1,7 +1,7 @@
 import {useDraftGuard} from './draftGuard'
 import React, {lazy, Suspense, useEffect, useState} from 'react'
 import {ArrowDown, ArrowUp, GripVertical} from 'lucide-react'
-import {Button} from './ui'
+import {Button,TaskHeading} from './ui'
 import {Pending} from './live'
 import {shade} from './assignmentLayer'
 
@@ -122,7 +122,7 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
     finally { setCompleting(false) }
   }
   return <section className="technician-route" aria-label="Technician route">
-    <h3>{base.name} · {names[active]}</h3>
+    <TaskHeading title={base.name+' · '+names[active]} help="Compare Recommended Route with Reverse Route or set the order yourself using Custom Route. For example, start at the far end of a territory. Check locked stops before applying the sequence. Distances are straight-line estimates. Publication is separate."/>
     <p>{rows.length} scheduled stops · {target} per month · {months.length} scheduled months ·
       {' '}{rows[0].store_number} → {rows.at(-1).store_number}</p>
     {!pending ? <div className="filterbar">

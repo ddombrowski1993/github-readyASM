@@ -59,7 +59,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
   }
   const warnings = review?.problems || []
   const ready = review && !dirty && review.ready > 0
-  return <Panel title="Import an existing PMT schedule" subtitle="Create a separate published run from Excel or CSV. Store ownership stays unchanged.">
+  return <Panel title="Import an existing PMT schedule" help="Use this for visits already planned outside Field Planner. Map the store, technician and month or date. Review conflicts across the release cycle. For example, check a March visit against February before confirming a new run. Ownership stays unchanged." subtitle="Create a separate published run from Excel or CSV. Store ownership stays unchanged.">
     {file && file === initialFile && <p>Using the assignment workbook · {file.name} · {options.sheet}</p>}
     <div className="filterbar">
       <label className="select-control">Schedule workbook<input ref={fileInput} type="file"

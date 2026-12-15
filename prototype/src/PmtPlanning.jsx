@@ -485,7 +485,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     recipe:draft && {...draftParameters(),...ordering,edits}, version:draft?.draft_version,start,end
   },['targets','draft','months','routes',draft?.unscheduled.length && 'unscheduled',draft?.owner_changes.length && 'owner_changes'],
   !!draft && !busy && !pendingRoute && !editorOpen && !editorDirty && !changedStore, temporary ? request : null)
-  return <Panel id="create" title="Build draft" action={draft && <Button variant="primary" onClick={() => {
+  return <Panel id="create" title="Build draft" help="Select the planning period and technicians, generate stops and review overflow. For example, reverse one route and compare estimated miles. A saved draft can flag competing work. Only confirmed publication changes the schedule." action={draft && <Button variant="primary" onClick={() => {
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
   }}>Review draft schedule</Button>} subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
@@ -672,7 +672,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
         <Button onClick={() => publish(false)} disabled={busy || !!changedStore}>{choice.review}</Button>
       </div><p className="thresholds">{choice.description}</p></>}
-      {review && <Panel title={choice.review} subtitle={effectiveName + ' · ' + start + ' to ' + end}>
+      {review && <Panel title={choice.review} help="Compare the overlap actions before confirming. Add Missing Stops preserves existing work. Replace Unfinished Stops also supersedes omitted visits for the selected technicians and period. Start a New Cycle checks assignments and archives reviewed unfinished overlaps. For example, cancel and rescan if another technician already covers a proposed visit. Completed visits stay protected." subtitle={effectiveName + ' · ' + start + ' to ' + end}>
         {!!review.coverage.length && <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />}
         {!!review.issues.length && <Grid columns={{ technician: 'Technician', store_number: 'Store', problem: 'Fix before publishing' }} rows={review.issues} />}
         {review.draft.some(row => row.status === 'Completed') && <p role="alert">

@@ -331,7 +331,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
-  return <Panel title={title + ' workbook review'} action={<Button onClick={()=>{
+  return <Panel title={title + ' workbook review'} help="Map the columns and review matched records first. Fill missing fields only preserves existing values. Use uploaded values when correcting a field such as a ZIP code. Review any proposed removals separately before confirming replacement. Preview leaves live records unchanged." action={<Button onClick={()=>{
     if(!file || result || receipt || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
   }} disabled={busy}>Close workbook review</Button>}>
     <p>Choose a file → Scan and select a sheet → Review column mapping and proposed changes → Confirm import → Check results</p>

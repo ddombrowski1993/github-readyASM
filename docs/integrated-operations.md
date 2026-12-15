@@ -54,3 +54,5 @@ Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with 
 **Facilities** · Following 23abc02, directory browser and GPS mapping tests checked manager confirmation, member denial and remapping to home. No live address sent.
 
 **Handoff** · After abab822, verified six remaining of ten, five open and three eligible after deferral and separate published coverage. Mobile test inspected two moves and three withdrawals in the confirmed CSV. Filter and protect current owners after single or split redistribution.
+
+**Controls** · Following 253f224, browser checks passed for imports, repairs, scenario planning and phone handoff. Local scale rerun with 501 stores and 200,402 orders measured 1.410 s map, 1.362 s checklist, 1.570 s Excel, 5.967 s comparison and 0.341 s for two 100k searches.

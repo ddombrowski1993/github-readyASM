@@ -267,7 +267,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
   const options=catalog.scenarios.map(row=>({value:row.id,label:row.name+(row.archived?' (archived)':'')}))
   const unresolved=data?.recipients.filter(person=>typeof person.id==='string') || []
   return <>
-    <Panel title={review?'Review live changes':id?'Territory planning':'Live Assignment Map'}>
+    <Panel help="Start a scenario before testing staffing or territory changes. For example, remove one technician in the scenario and review uncovered stores. Compare the proposed owners with live assignments before publishing. Publication changes approved assignments. Review the schedule separately." title={review?'Review live changes':id?'Territory planning':'Live Assignment Map'}>
       <fieldset disabled={busy} className="scenario-controls" onChangeCapture={e=>{
         const key=e.target.form?.dataset.draft
         if(key) drafts.current.add(key)

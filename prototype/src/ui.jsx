@@ -1,11 +1,28 @@
 import {useEnabled} from './availability'
-import React from 'react'
-import { ArrowUpRight, Search, X, Zap } from 'lucide-react'
+import React, {useId,useState} from 'react'
+import './SectionActions.css'
+import { ArrowUpRight, Info, Search, X, Zap } from 'lucide-react'
 
 export function Brand({ compact = false }) {
   return <div className="brand"><span className="brand-symbol"><Zap size={19} fill="currentColor" /></span>{!compact && <div>Field<span>Planner</span><small>OPERATIONS SUITE</small></div>}</div>
 }
-export function Panel({ title, subtitle, action, children, className = '', id }) {
+export function TaskHeading({title,help,status,level:Tag='h3',id}) {
+  const helpId=useId()
+  const [open,show]=useState(false)
+  return <>
+    <div className="task-heading"><Tag id={id}>{title}</Tag>
+      {help && <IconButton type="button" label={'About '+title} icon={Info} aria-expanded={open} aria-controls={helpId}
+        onClick={()=>show(!open)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();show(false)}}}/>}
+      {status && <span>{status}</span>}
+    </div>
+    {help && <div id={helpId} hidden={!open} className="task-help">{help}</div>}
+  </>
+}
+
+export function Panel({ title, subtitle, action, children, className = '', id, help }) {
+  if(help)return <section id={id} className={'panel section-actions '+className}><header className="panel-head">
+    <div><TaskHeading level="h2" title={title} help={help}/>{subtitle && <p>{subtitle}</p>}</div>{action}
+  </header>{children}</section>
   return <section id={id} className={'panel ' + className}><header className="panel-head"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</header>{children}</section>
 }
 export function Button({ children, icon: Icon, variant = 'secondary', destination, navigate, ...props }) {

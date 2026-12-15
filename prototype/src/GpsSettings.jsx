@@ -168,7 +168,7 @@ export default function GpsSettings({identify,base,workspace,config,onSaved,open
   return <>
     {(message||busy) && <p role="status" className="gps-message">{busy?'Processing GPS data…':message}</p>}
     {config.management?<><Intake {...{base,config,onSaved,open,busy,run,resolve}}/>
-      <Panel title="Match stops to stores" subtitle={config.located+' stores have coordinates. A nearby store also needs a matching number, address or business name.'}>
+      <Panel title="Match stops to stores" help="Review uncertain matches before changing the distance. For example, nearby stores can share a parking lot. Check the address and number too. A match describes location evidence and cannot confirm service." subtitle={config.located+' stores have coordinates. A nearby store also needs a matching number, address or business name.'}>
         {enabled('Stores')&&<Button aria-expanded={review} onClick={()=>setReview(!review)}>{review?'Close address review':'Find missing store addresses ('+config.missing_addresses+')'}</Button>}
         {review&&<StoreAddresses {...{workspace,onExpired,onSaved}}/>}
         <details><summary>Parking distance · {config.radius??'50'} meters{config.radius==null?' by default':''}</summary>
@@ -197,7 +197,7 @@ export default function GpsSettings({identify,base,workspace,config,onSaved,open
           })}>Confirm removal of import #{removal.impact.batch}</Button></>}
       </Panel>
       </details>
-      <details className="gps-more" tabIndex="-1" ref={mappingBox}><summary>Correct a driver, vehicle or location</summary><Panel title="Identify a driver, vehicle or location" subtitle="Save a dated correction to recalculate matching GPS evidence. Source values remain unchanged.">
+      <details className="gps-more" tabIndex="-1" ref={mappingBox}><summary>Correct a driver, vehicle or location</summary><Panel title="Identify a driver, vehicle or location" help="Use a dated correction for a known vehicle loan or location. Enter the original source value and check the dates before saving. A one-week loan should cover only that week. Corrections affect matching while the original report stays intact." subtitle="Save a dated correction to recalculate matching GPS evidence. Source values remain unchanged.">
         <div className="gps-form">
           <Select label="Mapping type" value={mapping.kind} options={['driver','vehicle','location']} onChange={kind=>set({kind,value:''})}/>
           <label>Original value<input value={mapping.value} onChange={e=>patch({value:e.target.value})}/></label>

@@ -1,9 +1,9 @@
 .section-actions {background:var(--base); border:1px solid var(--track); border-radius:12px; padding:16px; margin:16px 0; overflow-wrap:anywhere}
-.section-actions header,.section-actions .filterbar {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.section-actions header h3 {margin:0}
-.section-actions header span {color:var(--muted)}
-.section-actions .task-help {padding:12px;background:var(--blue-bg);color:var(--blue-text);border-radius:8px;margin:8px 0}
-.section-actions :is(.button,.icon-button) {min-height:40px;white-space:normal}
+.task-heading,.section-actions > header,.section-actions .filterbar {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.task-heading :is(h2,h3) {margin:0}
+.task-heading span {color:var(--muted)}
+.task-help {padding:12px;background:var(--blue-bg);color:var(--blue-text);border-radius:8px;margin:8px 0}
+.task-heading .icon-button,.section-actions :is(.button,.icon-button) {min-height:40px;white-space:normal}
 .section-actions .button.secondary {border:1px solid var(--muted)}
 .section-actions button:focus-visible {outline:3px solid var(--blue-text);outline-offset:2px}
 .section-actions button:active {transform:translateY(1px)}
@@ -12,6 +12,6 @@
 .progress-visit.chosen {background:var(--blue-bg)}
 .progress-visit strong {margin-right:auto}
 @media(pointer:coarse),(max-width:760px) {
-  .section-actions :is(.button,.icon-button,select) {min-height:44px;min-width:44px}
+  .task-heading .icon-button,.section-actions :is(.button,.icon-button,select) {min-height:44px;min-width:44px}
   .section-actions {padding:12px}
 }

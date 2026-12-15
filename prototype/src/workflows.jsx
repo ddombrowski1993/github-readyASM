@@ -3957,7 +3957,7 @@ function EquipmentImport({ canImport, setImporting, path, onImported, onExpired 
     }
   }
 
-  return <Panel title="Import equipment workbook">
+  return <Panel title="Import equipment workbook" help="Preview the workbook, check its scope and reporting date, then save the snapshot. For example, compare two January uploads for the same area. A missing order needs review. Saving evidence leaves published visits unchanged.">
     <details id="equipment-import" className="import-controls"><summary>Upload and validate a reporting workbook</summary>
       <div className="inline-edit"><label>Workbook<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={event => {
         setDirty(!!event.target.files.length); setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
@@ -4216,7 +4216,7 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
       else setMessage({ text: error.message, error: true })
     } finally { setBusy(false) }
   }
-  return <Panel title="Import prior-cycle cancelled PM work orders"
+  return <Panel title="Import prior-cycle cancelled PM work orders" help="Choose the earlier period and check store matches before saving. For example, review a canceled January order against later visits before scheduling a return. Importing history alone adds no visits."
     subtitle="Validate cancelled planned-maintenance work orders and match them to current workspace stores.">
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : <>
