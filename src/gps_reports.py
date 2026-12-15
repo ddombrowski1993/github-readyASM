@@ -373,6 +373,7 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject, fi
     """Use the same filtered observations and dated ownership in every calendar view."""
     drivers = {}
     other_vehicles = set()
+    other_team_vehicles = set()
     selected = norm(filters.get("vehicle"))
     for day, active in metrics.events_by_day(all_events, start, end, zone).items():
         for e in active:
@@ -380,6 +381,8 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject, fi
             drivers.setdefault((str(day), truck), set()).add(e.get("employee_id"))
             if selected and selected != truck and e.get("employee_id"):
                 other_vehicles.add((str(day), e["employee_id"]))
+            if selected and selected != truck and e.get("team_id"):
+                other_team_vehicles.add((str(day), e["team_id"]))
     people = {}
     for person in days:
         key = person["date"]
@@ -396,6 +399,8 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject, fi
             person.update(covered=None, other_driver=True)
         elif (key, person["employee_id"]) in other_vehicles:
             person["limited_vehicle"] = True
+        if (key, person["team_id"]) in other_team_vehicles:
+            person["limited_team_vehicle"] = True
         people.setdefault(key, []).append(person)
     by_day = metrics.events_by_day(events, start, end, zone)
     observed = {str(d) for d in by_day}
@@ -906,7 +911,7 @@ def screen(session, actor, body, enabled):
                         "event_id",
                     )
                 }
-                | ({"page": index // limit + 1} if key == "timeline" else {})
+                | ({"page": index // limit + 1} if key == "timeline" else {"coverage": r["coverage"]})
                 for index, r in enumerate(rows)
                 if r.get("kind", "stop") == "stop"
             ]

@@ -216,6 +216,7 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
     # Resolve dated ownership once per day, including overrides for a loaned truck.
     days = []
     ownership, coverage = {}, {}
+    hidden_team_vehicles = set()
     for offset in range((end - start).days + 1):
         day = start + offset * DAY
         key = day.isoformat()
@@ -226,6 +227,11 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
         assignments = defaultdict(list)
         coverage[key] = covered_vehicles(windows, day)
         for truck, mapping in latest.items():
+            if vehicle and truck != norm(vehicle):
+                owner = people.get(mapping.get("employee_id"), {})
+                hidden_team = owner.get("team_id") if mapping.get("employee_id") else mapping.get("team_id")
+                if hidden_team:
+                    hidden_team_vehicles.add((key, hidden_team))
             if mapping.get("employee_id"):
                 assignments[mapping["employee_id"]].append(mapping["value"])
             elif vehicle and truck != norm(vehicle):
@@ -282,4 +288,7 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
                     limited_vehicle=len(assigned) < len(trucks),
                 )
             )
+    for row in days:
+        if (row["date"], row["team_id"]) in hidden_team_vehicles:
+            row["limited_team_vehicle"] = True
     return days

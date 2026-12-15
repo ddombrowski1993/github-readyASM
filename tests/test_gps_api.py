@@ -363,7 +363,8 @@ def test_team_vehicle_loan_coverage(api_environment):
         gaps = report(client, missing, "calendar", key)
         assert gaps["calendar"][0]["coverage"] == "Partial or uncertain"
         assert sorted(r["start"] for r in gaps[key]) == ["2026-11-19", "2026-11-22"]
-        assert [r["start"] for r in report(client, dict(missing, vehicle="004"), key)[key]] == ["2026-11-22"]
+        limited = report(client, dict(missing, vehicle="004"), key)[key]
+        assert [(r["start"], r["limited_days"]) for r in limited] == [("2026-11-19",1),("2026-11-22",0)]
         response = client.post(BASE+"section-export", json=dict(sections=[key], filters=missing, format="xlsx"))
         assert response.is_success
         header, *records = load_workbook(BytesIO(response.content)).worksheets[1].values
@@ -420,6 +421,61 @@ def test_schedule_assignee_coverage(api_environment):
         second_vehicle_report(client)
         restored, = report(client, driver, key)[key]
         assert (restored["coverage"], restored["evidence"]) == ("30 of 30 days", "No qualifying evidence")
+
+
+def test_schedule_vehicle_filter(api_environment):
+    from pypdf import PdfReader
+    seed_schedule_coverage(api_environment)
+    key = "gps.schedule_comparison"
+    scope = dict(start="2026-11-01", end="2026-11-30", employee_id=1, schedule="1", service="PMT")
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin":ORIGIN}) as client:
+        login(client)
+        second_vehicle(client)
+        second_vehicle_report(client)
+        ok(client.post(GPS+"shared",json={"rules":{"qualifying":30}}))
+        matched, = report(client,scope,key)[key]
+        assert matched["evidence"] == "Qualifying evidence"
+        # A complete feed for an unused truck does not cover the employee's other assigned vehicle.
+        selected = dict(scope, vehicle="005")
+        dated = dict(selected,start="2026-11-20",end="2026-11-20")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1")
+        row, = report(client,dated,key)[key]
+        assert row["evidence"] == "Evidence coverage insufficient"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
+        # The second truck visited the same store the next day for less than 90 minutes.
+        ok(client.post(GPS+"shared",json={"rules":{"qualifying":90}}))
+        data = report(client,selected,key,"calendar")
+        assert data["calendar"][19]["coverage"] == "Declared coverage"
+        partial, = data[key]
+        assert partial["covered_days"] == 0 and partial["limited_days"] == 2
+        assert partial["evidence"] == "Evidence coverage insufficient"
+        assert not report(client,dict(selected,evidence_filter="unmatched"),key)[key]
+        visible = dict(selected,evidence_filter="missing")
+        result = ok(client.post(GPS+"report",json=dict(filters=visible,tables={key:1})))
+        point, = result["tables"][key]["points"]
+        assert point["status"] == partial["evidence"]
+        assert point["coverage"] == partial["coverage"]
+        for fmt in ("xlsx","pdf"):
+            response = client.post(BASE+"section-export",json=dict(sections=[key],filters=visible,format=fmt))
+            assert response.is_success
+            if fmt == "xlsx":
+                header, row = load_workbook(BytesIO(response.content)).worksheets[1].values
+                assert row[header.index("Limited days")] == 2
+                assert row[header.index("Evidence")] == partial["evidence"]
+            else:
+                content = " ".join(" ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages).split())
+                assert "Vehicle filter" in content
+        # A real qualifying visit remains positive evidence even when coverage is partial.
+        ok(client.post(GPS+"shared",json={"rules":{"qualifying":30}}))
+        observed, = report(client,dict(scope,vehicle="004"),key)[key]
+        assert observed["evidence"] == "Qualifying evidence" and observed["covered_days"] == 27
+        assert observed["limited_days"] == 3
+        # An observed trip on 005 still limits coverage after the loan ended.
+        after = dict(scope, vehicle="004", start="2026-11-21", end="2026-11-22")
+        weekend, = report(client,after,key)[key]
+        assert (weekend["covered_days"], weekend["limited_days"]) == (1, 1)
 
 
 def test_mixed_schedule_evidence(api_environment):

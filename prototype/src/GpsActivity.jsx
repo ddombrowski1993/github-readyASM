@@ -79,7 +79,7 @@ function MapPanel({points,route,detail,onStop}){
       onStore={route?pointId=>onStop(all[pointId-1]):undefined}
       routeColors={routes.map(()=> '#0b826b')} fitKey={JSON.stringify(stores.map(r=>[r.lat,r.lon]))}
       numberFor={r=>r.number||r.id} colorFor={r=>route||r.status==='Qualifying evidence'?'#087c62':'#566783'}
-      describe={r=>[r.location,r.address,r.vehicle,localTime(r.start),localTime(r.end),r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status]} />
+      describe={r=>[r.location,r.address,r.vehicle,localTime(r.start),localTime(r.end),r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status,r.coverage]} />
   </>
 }
 
@@ -324,6 +324,8 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
     {[2,4].includes(tab) && filters.schedule && <TaskPanel title="Scheduled visit evidence"
       help="Choose a published schedule, then select No qualifying evidence to find stops without a qualifying session during covered dates. Dated visits use the scheduled day. Month-only PMT visits and older PMT schedules with no recorded mode use the full month. A shorter date selection, a gap for the assignee or an unknown visit duration can leave insufficient coverage. For example, 20 of 30 days cannot rule out a visit on the other ten. GPS does not certify service or attendance.">
       <p>{data.version.split(' · ')[0]} · Review ambiguous matches. A visit must meet the minimum duration in one session. GPS alone cannot establish service, attendance or misconduct.</p>
+      {filters.vehicle && <div className="gps-flex"><span>Vehicle {filters.vehicle} only. A visit on another vehicle may be hidden.</span>
+        <Button onClick={()=>change({vehicle:'',evidence_filter:''})}>Check all vehicles</Button></div>}
       <Select label="Schedule evidence" value={filters.evidence_filter||''} onChange={evidence_filter=>change({evidence_filter})}
         options={[{value:'',label:'All scheduled visits'},{value:'unmatched',label:'No qualifying evidence'},
           {value:'missing',label:'Insufficient coverage'},{value:'matched',label:'Qualifying evidence'},{value:'pending',label:'Pending work'}]} />

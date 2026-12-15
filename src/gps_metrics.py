@@ -8,8 +8,8 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 import json
 
-VERSION = "gps-3"
-# Group driving totals changed, but per-driver review rules and saved note IDs did not.
+VERSION = "gps-4"
+# Report calculations changed, but per-driver review rules and saved note IDs did not.
 FINDING_VERSION = "gps-2"
 DAY = timedelta(days=1)
 RULES = {
@@ -67,7 +67,8 @@ DEFINITIONS = {
     "gps.schedule_comparison": "Unique scheduled stores with measured qualifying presence in the applicable "
     "published window divided by unique scheduled stores. Dated visits use the scheduled day. Month-only PMT "
     "visits and PMT schedules without a recorded mode use the full month. Coverage counts declared days in the selected "
-    "range for the scheduled technician or team against the full window. Service completion is independent.",
+    "range for the scheduled technician or team against the full window. Vehicle filters can hide another "
+    "assigned truck. Limited days cannot establish a missing visit. Service completion is independent.",
     "gps.missing_dates": "Expected work and expected driving differ. Only a covered day with a known vehicle "
     "and expected driving can trigger a no-activity review. GPS does not establish absence.",
     "gps.review_flags": "Configured limits and evidence gaps suggest review. They do not establish misconduct.",
@@ -1208,7 +1209,7 @@ def analyze(
             rules,
             today,
             version,
-            _schedule_coverage(dates) if assigned else {},
+            _schedule_coverage(calendars[subject]) if assigned else {},
         )[0]
         result.update(
             _pick(dates[0], "employee", "employee_id", "team_id"), vehicle=_joined(d["vehicle"] for d in dates)
@@ -1257,8 +1258,16 @@ def _schedule_coverage(days):
                 scopes.append((field, row[field]))
         for scope in scopes:
             dates = index[scope]
-            dates[day] = dates.get(day, True) and row.get("covered") is True
-    return {scope: {day for day, complete in dates.items() if complete} for scope, dates in index.items()}
+            # A complete feed for a selected truck need not cover the whole assignment.
+            limited = row.get("limited_vehicle") or (scope[0] != "employee_id" and row.get("limited_team_vehicle"))
+            if limited:
+                dates[day] = "limited"
+            elif dates.get(day) != "limited":
+                if row.get("covered") is True:
+                    dates.setdefault(day, "covered")
+                else:
+                    dates[day] = "missing"
+    return index
 
 
 def _evidence(schedules, visits, first, last, zone, rules, today, coverage):
@@ -1285,10 +1294,20 @@ def _evidence(schedules, visits, first, last, zone, rules, today, coverage):
                 if threshold is not None and minutes is not None and minutes >= threshold and not missing:
                     qualifying.append(visit["session_id"])
             scopes = [(field, item[field]) for field in ("employee_id", "team_id") if item.get(field) is not None]
-            eligible = [coverage.get(scope, ()) for scope in scopes or [("all", None)]]
+            eligible = [coverage.get(scope, {}) for scope in scopes or [("all", None)]]
             window_days = (end - start).days + 1
-            covered_days = sum(all(str(d) in dates for dates in eligible)
-                               for d in _dates(max(first, start), min(last, end)))
+            covered_days = limited_days = 0
+            for day in _dates(max(first, start), min(last, end)):
+                states = [dates.get(str(day)) for dates in eligible]
+                if "limited" in states:
+                    limited_days += 1
+                elif all(state == "covered" for state in states):
+                    covered_days += 1
+            description = f"{covered_days} of {window_days} {'day' if window_days == 1 else 'days'}"
+            if limited_days:
+                description += f" · Vehicle filter limits {limited_days} {'day' if limited_days == 1 else 'days'}"
+            if incomplete:
+                description += " · Unknown visit duration"
             if qualifying:
                 status = "Qualifying evidence"
             elif threshold is None:
@@ -1306,8 +1325,8 @@ def _evidence(schedules, visits, first, last, zone, rules, today, coverage):
                     status=status,
                     window_days=window_days,
                     covered_days=covered_days,
-                    coverage=f"{covered_days} of {window_days} {'day' if window_days == 1 else 'days'}"
-                             + (" · Unknown visit duration" if incomplete else ""),
+                    limited_days=limited_days,
+                    coverage=description,
                     qualifying_sessions=len(qualifying) if threshold is not None else None,
                     session_ids=_joined(qualifying),
                     minutes=_stat(measured),

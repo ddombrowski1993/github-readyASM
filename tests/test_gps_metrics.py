@@ -151,6 +151,10 @@ def test_schedule_coverage_by_assignee_and_window():
     assert [r["covered_days"] for r in rows] == [1, 0, 0, 0, 1]
     assert all(r["evidence"] == "Evidence coverage insufficient" for r in rows[1:])
     assert rows[-1]["coverage"] == "1 of 2 days"
+    hidden = compare(roster=[dict(days[0], limited_team_vehicle=True)])
+    assert [r["limited_days"] for r in hidden] == [0, 0, 1, 1, 0]
+    assert hidden[0]["evidence"] == "No qualifying evidence"
+    assert hidden[2]["evidence"] == "Evidence coverage insufficient"
     assert compare(roster=days[:1])[1]["evidence"] == "Evidence coverage insufficient"
     assert compare([event(1, 10, 30, 2, employee_id=2)])[1]["evidence"] == "Qualifying evidence"
     unknown = compare([event(1, 10, None)])[0]
