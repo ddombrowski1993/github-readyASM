@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.react_pmt_guards import lock as lock_import_writes, placement_issues, protected_visit, require_clear, competing, guard
+from src.react_pmt_guards import lock as lock_import_writes, route_holds, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -351,20 +351,6 @@ def match_route(session, run_id, data):
             "skipped": len(skipped)}
 
 
-def route_holds(session, plan, employee, proposed, replaced):
-    """Check only the affected stops, counting retained work against daily limits."""
-    issues = []
-    if replaced:
-        protected = session.execute(select(ScheduleItem.id, ScheduleItem.schedule_source,
-            ScheduleItem.deferred_work_order_id).where(ScheduleItem.id.in_(replaced)))
-        for visit in protected:
-            if protected_visit(visit.schedule_source, visit.deferred_work_order_id):
-                issues.append(f"Visit #{visit.id} is locked or linked to specific work. Review it separately.")
-    placements = [(store,employee,day,plan["schedule_mode"],monthly) for store,day,monthly in proposed]
-    issues.extend(f"Store {store} · {issue}" for store,issue in placement_issues(session,placements,replaced))
-    return issues
-
-
 def add_stops(session, run_id, data, actor, *, save, replace=False):
     from src.react_pmt_planning import calendar_month
 
@@ -453,7 +439,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     precision = affected.groupby("store_id")["month_only"].all().to_dict()
     proposal["month_only"] = [precision.get(key, reader.month_only_visit(mode, None)) for key in selected]
     placements = list(zip(proposal["store_number"], proposal["Proposed Date"], proposal["month_only"]))
-    issues = route_holds(session, plan, employee, placements, set(excluded))
+    issues = route_holds(session, plan["schedule_mode"], employee, placements, set(excluded))
     if issues:
         raise TerritoryConflict(" | ".join(issues[:10]))
     for item in competing(session,proposed_dates,excluded):
@@ -549,7 +535,7 @@ def rebuild(session, run_id, data, actor, *, save):
         proposed = [(stores[store]["store_number"],day,
                      reader.month_only_visit(run.schedule_mode, item.schedule_source if item else None))
                     for store,day,_,_,item in placements]
-        conflicts.extend(route_holds(session, plan, employee, proposed, impacted))
+        conflicts.extend(route_holds(session, plan["schedule_mode"], employee, proposed, impacted))
         for item in competing(session,dates,impacted):
             conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
         rows = []
@@ -766,7 +752,7 @@ def change(session, run_id, data, actor, *, save):
             replaced.add(row["schedule_item_id"])
         if reader.normalize_schedule_status(update["status"]) in reader.PMT_ACTIVE_STATUSES:
             proposed.append((row["store_number"],update["schedule_date"],row["month_only"]))
-    issues = route_holds(session, current, available[edits[0]["id"]]["employee_id"], proposed, replaced)
+    issues = route_holds(session, current["schedule_mode"], available[edits[0]["id"]]["employee_id"], proposed, replaced)
     if issues:
         raise TerritoryConflict(" | ".join(issues[:10]))
     revision = require_clear(session,[(available[u["schedule_item_id"]]["store_id"],u["schedule_date"])

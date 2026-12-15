@@ -1,3 +1,4 @@
+import { visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { focusSection } from './ScheduleSteps'
 import { useDraftGuard } from './draftGuard'
@@ -930,7 +931,7 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
       </div>
       <details><summary>Current future schedule and store coverage</summary>
         <Grid columns={{store_number:'Store',schedule_date:'Current date',sequence_number:'Stop',status:'Status'}}
-          rows={preview.current.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0,10) }))} />
+          rows={preview.current.map(row => ({ ...row, schedule_date: visitDate(row) }))} />
         {!!preview.handled.length && <><h3>Completed or earlier upcoming</h3>
           <Grid columns={{store_number:'Store',store_city:'City'}} rows={preview.handled} /></>}
       </details>
@@ -1120,12 +1121,12 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
         haloFor={row => !months && row.Priority && '#c2410c'}
         describe={row => [row[technicianField], row.overflow ? 'Released · Unscheduled' : 'Route stop ' + row.routeOrder,
           row.routeOrder===1 && 'First stop', !row.overflow && row.routeOrder===positions.get(owner(row)) && 'Final stop',
-          months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10),
+          months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], visitDate(row, dateField),
           row.address || row.store_address, row.city || row.store_city, row.state || row.store_state, row.status,
           (row.imported_carryover || row.front_of_line_carryover) && 'Carryover', !months && row.Reason].filter(Boolean)} />
     </Suspense>}
     {months ? <DraftStops highlight={highlight} select={select} key={[selectedOwner, start, end].join(':')} rows={visible} /> :
-      <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10),
+      <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: visitDate(row, dateField),
         priorityLabel: row.Priority ? 'Priority' : 'Normal' }))}
         columns={{ routeOrder: 'Overall stop', store_number: 'Store', priorityLabel: 'Priority', Reason: 'Reason',
           [technicianField]: 'Technician', 'Proposed Month': 'Month', [dateField]: 'Date', [orderField]: 'Stop' }} />}

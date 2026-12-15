@@ -117,6 +117,23 @@ def placement_issues(session, placements, replaced, *, effective=None):
                     yield key, f"Daily limit of {limit} exceeded on {day}."
 
 
+def route_holds(session, mode, employee, proposed, replaced):
+    """Check only the affected stops, counting retained work against daily limits."""
+    from sqlalchemy import select
+    from src.models import ScheduleItem
+
+    issues = []
+    if replaced:
+        protected = session.execute(select(ScheduleItem.id, ScheduleItem.schedule_source,
+            ScheduleItem.deferred_work_order_id).where(ScheduleItem.id.in_(replaced)))
+        for visit in protected:
+            if protected_visit(visit.schedule_source, visit.deferred_work_order_id):
+                issues.append(f"Visit #{visit.id} is locked or linked to specific work. Review it separately.")
+    placements = [(store,employee,day,mode,monthly) for store,day,monthly in proposed]
+    issues.extend(f"Store {store} · {issue}" for store,issue in placement_issues(session,placements,replaced))
+    return issues
+
+
 def bounds(day):
     return ((date(day.year,1,1),date(day.year,6,30)) if day.month<=6
             else (date(day.year,7,1),date(day.year,12,31)))

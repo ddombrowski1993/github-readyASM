@@ -4087,7 +4087,7 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         start = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
         with api_environment.begin() as connection:
             connection.execute(text("""
-                update fp_member.schedule_items set employee_id = 2, schedule_date = :start where id = 1
+                update fp_member.schedule_items set employee_id = 2, schedule_date = :start, schedule_source='Imported · Month only' where id = 1
             """), {"start": start})
             connection.execute(text("update fp_member.pmt_schedule_runs set cycle_end = :start where id = 1"), {"start": start})
             connection.exec_driver_sql("update fp_member.stores set latitude = 40.2, longitude = -82.5 where store_number = '45555'")
@@ -4109,11 +4109,20 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.post(planner + "/apply-priority", json={**request, "review": reviewed["review"]},
                            headers=headers).status_code == 409
         apply = {**request, "review": reviewed["review"], "confirm": True, "order": order}
+        assert reviewed["route"][1]["month_only"] and reviewed["current"][0]["month_only"]
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.schedule_items set schedule_source='Locked · Month only' where id=1")
+        assert client.post(planner + "/apply-priority", json=apply, headers=headers).status_code == 409
+        held = client.post(planner + "/priority", json=request, headers=headers).json()
+        assert any("locked" in issue for issue in held["issues"])
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.schedule_items set schedule_source='Imported · Month only' where id=1")
         applied = client.post(planner + "/apply-priority", json=apply, headers=headers)
         assert applied.status_code == 200, applied.text
         assert applied.json() == {"saved": 2, "superseded": 1}
         assert client.post(planner + "/apply-priority", json=apply, headers=headers).status_code == 409
         with api_environment.connect() as connection:
+            assert connection.scalar(text("select count(*) from fp_member.schedule_items where store_id=1 and schedule_source like '%Month only'")) == 2
             saved = connection.execute(text("""
                 select st.store_number, si.status from fp_member.schedule_items si
                 join fp_member.stores st on st.id = si.store_id

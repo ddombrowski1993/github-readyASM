@@ -667,6 +667,11 @@ def save_targets(session, data, actor):
 
 
 def priority_preview(session, data, actor=None):
+    from src.pmt_schedule_reader import month_only_visit
+    from src.react_pmt_guards import guard as evidence_guard, lock, route_holds
+
+    if actor is not None:
+        lock(session)
     start = calendar_month(data.get("start"))
     today = date.today()
     employee = data.get("employee")
@@ -695,11 +700,23 @@ def priority_preview(session, data, actor=None):
         effective_date=start, complete_replacement=True,
     ) if not route.empty else None
     issues = validation["failures"] + validation["warnings"] if validation else ["No routable stores remain."]
+    published = session.get(PMTScheduleRun, int(run.id))
+    mode = published.schedule_mode
+    current = current.copy()
+    current["month_only"] = [month_only_visit(mode, source) for source in current["schedule_source"]]
+    precision = dict(zip(current["store_id"], current["month_only"]))
+    revision = ""
+    if not route.empty:
+        route["month_only"] = [precision.get(key, month_only_visit(mode, None)) for key in route["store_id"]]
+        revision, holds = evidence_guard(session, zip(route["store_id"], route["Proposed Date"]))
+        issues.extend(holds)
+        placements = list(zip(route["store_number"], route["Proposed Date"], route["month_only"]))
+        issues.extend(route_holds(session, mode, employee, placements, set(current["schedule_item_id"].astype(int))))
     proposed = json_records(route)
     omissions = json_records(overflow)
     signature_values = [sorted(map(repr, value)) if isinstance(value, frozenset) else value for value in signature]
-    status = session.scalar(select(PMTScheduleRun.status).where(PMTScheduleRun.id == int(run.id)))
-    review = sha256(json.dumps([int(run.id), run.run_name, status, employee, start.isoformat(), direction, signature_values, proposed, omissions],
+    status = published.status
+    review = sha256(json.dumps([int(run.id), run.run_name, status, mode, revision, issues, employee, start.isoformat(), direction, signature_values, proposed, omissions],
                                sort_keys=True).encode()).hexdigest()
     if actor is None:
         existing = {int(row.store_id): (row.schedule_date, row.sequence_number) for row in current.itertuples(index=False)}
@@ -710,7 +727,7 @@ def priority_preview(session, data, actor=None):
             "run_name": run.run_name, "run_id": int(run.id), "status": status,
             "monthly_target": target, "priority_count": len(priority),
             "already_handled": len(handled), "route": proposed, "overflow": omissions, "review": review,
-            "current": json_records(current[["store_number", "schedule_date", "sequence_number", "status"]]),
+            "current": json_records(current[["store_number", "schedule_date", "sequence_number", "status", "month_only"]]),
             "handled": json_records(territory.loc[territory.store_id.isin(handled), ["store_number", "store_city"]]),
             "assigned": len(territory), "added": len(planned.keys() - existing.keys()),
             "moved": len(shared) - unchanged, "unchanged": unchanged, "issues": issues,
