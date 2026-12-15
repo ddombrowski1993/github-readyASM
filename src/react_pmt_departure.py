@@ -89,6 +89,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
 
     selected = set(selected)
     withdraw = set(withdraw)
+    from src.react_pmt_guards import draft_coverage
+    drafts = draft_coverage(session)
     reviewed, changes = [], []
     for (store, cycle), visits in by_store.items():
         own = [v for v in visits if v.employee_id == departing and v.run == run.id]
@@ -120,6 +122,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                  for o in items.values() if o["status"] in OPEN):
             state = "Missing evidence"
             reason = "Resolve outstanding order review before moving this visit"
+        elif (store, cycle) in drafts:
+            state, reason = "Possible duplicate", "Review a competing saved route draft"
         elif earlier_only:
             if other:
                 state, reason = "Possible duplicate", "Review earlier visits in their original run"

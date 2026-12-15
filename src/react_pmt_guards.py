@@ -1,0 +1,138 @@
+"""Cycle-wide checks shared by React PMT writers. A draft never proves service."""
+from collections import defaultdict
+from datetime import date
+from hashlib import sha256
+import json
+
+from sqlalchemy import text
+
+from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
+from src.pmt_equipment_review import action_labels, events
+from src.equipment_reporting import store_number
+from src.models import PMTScheduleRun
+from sqlalchemy import func
+from src.pmt_schedule_writes import pmt_new_cycle_conflicts
+from src.react_territories import TerritoryConflict
+
+
+def lock(session):
+    from src.pmt_carryover import lock_import_writes
+    lock_import_writes(session)
+    session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
+    session.execute(text("lock table schedule_items, pmt_schedule_runs, stores, employees, calloff_pto in share row exclusive mode"))
+
+
+def bounds(day):
+    return ((date(day.year,1,1),date(day.year,6,30)) if day.month<=6
+            else (date(day.year,7,1),date(day.year,12,31)))
+
+
+def draft_coverage(session):
+    rows = session.execute(text("""
+        select metadata_key,metadata_value from public.app_metadata
+        where metadata_key like 'hybrid.pmt.route.%'
+          and split_part(metadata_key,'.',5) in
+              (select id::text from public.app_users where 'fp_'||account_slug=current_schema())
+    """))
+    covered = set()
+    for key, value in rows:
+        if key == session.info.get("publishing_draft"):
+            continue
+        record = json.loads(value)
+        if "coverage" in record:
+            covered.update((store,cycle) for store,cycle in record["coverage"])
+        else:
+            inputs = record.get("inputs",{})
+            for item in [*inputs.get("route_choices",[]),record.get("pending") or {},*record.get("other_pending",[])]:
+                for month in (inputs.get("start"),inputs.get("end")):
+                    if month:
+                        covered.update((store,cycle_for(date.fromisoformat(month+"-01"))) for store in item.get("stores",[]))
+    return covered
+
+
+def competing(session, placements, excluded=()):
+    if not placements:
+        return []
+    skip = set(excluded)
+    start = bounds(min(placements.values()))[0]
+    end = bounds(max(placements.values()))[1]
+    query = pmt_new_cycle_conflicts([],start,end,list(placements)).where(
+        func.lower(func.trim(func.coalesce(PMTScheduleRun.status,""))).notin_(
+            ["void","voided","superseded","canceled","cancelled"]))
+    rows = session.execute(query).mappings()
+    return [r for r in rows if r["item_id"] not in skip and
+            cycle_for(r["schedule_date"]) == cycle_for(placements[r["store_id"]])]
+
+
+def guard(session, placements):
+    """Return an evidence fingerprint and holds for proposed (store id, date) pairs."""
+    scope = defaultdict(dict)
+    for store,day in placements:
+        if store and day:
+            day = date.fromisoformat(str(day)[:10])
+            scope[bounds(day)][int(store)] = day
+    if not scope:
+        return "",[]
+    from src import hybrid_modules
+    visible = hybrid_modules.read(session.connection())['equipment']
+    drafts = draft_coverage(session)
+    versions, blocked = [], []
+    for (first,last), days in sorted(scope.items()):
+        cycle = cycle_for(first)
+        numbers = dict(session.execute(text("select id,store_number from stores where id=any(:ids)"),
+                                       {"ids":list(days)}).all())
+        matches = defaultdict(list)
+        for group in group_sources(sources(session,{"cycle_start":first,"cycle_end":last})):
+            records = events(session,group[0])
+            versions.append(([r["id"] for r in group], [e.id for e in records]))
+            _, holds = action_labels(session,group[0],records)
+            evidence,incomplete = release_evidence(session,group)
+            for store, raw in numbers.items():
+                items = evidence.get(store_number(raw))
+                if items:
+                    matches[store].append((items,holds,incomplete))
+        for store,day in days.items():
+            reason = None
+            if (store,cycle) in drafts:
+                reason = "Review a competing saved route draft"
+            elif len(matches[store]) > 1:
+                reason = "Review overlapping reporting areas"
+            elif matches[store]:
+                items, holds, incomplete = matches[store][0]
+                outcome = summarize(list(items.values()))
+                if any(o.get("reopened") or (store,o["release"],o["wo"]) in holds for o in items.values()):
+                    reason = "Review held work before scheduling"
+                elif not outcome["reason"] and not outcome["open"]:
+                    reason = "No outstanding eligible orders"
+                elif incomplete or (outcome["reason"] and outcome["releases"]):
+                    reason = "Check incomplete release evidence"
+                elif any(m > day.isoformat()[:7] for m in outcome["releases"]):
+                    reason = "Before the release month"
+            if reason:
+                if not visible:
+                    reason = 'Hold for review'
+                blocked.append(f"Store {numbers.get(store) or store} · {cycle} · {reason}")
+    return sha256(json.dumps(versions).encode()).hexdigest(),blocked
+
+
+def require_clear(session, placements):
+    revision, blocked = guard(session,placements)
+    if blocked:
+        raise TerritoryConflict(" | ".join(blocked[:10]))
+    return revision
+
+
+def publication_holds(session, frame, replaced=()):
+    cycles = defaultdict(dict)
+    issues = []
+    for row in frame.itertuples():
+        day = date.fromisoformat(str(row.schedule_date)[:10])
+        group = cycles[cycle_for(day)]
+        if row.store_id in group:
+            issues.append(f"Review multiple proposed visits for store {row.store_number} in {cycle_for(day)}.")
+        group[int(row.store_id)] = day
+    for group in cycles.values():
+        for row in competing(session,group,replaced):
+            issues.append(f"Store {row['store_number']} · {row['schedule_date']} · {row['saved_schedule']} already has work.")
+    revision, holds = guard(session, (item for group in cycles.values() for item in group.items()))
+    return revision, issues + holds

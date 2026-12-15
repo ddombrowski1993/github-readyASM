@@ -220,11 +220,13 @@ def check_publication(session, key, data, *, consume=False):
         session.execute(text("delete from public.app_metadata where metadata_key=:key"), {"key": key})
 
 
-def store(session, key, data, discard=False, *, draft_version=None):
+def store(session, key, data, discard=False, *, draft_version=None, rows=()):
     import json
     from sqlalchemy import text
     from uuid import uuid4
 
+    from src.pmt_carryover import lock_import_writes
+    lock_import_writes(session)
     prior = locked_draft(session, key, data)
     if discard:
         if not prior:
@@ -237,7 +239,10 @@ def store(session, key, data, discard=False, *, draft_version=None):
     inputs = {field: data[field] for field in DRAFT_KEYS if field in data}
     for field in ("receivers", "edits", "route_choices"):
         inputs.setdefault(field, [])
-    result = {"version": uuid4().hex, "inputs": inputs, "draft_version": draft_version}
+    from datetime import date
+    from src.pmt_evidence import cycle_for
+    coverage = sorted({(r["store_id"],cycle_for(date.fromisoformat(r["schedule_date"][:10]))) for r in rows})
+    result = {"version": uuid4().hex, "inputs": inputs, "draft_version": draft_version,"coverage":coverage}
     if data.get("pending") is not None:
         result["pending"] = data["pending"]
         if data.get("other_pending"):

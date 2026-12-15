@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.pmt_carryover import lock_import_writes
+from src.react_pmt_guards import lock as lock_import_writes, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -428,18 +428,15 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     if not replace and data.get("include_active") is not True and (affected["employee_id"] == employee).any():
         raise TerritoryConflict("Enable existing stops to change this technician’s active schedule.")
     proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
-    for item in session.execute(writes.pmt_new_cycle_conflicts(
-        [], start, planning.add_months(end, 1) - pd.Timedelta(days=1), selected,
-    )).mappings():
-        if (item["run_id"] != run_id or not item["can_archive"]) and (
-            planning.month_start(item["schedule_date"]) == planning.month_start(proposed_dates[item["store_id"]])
-        ):
-            raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%B %Y}.")
+    revision = require_clear(session, proposed_dates.items())
+    excluded = affected["id"].astype(int).tolist()
+    for item in competing(session,proposed_dates,excluded):
+        raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%B %Y}.")
     records = json_records(proposal)
     result = {"rows": records, "current": json_records(affected), "overflow": len(order) - len(records),
               "start": min(plan["start"], min(proposed_dates.values()).isoformat()),
               "end": max(plan["end"], max(proposed_dates.values()).isoformat())}
-    signature = _version([plan["version"], employee, notes, capacity, replace, result])
+    signature = _version([revision, plan["version"], employee, notes, capacity, replace, result])
     if not save:
         if replace:
             result["comparison"] = route_comparison(session, run_id, employee, proposal)
@@ -522,13 +519,9 @@ def rebuild(session, run_id, data, actor, *, save):
         dates = {store: day for store, day, *_ in placements}
         if any(not run.cycle_start <= day <= run.cycle_end for day in dates.values()):
             raise TerritoryConflict("A proposed date falls outside the plan. Review the monthly target.")
-        conflicts = []
-        for item in session.execute(writes.pmt_new_cycle_conflicts(
-            [], start, run.cycle_end, list(dates),
-        )).mappings():
-            if (item["item_id"] not in impacted and
-                    planning.month_start(item["schedule_date"]) == planning.month_start(dates[item["store_id"]])):
-                conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
+        revision, conflicts = guard(session,dates.items())
+        for item in competing(session,dates,impacted):
+            conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
         rows = []
         for store, day, position, _, item in placements:
             before = current[item.id] if item else {}
@@ -543,7 +536,7 @@ def rebuild(session, run_id, data, actor, *, save):
         })
         if not rows and not impacted and not len(overflow):
             raise ValueError("No current assignments or active work to rebuild in this period.")
-        signature = _version([plan["version"], employee, start.isoformat(), capacity, reason, preview])
+        signature = _version([revision, plan["version"], employee, start.isoformat(), capacity, reason, preview])
         preview["signature"] = signature
         if not save:
             return False
@@ -734,7 +727,9 @@ def change(session, run_id, data, actor, *, save):
     if len({available[edit["id"]]["employee_id"] for edit in edits}) != 1:
         raise ValueError("Edit one technician’s route at a time.")
     _validate_changes(session, current, updates, removals)
-    signature = _version([current["version"], preview])
+    revision = require_clear(session,[(available[u["schedule_item_id"]]["store_id"],u["schedule_date"])
+        for u in updates if u["status"] in ("Scheduled","Rescheduled")])
+    signature = _version([revision, current["version"], preview])
     if not save:
         return {"rows": preview, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
@@ -773,17 +768,14 @@ def _validate_changes(session, current, updates, removals):
                 continue
             next_month = edit["schedule_date"].isoformat()[:7]
             if month != next_month:
-                moved[row["store_id"]] = next_month
+                moved[row["store_id"]] = (edit["schedule_date"],identifier)
             month, order = next_month, edit["sequence_number"]
         key = (row["employee_id"], month, order)
         if key in positions and (identifier in changes or positions[key] in changes):
             raise ValueError(f"Two stops share position {order} in {month}. Review the route order.")
         positions[key] = identifier
     if moved:
-        existing = session.execute(writes.pmt_new_cycle_conflicts(
-            [], date.fromisoformat(current["start"]), date.fromisoformat(current["end"]), list(moved),
-        )).mappings()
-        for item in existing:
-            month = item["schedule_date"].isoformat()[:7]
-            if month == moved[item["store_id"]] and item["item_id"] not in removals:
-                raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {month} on {item['saved_schedule']}.")
+        dates = {store:pair[0] for store,pair in moved.items()}
+        others = competing(session, dates, [*removals,*(pair[1] for pair in moved.values())])
+        for item in sorted(others,key=lambda r:r["schedule_date"].strftime("%Y-%m") != dates[r["store_id"]].strftime("%Y-%m")):
+            raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%Y-%m} on {item['saved_schedule']}.")

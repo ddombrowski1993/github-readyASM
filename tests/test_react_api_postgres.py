@@ -5514,6 +5514,14 @@ def test_pmt_cross_month_moves_check_final_coverage(api_environment):
         assert overlap.status_code == 409 and "Store 202" in overlap.text and "Published route" in overlap.text
         completed = review("2027-04-01", "2027-05-05")
         assert completed.status_code == 409 and "Store 101" in completed.text and "January cycle" in completed.text
+        assert review("2027-02-01", "2027-01-05").status_code == 409
+        assert client.get(base).json()["version"] == version
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.schedule_items set status='Canceled' where schedule_date='2027-03-01';
+                update fp_member.schedule_items set schedule_date='2027-08-02' where schedule_date='2027-04-02'
+            """)
+        version = client.get(base).json()["version"]
         assert review("2027-02-01", "2027-01-05").is_success
         assert client.get(base).json()["version"] == version
 
@@ -7254,6 +7262,11 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         request_data = {"stops": [changed["schedule_item_id"]], "target": 2}
         assert client.post(reconciliation + "/compare", params=selection, headers=headers,
                            json=request_data | {"target": 51}).status_code == 400
+        compare = client.post(reconciliation + "/compare", params=selection, headers=headers, json=request_data)
+        assert compare.is_success, compare.text
+        assert "Check reporting coverage" in compare.text
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_work_orders set dispatched='January'")
         compare = client.post(reconciliation + "/compare", params=selection, headers=headers, json=request_data)
         assert compare.is_success, compare.text
         comparison, = [row for row in compare.json()["compare"] if row["store_number"] == "101"]
@@ -14694,6 +14707,15 @@ def test_departure_ten_obligations(api_environment):
         assert [row["proposed_stop"] for row in preview["changes"]] == [1,2]
         with api_environment.begin() as conn:
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+            conn.exec_driver_sql("""
+                insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+                values ('hybrid.pmt.route.2.3','{"coverage":[[8,"2035 H1"]]}',now()),
+                       ('hybrid.pmt.route.2.4','{"coverage":[[9,"2035 H1"]]}',now())
+            """)
+        assert client.post(path,json=dict(move,confirm=True,signature=preview["signature"])).status_code == 409
+        assert client.post(path,json=dict(scope,selected=[9])).is_success
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.pmt.route.2.3'")
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=8")
         apply = dict(move,confirm=True,signature=preview["signature"])
         assert client.post(path,json=apply).status_code == 409

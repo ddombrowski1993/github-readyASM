@@ -3591,7 +3591,7 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     react_pmt_routes.validate_pending(data, result["draft"])
                 key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
                 result["saved_route"] = react_pmt_routes.store(
-                    session, key, data, discard, draft_version=result.get('draft_version'))
+                    session, key, data, discard, draft_version=result.get('draft_version'),rows=result.get('draft',[]))
                 session.commit()
                 return JSONResponse(result)
             variant = operation.removeprefix("draft-")
@@ -3614,7 +3614,10 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     from src import react_pmt_routes
 
                     key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
+                    from src.pmt_carryover import lock_import_writes
+                    lock_import_writes(session)
                     react_pmt_routes.check_publication(session, key, data, consume=not review_only)
+                    session.info["publishing_draft"] = key
                 if review_only:
                     return JSONResponse(preview(review=True))
                 return JSONResponse(preview(actor=actor["email"] or actor["username"]))

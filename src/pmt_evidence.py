@@ -233,6 +233,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     eligible = {(store, tech) for store, tech, role in assignments if employee_role_matches(role, "PMT")}
     year = int(source["cycle"][:4])
     first_half = source["cycle"].endswith("1")
+    from src.react_pmt_guards import draft_coverage
+    drafts = draft_coverage(session)
     competing = defaultdict(list)
     for visit in session.execute(text("""
         select i.id, i.store_id, i.status, i.schedule_date, r.id as run, r.status as state
@@ -272,6 +274,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             reason = "Visit requires review or return decision"
         if not reason and (day.replace(day=1) < today.replace(day=1) if monthly else day < today):
             reason = "Past visit needs a return decision"
+        if not reason and (row["store_id"],cycle_for(day)) in drafts:
+            reason = "Review a competing saved route draft"
         if not reason and others:
             reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
         if not reason and (row["store_id"], row["employee_id"]) not in eligible:

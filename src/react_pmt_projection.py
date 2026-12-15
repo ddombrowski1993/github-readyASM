@@ -160,6 +160,8 @@ def evidence_conflicts(session, runs, changes, visible):
     from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
     from src.pmt_equipment_review import action_labels
 
+    from src.react_pmt_guards import draft_coverage
+    drafts = draft_coverage(session)
     versions = {}
     for run in runs:
         versions.update({s["id"]:s for s in sources(session, run)})
@@ -181,6 +183,11 @@ def evidence_conflicts(session, runs, changes, visible):
                 continue
             period = cycle_for(date.fromisoformat(day[:10]))
             matches = evidence.get((period,number))
+            if (row["store_id"],period) in drafts:
+                blocked.setdefault((row["run_id"],row["store_id"],period),dict(
+                    store_number=row["store_number"], technician=row[side+"_technician"], schedule_date=day[:10],
+                    status="Review a competing saved route draft", saved_schedule=row["schedule_name"], run_id=row["run_id"]))
+                continue
             if not matches:
                 continue
             items, incomplete, holds = matches[0]

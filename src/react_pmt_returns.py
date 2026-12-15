@@ -53,6 +53,9 @@ def revision(session, review, data, actor):
                    or target.rescheduled_from_item_id or any(word in (target.schedule_source or "").lower()
                        for word in ("locked","return","split","carryover","combined"))):
         raise TerritoryConflict("Check target ownership, prior links and visit protections.")
+    from src.react_pmt_guards import draft_coverage, cycle_for
+    if (store,cycle_for(day)) in draft_coverage(session):
+        raise TerritoryConflict("Review a competing saved route draft.")
     visits = session.execute(text("""
         select i.id, i.store_id, i.employee_id, i.sequence_number, i.pmt_schedule_run_id as run,
                i.schedule_date, i.status, r.status as state

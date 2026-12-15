@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from src import pmt_imports as imports, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, Store
-from src.pmt_carryover import lock_import_writes
+from src.react_pmt_guards import lock as lock_import_writes, publication_holds
 from src.pmt_planning import add_months, first_workday, month_start
 from src.react_territories import TerritoryConflict
 from src.react_undo import track_schedule_changes
@@ -139,8 +139,11 @@ def finish(session, schema, actor, payload, options, result, normalized, store_i
     )).mappings():
         if (saved["store_id"], month_start(saved["schedule_date"])) in keys:
             blocks.append(f"Store {saved['store_number']} · {saved['schedule_date']} · {saved['saved_schedule']} already has work.")
+    active = normalized[reader.pmt_active_item_mask(normalized)]
+    revision, holds = publication_holds(session,active)
+    blocks.extend(holds)
     result.update({"title": title, "technicians": len(employee_ids), "stores": len(store_ids), "blocked": blocks})
-    signature = sha256(json.dumps([schema, actor, sha256(payload).hexdigest(), result, json_records(normalized)],
+    signature = sha256(json.dumps([revision, schema, actor, sha256(payload).hexdigest(), result, json_records(normalized)],
                                   sort_keys=True).encode()).hexdigest()
     if options.get("confirm") is not True:
         return {**result, "signature": signature, "rows": json_records(normalized.head(100)[[

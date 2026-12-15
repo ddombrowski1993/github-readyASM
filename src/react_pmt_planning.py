@@ -168,7 +168,8 @@ def export_draft(draft, overflow, data, variant):
 
 def draft_preview(session, data, *, actor=None, review=False, export_format=None, temporary=None):
     if actor is not None:
-        lock_import_writes(session)
+        from src.react_pmt_guards import lock
+        lock(session)
     start = calendar_month(data.get("start"))
     end = calendar_month(data.get("end"))
     months = (end.year - start.year) * 12 + end.month - start.month + 1
@@ -388,6 +389,14 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     if owner_changes and action != "new-cycle":
         raise ValueError("Publish reviewed ownership changes with Start a New Cycle.")
     payload.update(publication_review(session, draft, current, target_values, earliest, latest, action, lock=actor is not None))
+    from src.react_pmt_guards import publication_holds
+    replaced = [r["item_id"] for r in payload["overlaps"] if r["action"] in ("Archive","Supersede")]
+    skipped = {(r["employee_id"],r["store_id"]) for r in payload["overlaps"]
+               if r["action"] == "Keep and skip duplicate" or (action=="new-cycle" and not r["can_archive"])}
+    pending = draft.loc[[(r.employee_id,r.store_id) not in skipped for r in draft.itertuples()]]
+    revision, holds = publication_holds(session,pending,replaced)
+    if holds and not payload["blocked"]:
+        payload["blocked"] = " | ".join(holds[:10])
     if comparisons:
         protected = {row["store_id"] for row in payload["overlaps"]
                      if not row["can_archive"] or row["action"] == "Keep and skip duplicate"}
@@ -398,7 +407,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         moved = {row["id"] for row in owner_changes}
         if any(row["store_id"] in moved and not row["can_archive"] for row in payload["overlaps"]):
             payload["blocked"] = "A reassigned store has completed work during this cycle. Review saved work first."
-    signature = sha256(json.dumps([name, mode, str(start), months, direction, default, payload], sort_keys=True).encode()).hexdigest()
+    signature = sha256(json.dumps([revision, name, mode, str(start), months, direction, default, payload], sort_keys=True).encode()).hexdigest()
     if actor is None:
         return {**payload, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
