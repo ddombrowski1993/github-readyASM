@@ -7,10 +7,28 @@ import {api,useResource} from './live'
 import './fieldSearch.css'
 
 const aliases = {
-  'Schedule reconciliation':'Review Schedule Changes reassign remaining work duplicate repair',
-  'Carryover & Backlog':'unfinished stores rollover final equipment report',
-  'Areas & Maps':'areas assignments balance territories simulate staffing changes',
-  'GPS Activity & Store Visits':'drive time vehicle visits',
+  'Schedule reconciliation':'review assignment changes schedule conflicts duplicate repair',
+  'Carryover & Backlog':'rollover prior cycle work',
+  'Areas & Maps':'areas assignments territory map',
+  'GPS Activity & Store Visits':'drive time driving share vehicle visits mileage trip timeline',
+  'Published schedules':'saved routes published plans',
+  equipment:'pm work order analytics equipment reports snapshot comparison since last report',
+  Employees:'technicians staff directory',
+}
+const tools = [
+  ['Schedule reconciliation','reassign remaining work',['equipment','Published schedules']],
+  ['Carryover & Backlog','unfinished stores final equipment report',['equipment','Published schedules']],
+  ['Areas & Maps','balance territories simulate staffing changes planning scenarios',['Territory scenarios']],
+  ['Published schedules','remaining work schedule map',['equipment']],
+  ['PMT Monthly Scheduler','custom route reverse route',['PMT draft route editing']],
+]
+const normalize = text=>text.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,' ').trim()
+function pageMatches(page,value,session,modules){
+  if(!modules[page] || !permitted(session,page))return false
+  const term=normalize(value)
+  if(!term)return false
+  return [label(page),page,aliases[page]].some(v=>v && normalize(v).includes(term)) ||
+    tools.some(([id,terms,requires])=>id===page && terms.includes(term) && requires.every(key=>modules[key]))
 }
 const matchKey = r => JSON.stringify([r.kind,r.page,r.id,r.title])
 function destination(row) {
@@ -44,12 +62,18 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
   const path=value && query===value?'workspaces/'+workspace+'/search?q='+encodeURIComponent(query):null
   const {data,error}=useResource(path,onExpired)
   const enabled=(key,modules)=>!key || (modules[key] && permitted(session,key))
-  const pages=data?[...modernPages].filter(p=>enabled(p,data.modules)&&
-    [label(p),p,aliases[p]].some(v=>v?.toLowerCase().includes(value))).map(page=>({page,title:label(page),kind:'Page'})):[]
+  const pages=data?[...modernPages].filter(p=>pageMatches(p,value,session,data.modules))
+    .map(page=>({page,title:label(page),kind:'Page'})):[]
   if(data && data.modules.Employees && 'support contacts'.includes(value)) pages.push({page:'Employees',kind:'Page',title:'Support Contacts'})
   const guides=data?.modules.Help?topics.filter(t=>enabled(t.module,data.modules)&&enabled(t.requires,data.modules)&&
     t.title.toLowerCase().includes(value)).slice(0,5).map(t=>({kind:'Help',page:'Help',title:t.title,topic:t})):[]
   const rows=data?[...data.rows.filter(r=>r.exact),...pages,...data.rows.filter(r=>!r.exact),...guides]:[]
+  const groups = []
+  rows.forEach((row,i)=>{
+    const title=(row.exact?'Exact matches · ':'')+row.kind
+    if(groups.at(-1)?.title!==title)groups.push({title,items:[]})
+    groups.at(-1).items.push({row,i})
+  })
   const active=rows[index]
   useEffect(()=>{dialog.current.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})},[index,data])
   async function open(row){
@@ -58,7 +82,8 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
     try {
       const fresh=await api(path)
       if(!dialog.current?.open)return
-      if(!enabled(row.page,fresh.modules)||!enabled(row.topic?.module,fresh.modules)||!enabled(row.topic?.requires,fresh.modules)||
+      if((row.kind==='Page' && row.title!=='Support Contacts' && !pageMatches(row.page,value,session,fresh.modules))||
+        !enabled(row.page,fresh.modules)||!enabled(row.topic?.module,fresh.modules)||!enabled(row.topic?.requires,fresh.modules)||
         (row.id!=null&&!fresh.rows.some(r=>matchKey(r)===matchKey(row)))) {
         fail('This result is no longer available. Search again.');return
       }
@@ -84,10 +109,13 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
     {(error||problem) && <p role="alert">{error||problem}</p>}
     {data && !rows.length && <p role="status">No matching records in this workspace.</p>}
     <div id="field-results" role="listbox" aria-label="Search results">
-      {rows.map((row,i)=><button key={matchKey(row)} id={'result-'+i} role="option" aria-selected={i===index}
+      {groups.map(group=><div role="group" aria-label={group.title} key={group.title}>
+        <div className="search-group-title" aria-hidden="true">{group.title}</div>
+        {group.items.map(({row,i})=><button key={matchKey(row)} id={'result-'+i} role="option" aria-selected={i===index}
         type="button" disabled={busy} onClick={()=>open(row)}>
         <small>{row.kind}</small><strong>{row.title}</strong><span>{row.subtitle}</span>
-      </button>)}
+        </button>)}
+      </div>)}
     </div>
   </dialog>
 }

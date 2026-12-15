@@ -8,3 +8,4 @@
 .field-search [role=option]:is(:hover,[aria-selected=true]){background:var(--blue-bg);color:var(--blue-text)}
 @media(max-width:1280px){.open-field-search span{display:none}}
 @media(max-width:760px){.open-field-search{min-height:44px;min-width:44px}.field-search{padding:10px}}
+.field-search .search-group-title{font-size:13px;font-weight:700;background:var(--track);padding:6px 12px;border-radius:6px}
