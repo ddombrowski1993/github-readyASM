@@ -2597,7 +2597,8 @@ def departure_response(request, payload):
             carryover = (modules.read(session.connection()) if apply else request.state.modules)[modules.CARRYOVER]
             if earlier and apply and carryover:
                 session.execute(text("lock table pmt_schedule_backlog in share row exclusive mode"))
-            review = departure_review(session, run, employee, effective, selected, withdraw, earlier, carryover=carryover)
+            review = departure_review(session, run, employee, effective, selected, withdraw, earlier,
+                                      carryover=carryover, explain_capacity=not apply and payload.get("explain_capacity") is True)
         except ValueError as exc:
             raise ApiError(409, str(exc)) from None
         if not apply:

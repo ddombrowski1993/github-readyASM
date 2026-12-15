@@ -23,7 +23,17 @@ function downloadHandoff(run,effective,changes) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 
-export function DepartureHandoff({ run, effective, changes, navigate }) {
+function CapacityHolds({ rows }) {
+  if (!rows.length) return null
+  return <details>
+    <summary>Unresolved due to capacity · {rows.length}</summary>
+    <p>These visits stay on the original schedule and are excluded from the changes file.</p>
+    <Grid id="id" rows={rows.map(r=>({...r,date:visitDate(r.date,r.month_only)}))}
+      columns={{store:'Store',date:'Scheduled date',technician:'Scheduled PMT',replacement:'Current owner',reason:'Reason'}}/>
+  </details>
+}
+
+export function DepartureHandoff({ run, effective, changes, holds, navigate }) {
   const routes = new Map(changes.map(row => [row.receiving_run + '/' + row.owner, row]))
   return <>
     <div className="filterbar">
@@ -37,6 +47,7 @@ export function DepartureHandoff({ run, effective, changes, navigate }) {
       })}
       <Button onClick={()=>downloadHandoff(run,effective,changes)}>Download changes only</Button>
     </div>
+    <CapacityHolds rows={holds}/>
     Handoff reflects the confirmed revision. Check the updated route before dispatch.
   </>
 }
@@ -45,7 +56,12 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   const [expanded,setExpanded] = useState(!!initial)
   const [employee,setEmployee] = useState(initial || '')
   const [earlier,setEarlier] = useState(false)
-  const [selected,setSelected] = useState([])
+  const [selected,updateSelection] = useState([])
+  const [capacity,setCapacity] = useState(null)
+  function setSelected(ids) {
+    updateSelection(ids)
+    setCapacity(null)
+  }
   const [result,setResult] = useState(null)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -74,10 +90,14 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       const withdraw = ids.filter(id => result?.rows.find(row => row.id === id)?.survivor)
       const data = await post(root + '/pmt-reconciliation/' + run + '/departure',{
         employee:Number(employee), effective, earlier, selected:ids.filter(id => !withdraw.includes(id)), withdraw,
-        ...(apply && {confirm:true,signature:result.signature}),
+        ...(apply ? {confirm:true,signature:result.signature} : {explain_capacity:true}),
       })
+      if (data.blocked) {
+        setCapacity(data)
+        return
+      }
       if (apply) {
-        refreshed(data.moved,data.withdrawn,result.changes,effective)
+        refreshed(data.moved,data.withdrawn,result.changes,effective,holds)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)
@@ -88,6 +108,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
     } finally {setBusy(false); setConfirmed(false)}
   }
   const rows = result?.rows || []
+  const holds = rows.filter(row=>row.state==='Capacity exceeded')
   const cutoff = effective.slice(0,7)
   function inMonth(row) {
     const original = row.original.slice(0,7)
@@ -167,9 +188,18 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
+        {capacity && <section aria-label="Capacity review">
+          <h4>Capacity review · {capacity.fits.length} of {selected.length} changes fit</h4>
+          <p role="alert">Nothing was saved. The check follows scheduled date and stop order. Change your selection above or preview only the changes that fit.</p>
+          <Grid id="id" rows={capacity.blocked.map(r=>({...r,date:visitDate(r.date,r.month_only)}))}
+            columns={{store:'Store',date:'Scheduled date',replacement:'Receiving PMT',reason:'Why it cannot fit'}}/>
+          {!!capacity.fits.length && <Button variant="primary" disabled={busy || !validRange}
+            onClick={()=>review(capacity.fits.map(r=>r.id))}>Preview only the {capacity.fits.length} that fit</Button>}
+        </section>}
         {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
-        {!preview ? <Button variant="primary" disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
+        {!preview ? <Button variant={capacity?'secondary':'primary'} disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
+          <CapacityHolds rows={holds}/>
           <Grid rows={result.impact.map(r=>({...r,technician:r.technician+' · #'+r.employee,
             prior_miles:r.prior_miles??'Unavailable',miles:r.miles??'Unavailable',change:r.change??'Unavailable'}))}
             columns={{technician:'Technician',month:'Month',before:'Run before',after:'Run after',all_before:'All PMT before',all_after:'All PMT after',target:'Monthly target',

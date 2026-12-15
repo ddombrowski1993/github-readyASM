@@ -105,7 +105,7 @@ def backlog_review(session, departing, start, end, by_store, evidence, directory
     return list(groups.values())
 
 
-def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, carryover=False):
+def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, carryover=False, explain_capacity=False):
     def month_only(visit):
         return month_only_visit(visit.schedule_mode, visit.schedule_source)
 
@@ -318,8 +318,24 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         reviewed.append(record)
     if len(changes) != len(selected) + len(withdraw):
         missing = selected.union(withdraw).difference(row["id"] for row in changes)
+        if explain_capacity and missing and missing <= selected:
+            blocked = [r for r in reviewed if r["id"] in missing and r["state"] == "Capacity exceeded"]
+            if len(blocked) == len(missing):
+                # No signature for a partial selection. The manager must preview a revised set.
+                return dict(blocked=blocked, fits=changes)
         reasons = [f"Store {r['store']} · {r['reason'] or r['state']}" for r in reviewed if r["id"] in missing]
         raise ValueError("The selected visits no longer fit or need review. Scan again. " + " | ".join(reasons[:8]))
+    if selected:
+        # An unselected stop may have been scanned before the last slot was taken.
+        by_id = {visit.id: visit for visit in stops}
+        for row in reviewed:
+            if row["state"] != "Ready to schedule" or row["id"] in selected:
+                continue
+            load = capacity[row["owner"], row["month"]]
+            issue = date_conflict(by_id[row["id"]], row["owner"], 1)
+            if issue or load >= row["target"]:
+                row.update(state="Capacity exceeded", before=load,
+                           reason=issue or f"Monthly target {row['target']} reached")
     # A retained stop can belong to a different month and published plan.
     retained_runs = {c["receiving_run"] for c in changes if c["survivor"]}
     if retained_runs:

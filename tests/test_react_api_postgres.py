@@ -16188,6 +16188,62 @@ def test_departure_receiver_availability(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
 
 
+def seed_split_departure(engine):
+    seed_departure(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into employees(full_name,role,active,created_at,updated_at)
+            values ('Third PMT','PMT',true,now(),now());
+            update pmt_schedule_runs set schedule_mode='Monthly store list only', default_monthly_target=1 where id=1;
+            update stores set assigned_pmt_employee_id=3 where id=7;
+            update schedule_items set status='Superseded' where employee_id=2 and store_id=7;
+        """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_split_capacity_browser(api_environment, monkeypatch):
+    seed_split_departure(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_SPLIT_CAPACITY","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalars(text("select employee_id from fp_member.schedule_items where id in (7,8,9) order by id")).all() == [3,2,1]
+
+
+def test_departure_split_capacity(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_split_departure(api_environment)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope=dict(employee=1,effective="2035-02-03",selected=[9,8,7],explain_capacity=True)
+        response = client.post(path,json=scope)
+        assert response.is_success, response.text
+        conflict = response.json()
+        assert "signature" not in conflict and "changes" not in conflict
+        assert [r["id"] for r in conflict["fits"]] == [7,8]
+        blocked, = conflict["blocked"]
+        assert (blocked["id"],blocked["replacement"],blocked["reason"]) == (9,"Second PMT","Monthly target 1 reached")
+        for ids in ([7,8,9],[7,8],[7,8,9,999],[7,8,9,1]):
+            assert client.post(path,json=dict(scope,selected=ids,confirm=True)).status_code == 409
+        assert client.post(path,json=dict(scope,selected=[7,8,9,1])).status_code == 409
+        assert client.post(path,json=dict(scope,selected=[7,8,9,999])).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 0
+        # The manager can pick the other store instead of accepting the route-order suggestion.
+        revised = dict(scope,selected=[7,9])
+        preview = client.post(path,json=revised).json()
+        assert [(r["employee"],r["after"]) for r in preview["impact"]] == [(1,6),(2,1),(3,1)]
+        assert next(r for r in preview["rows"] if r["id"]==8)["state"] == "Capacity exceeded"
+        assert client.post(path,json=dict(scope,signature=preview["signature"],confirm=True)).status_code == 409
+        assert client.post(path,json=dict(revised,signature=preview["signature"],confirm=True)).is_success
+        with api_environment.connect() as conn:
+            assert conn.scalars(text("select employee_id from fp_member.schedule_items where id in (7,8,9) order by id")).all() == [3,1,2]
+
+
 def test_departure_daily_limit(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -16207,8 +16263,13 @@ def test_departure_daily_limit(api_environment):
         scope=dict(employee=1,effective="2035-02-03")
         both=client.post(path,json=dict(scope,selected=[8,9]))
         assert both.status_code==409 and "Daily limit of 1" in both.text
+        explained = client.post(path,json=dict(scope,selected=[8,9],explain_capacity=True)).json()
+        assert "Daily limit of 1" in explained["blocked"][0]["reason"]
+        assert [r["id"] for r in explained["fits"]] == [8]
         preview=client.post(path,json=dict(scope,selected=[8])).json()
         assert next(r for r in preview["rows"] if r["id"]==9)["state"]=="Capacity exceeded"
+        alternate=client.post(path,json=dict(scope,selected=[9])).json()
+        assert next(r for r in alternate["rows"] if r["id"]==8)["state"]=="Capacity exceeded"
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.schedule_items set schedule_date='2035-04-01' where store_id=8")
         invalid=client.post(path,json=dict(scope,selected=[8],confirm=True,signature=preview["signature"]))
