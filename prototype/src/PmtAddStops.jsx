@@ -123,7 +123,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
     return () => { mounted.current = false }
   }, [])
   const [error, setError] = useState('')
-  const stores = useResource(path + '?' + new URLSearchParams({ employee: form.employee, direction: form.direction }), onExpired)
+  const stores = useResource(path + '?' + new URLSearchParams({ employee: form.employee, direction: form.direction, start: form.start }), onExpired)
   const pool = (stores.data || []).map(row => !row.conflicting_stops?.length ? row : {
     ...row,
     scheduled_technician: row.conflicting_stops.map(stop => stop.technician || 'Unassigned').join(', '),

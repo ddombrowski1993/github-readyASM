@@ -5356,6 +5356,33 @@ def test_pmt_map_route_replacement(api_environment):
                     (1, 1), (4, 1), (3, 2), (2, 1)]
         _undo_operation(client, headers, "PMT map route replacement")
         assert client.get(url).json()["rows"] == plan["rows"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.pmt_schedule_runs set cycle_end='2037-12-31', months=12 where id=1;
+                insert into fp_member.stores(store_number,active,assigned_pmt_employee_id,latitude,longitude,created_at,updated_at)
+                values ('808',true,1,40.1,-82.4,now(),now());
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2037-07-09',7,2,1,1,'PMT','Scheduled',false,now(),now()),
+                       (1,'2037-08-09',8,5,1,1,'PMT','Scheduled',false,now(),now()),
+                       (1,'2037-09-09',9,4,1,1,'PMT','Completed',false,now(),now()),
+                       (1,'2037-10-09',10,3,1,1,'PMT','Scheduled',false,now(),now())
+            """)
+        body["version"] = client.get(url).json()["version"]
+        for month, completed in [("2037-02", False), ("2037-07", True)]:
+            pool = client.get(url, params=params | {"start":month}).json()
+            assert next(row for row in pool if row["store_id"] == 4)["completed"] is completed
+        spill = post("preview-route", body | {"start":"2037-04","capacity":1,"manual":[4,3,8,5]})
+        assert spill.status_code == 409 and "505 would move into a different release" in spill.json()["error"]
+        review = post("preview-route", body).json()
+        assert {row["store_number"] for row in review["comparison"]["missing"]} == {"303","404"}
+        assert [r["schedule_date"][:7] for r in review["current"]] == ["2037-02", "2037-04"]
+        result = post("apply-route", body | {"signature":review["signature"], "confirm":True})
+        assert result.is_success and result.json()["superseded"] == 2
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""select store_id,sequence_number,status from fp_member.schedule_items
+                where pmt_schedule_run_id=1 and schedule_date >= '2037-07-01' order by schedule_date""")).all() == [
+                (2,7,"Scheduled"),(5,8,"Scheduled"),(4,9,"Completed"),(3,10,"Scheduled")]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

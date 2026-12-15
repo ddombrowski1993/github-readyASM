@@ -21,7 +21,7 @@ class RouteConfigurationError(ValueError):
     """A technician needs a home location or a change in daily availability."""
 
 
-def assigned_pmt_store_candidates(employee_id, run_id=None, include_scheduled=False, *, query):
+def assigned_pmt_store_candidates(employee_id, run_id=None, include_scheduled=False, *, query, period=None):
     params = {"employee_id": int(employee_id)}
     run_filter = ""
     schedule_join = ""
@@ -41,22 +41,27 @@ def assigned_pmt_store_candidates(employee_id, run_id=None, include_scheduled=Fa
                min(si.schedule_date) as scheduled_date,
                count(si.id) as scheduled_count
         """
-        schedule_join = """
+        date_filter = "and si.schedule_date between :first and :last" if period else ""
+        if period:
+            params["first"], params["last"] = period
+        schedule_join = f"""
         left join schedule_items si
           on si.pmt_schedule_run_id = :run_id
          and si.store_id = s.id
          and si.work_type = 'PMT'
          and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')
+         {date_filter}
         left join employees se on se.id = si.employee_id
         """
         if not include_scheduled:
-            run_filter = """
+            run_filter = f"""
           and not exists (
               select 1 from schedule_items si
               where si.pmt_schedule_run_id = :run_id
                 and si.store_id = s.id
                 and si.work_type = 'PMT'
                 and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')
+                {date_filter}
           )
             """
     df = query(

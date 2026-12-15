@@ -268,8 +268,15 @@ def route_comparison(session, run_id, employee, proposal):
     saved = raw[reader.pmt_active_item_mask(raw) & raw["employee_id"].eq(employee)] if not raw.empty else raw
     exported = reader.get_current_active_pmt_schedule_rows(run_id, session=session)
     exported = exported[exported["employee_id"].eq(employee)]
-    saved_ids = set(saved["store_id"]) if not saved.empty else set()
-    exported_ids = set(exported["store_id"])
+    def matching_stores(frame):
+        if frame.empty:
+            return set()
+        covered = set(zip(frame["store_id"], reader.visit_scope(frame)))
+        return {store for store, period in zip(proposal["store_id"], reader.visit_scope(proposal))
+                if (store, period) in covered}
+
+    saved_ids = matching_stores(saved)
+    exported_ids = matching_stores(exported)
     missing = proposal.loc[
         ~proposal["store_id"].isin(saved_ids & exported_ids),
         ["store_id", "store_number", "Proposed Month", "Route Order", "Proposed Stop"],
@@ -284,7 +291,7 @@ def route_comparison(session, run_id, employee, proposal):
     }
 
 
-def candidates(session, run_id, employee, direction, *, review=False):
+def candidates(session, run_id, employee, direction, *, review=False, start=None):
     if type(employee) is not int or direction not in (*TERRITORY_DIRECTIONS, "Store number"):
         raise ValueError("Choose an assigned technician and a supported store order.")
     run = session.get(PMTScheduleRun, run_id)
@@ -292,8 +299,10 @@ def candidates(session, run_id, employee, direction, *, review=False):
         raise TerritoryConflict("Choose a published schedule.")
     if not session.scalar(select(Employee.id).where(Employee.id == employee, Employee.active.is_(True))):
         raise ValueError("Select an active technician.")
+    period = reader.release_bounds(start) if start else None
+    first, last = period or (run.cycle_start, run.cycle_end)
     frame = planning.assigned_pmt_store_candidates(
-        employee, run_id, True, query=partial(reader.read_query, session=session),
+        employee, run_id, True, query=partial(reader.read_query, session=session), period=period,
     )
     if frame.empty:
         raise TerritoryConflict("This technician has no active assigned Standard stores.")
@@ -301,7 +310,7 @@ def candidates(session, run_id, employee, direction, *, review=False):
     history = reader.read_query("""
         select store_id, status from schedule_items
         where pmt_schedule_run_id=:run and work_type='PMT' and schedule_date between :start and :end
-    """, {"run": run_id, "start": run.cycle_start, "end": run.cycle_end}, session=session)
+    """, {"run": run_id, "start": first, "end": last}, session=session)
     completed = history.loc[reader.pmt_completed_item_mask(history), "store_id"]
     frame["completed"] = frame["store_id"].isin(completed)
     frame["already_scheduled"] = frame["scheduled_count"] > 0
@@ -317,8 +326,10 @@ def candidates(session, run_id, employee, direction, *, review=False):
             where i.pmt_schedule_run_id=:run and i.work_type='PMT'
               and i.status=any(cast(:statuses as text[])) and i.store_id=any(cast(:stores as integer[]))
               and i.employee_id is distinct from :employee
+              and (:all_dates or i.schedule_date between :first and :last)
             order by i.schedule_date, i.sequence_number, i.id
         """, {"run": run_id, "employee": employee, "statuses": PMT_ACTIVE_STATUS_VALUES,
+              "first": first, "last": last, "all_dates": period is None,
               "stores": frame.loc[frame["conflict"], "store_id"].astype(int).tolist()}, session=session)
         conflicts = {}
         for stop in json_records(reader.distinguish_technicians(stops)):
@@ -343,7 +354,7 @@ def match_route(session, run_id, data):
             or type(tolerance) not in (int, float) or not 1 <= tolerance <= 30
             or type(data.get("vertices")) is not bool):
         raise ValueError("Draw a line with 2 to 500 points and choose a tolerance of 1 to 30 miles.")
-    frame = candidates(session, run_id, employee, "Store number")
+    frame = candidates(session, run_id, employee, "Store number", start=start)
     pool = frame[~frame["completed"] & (frame["scheduled_date"].isna() | (frame["scheduled_date"] >= start))]
     if data.get("transfer") is not True:
         pool = pool[~pool["conflict"]]
@@ -381,7 +392,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     plan = route(session, run_id, lock=save)
     if data.get("version") != plan["version"]:
         raise TerritoryConflict("The schedule changed. Reload it before adding stores.")
-    frame = candidates(session, run_id, employee, direction)
+    frame = candidates(session, run_id, employee, direction, start=start)
     eligible = ~frame["already_scheduled"]
     if data.get("transfer") is True:
         eligible |= frame["conflict"]
@@ -426,7 +437,23 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
         order by i.schedule_date, i.id
     """, {"run": run_id, "stores": selected, "replace": replace, "employee": employee, "start": start}, session=session)
     affected = reader.distinguish_technicians(impacted[reader.pmt_active_item_mask(impacted)].copy())
+    proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
+    # Replacing one route must not retire a recurring visit in the next release.
+    # When a long route spills over, review only proposed stores in the later cycle.
+    release_end = reader.release_bounds(start)[1]
+    affected = affected.loc[[
+        (replace and row.employee_id == employee and start <= row.schedule_date <= release_end)
+        or (row.store_id in proposed_dates and
+            reader.release_bounds(row.schedule_date) == reader.release_bounds(proposed_dates[row.store_id]))
+        for row in affected.itertuples(index=False)
+    ]].copy()
     if replace:
+        for row in affected.itertuples(index=False):
+            if (row.store_id in proposed_dates and
+                    reader.release_bounds(row.schedule_date) != reader.release_bounds(proposed_dates[row.store_id])):
+                raise TerritoryConflict(
+                    f"Store {row.store_number} would move into a different release cycle. Adjust the order or capacity."
+                )
         if any(day < start for day in affected["schedule_date"]):
             raise TerritoryConflict("A selected store already has work before this replacement. Keep the earlier route intact.")
         affected["action"] = affected["store_id"].map(lambda key: "Replace" if key in selected else "Remove from future route")
@@ -434,7 +461,6 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
         raise TerritoryConflict("Review transfers from other technicians before proceeding.")
     if not replace and data.get("include_active") is not True and (affected["employee_id"] == employee).any():
         raise TerritoryConflict("Enable existing stops to change this technician’s active schedule.")
-    proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
     revision = require_clear(session, proposed_dates.items())
     excluded = affected["id"].astype(int).tolist()
     mode = plan["schedule_mode"]
@@ -474,7 +500,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     try:
         applied = writes.apply_pmt_manage_build_preview(
             run_id, employee, records, notes, replace_future=replace, monthly_target=capacity, session_scope=lambda _: nullcontext(session),
-            log_action=audit, first_workday=day,
+            log_action=audit, first_workday=day, reviewed=set(excluded),
         )
     except RuntimeError as error:
         if not str(error).startswith("Manual apply validation failed"):

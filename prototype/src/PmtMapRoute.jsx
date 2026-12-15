@@ -17,18 +17,17 @@ const palette = ['#9333ea', '#db2777', '#0891b2', '#b45309']
 export default function PmtMapRoute({ plan, layers, initial, initialMonth, routeGuard, path, onExpired, onSaved }) {
   const [employee, setEmployee] = useState(plan.people.some(row => String(row.employee_id) === initial)
     ? initial : String(plan.people[0].employee_id))
-  const { data, error } = useResource(path + '?' + new URLSearchParams({ employee, direction: 'Store number' }), onExpired)
   const [busy, setBusy] = useState(false)
-  return <Panel title="Map Route Builder" help="Select stops in visit order. For example, start with the farthest store and work back. Check the sequence before applying it to the draft. Published stops stay unchanged until publication." subtitle="Draw or select stops in order. Apply replaces this PMT’s unfinished route from the chosen month onward."
+  return <Panel title="Map Route Builder" help="Select stops in visit order, then choose Review route replacement. Apply map route revises the published schedule and saves a snapshot." subtitle="Replace unfinished visits from the chosen month through June or December. Later cycles keep their visits unless a proposed stop explicitly replaces one."
     action={<Select label="Route technician" value={employee} disabled={busy}
       onChange={value => { if (!routeGuard.current || routeGuard.current()) setEmployee(value) }}
       options={plan.people.map(row => ({ value: String(row.employee_id), label: row.technician_name }))} />}>
-    {data ? <RouteEditor key={employee} employee={Number(employee)} stores={data} plan={plan} layers={layers} initialMonth={initialMonth}
-      routeGuard={routeGuard} path={path} onExpired={onExpired} onSaved={onSaved} busy={busy} setBusy={setBusy} /> : <Pending error={error} />}
+    <RouteEditor key={employee} employee={Number(employee)} plan={plan} layers={layers} initialMonth={initialMonth}
+      routeGuard={routeGuard} path={path} onExpired={onExpired} onSaved={onSaved} busy={busy} setBusy={setBusy} />
   </Panel>
 }
 
-function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard, path, onExpired, onSaved, busy, setBusy }) {
+function RouteEditor({ employee, plan, layers, initialMonth, routeGuard, path, onExpired, onSaved, busy, setBusy }) {
   const first = month(plan.start), last = month(plan.end)
   const today = month(new Date().toISOString())
   const selected = initialMonth >= first && initialMonth <= last ? initialMonth : ''
@@ -61,7 +60,12 @@ function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard,
       window.removeEventListener('beforeunload', warn)
     }
   }, [busy, dirty, routeGuard])
-  const months = Math.max(0, monthIndex(last) - monthIndex(start) + 1)
+  const releaseEnd = start.slice(0, 4) + (start.slice(5) <= '06' ? '-06' : '-12')
+  const months = Math.max(0, Math.min(monthIndex(last), monthIndex(releaseEnd)) - monthIndex(start) + 1)
+  const { data: stores, error: loadError } = useResource(path + '?' + new URLSearchParams({
+    employee, direction: 'Store number', start: releaseEnd,
+  }), onExpired)
+  if (!stores) return <Pending error={loadError} />
   const eligible = new Map()
   const storeRows = stores.map(row => {
     const reason = row.completed ? 'Completed this cycle' :
@@ -74,7 +78,7 @@ function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard,
   const visible = new Map()
   const positions = new Map(order.map((id, index) => [id, index + 1]))
   const active = plan.rows.filter(row => row.editable && month(row.schedule_date) >= from && month(row.schedule_date) <= to)
-  const current = active.filter(row => row.employee_id === employee)
+  const current = active.filter(row => row.employee_id === employee && month(row.schedule_date) <= releaseEnd && month(row.schedule_date) >= start)
   const previous = []
   if (assigned) {
     layers.filter(layer => extra.includes(layer.id)).forEach((layer, i) => {
@@ -202,7 +206,7 @@ function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard,
         columns={{ 'Route Order': 'Route order', store_number: 'Store', date: 'Date', 'Proposed Stop': 'Monthly stop',
           'Distance From Previous Stop': 'Straight-line miles' }} />
       <h3>Existing stops to supersede · {review.current.length}</h3>
-      <p>This includes unfinished stops beyond the visible map period. Earlier work, completed records and store assignments stay unchanged.</p>
+      <p>Check every listed stop, including those outside the visible map period. Unlisted visits and store assignments stay unchanged.</p>
       {!!review.current.length && <Grid id="id" rows={review.current.map(row => ({ ...row, schedule_date: visitDate(row) }))}
         columns={{ technician: 'PMT', store_number: 'Store', schedule_date: 'Current date', status: 'Status', action: 'Change' }} />}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}

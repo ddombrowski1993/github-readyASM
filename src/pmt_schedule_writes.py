@@ -488,7 +488,7 @@ def save_priority_route_overflow(session, run, employee_id, start, planned, over
 
 def apply_pmt_manage_build_preview(
     run_id, employee_id, preview_records, notes="", replace_future=False, monthly_target=None,
-    before_write=None, after_write=None, *, session_scope, log_action, first_workday,
+    before_write=None, after_write=None, *, session_scope, log_action, first_workday, reviewed=None,
 ):
     preview_df = pd.DataFrame(preview_records or [])
     if preview_df.empty:
@@ -548,6 +548,7 @@ def apply_pmt_manage_build_preview(
     superseded = 0
     touched_months = set()
     touched_store_ids = set()
+    saved_ids = set()
     export_month_counts = {}
     employee_month_counts = {}
     now = datetime.utcnow()
@@ -584,6 +585,7 @@ def apply_pmt_manage_build_preview(
                     ScheduleItem.work_type == "PMT",
                     active_pmt_status_condition(ScheduleItem.status),
                     ScheduleItem.schedule_date >= replacement_start,
+                    ScheduleItem.id.in_(reviewed) if reviewed is not None else True,
                 )
                 .order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
             ).all()
@@ -622,6 +624,8 @@ def apply_pmt_manage_build_preview(
             )
             if replace_future and replacement_start is not None:
                 active_item_query = active_item_query.where(ScheduleItem.schedule_date >= replacement_start)
+            if reviewed is not None:
+                active_item_query = active_item_query.where(ScheduleItem.id.in_(reviewed))
             active_items = session.scalars(active_item_query).all()
             target_items = [] if replace_future else [item for item in active_items if item.employee_id == int(employee_id)]
             if target_items:
@@ -653,6 +657,7 @@ def apply_pmt_manage_build_preview(
             keep_item.cycle_label = month_label(month_start(schedule_date))
             keep_item.completion_notes = clean(notes) or keep_item.completion_notes
             session.flush()
+            saved_ids.add(keep_item.id)
             touched_months.add((int(employee_id), month_start(schedule_date)))
             for item in active_items:
                 if item.id == keep_item.id:
@@ -713,6 +718,8 @@ def apply_pmt_manage_build_preview(
             )
             .order_by(ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.id)
         ).all()
+        if reviewed is not None:
+            validation_items = [item for item in validation_items if item.id in saved_ids or item.id in reviewed]
         if replace_future and replacement_start is not None:
             validation_items = [item for item in validation_items if item.schedule_date >= replacement_start]
         else:
@@ -758,6 +765,8 @@ def apply_pmt_manage_build_preview(
                 export_verify_query = export_verify_query.where(ScheduleItem.schedule_date >= run.cycle_start)
             if run and run.cycle_end:
                 export_verify_query = export_verify_query.where(ScheduleItem.schedule_date <= run.cycle_end)
+            if reviewed is not None:
+                export_verify_query = export_verify_query.where(ScheduleItem.id.in_(saved_ids))
             export_items = session.scalars(export_verify_query).all()
             export_visible_rows = len(export_items)
             for item in export_items:
