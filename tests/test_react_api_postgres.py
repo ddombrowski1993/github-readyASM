@@ -13542,6 +13542,7 @@ def test_module_route_inventory(api_environment):
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
         "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",  # Also used by employee home location.
+        "workspaces/{workspace}/search",  # Shared header checks each result type. See test_field_search.
     )}
     disabled = dict.fromkeys(modules.MODULES, False)
     enabled = dict.fromkeys(modules.MODULES, True)
@@ -13662,6 +13663,7 @@ def test_disabled_module_http_routes(api_environment):
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
         "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",
+        "workspaces/{workspace}/search",  # Verify empty results with all modules disabled below.
     )}
     requests = set()
     for route in app.routes:
@@ -13705,6 +13707,10 @@ def test_disabled_module_http_routes(api_environment):
                 conn.execute(text("""insert into public.app_metadata(metadata_key,metadata_value,updated_at)
                     values (:key,:choices,now()) on conflict(metadata_key) do update set metadata_value=excluded.metadata_value"""),
                     {"key":modules.KEY,"choices":json.dumps(choices)})
+            if gate is None:
+                for query in ("101","Field","January","WO"):
+                    result = client.get("/api/workspaces/3/search",params={"q":query})
+                    assert result.is_success and result.json()["rows"] == []
             for method, path in sorted(cases):
                 body = {"target":10, "stops":[1]} if path.endswith("/pmt-reconciliation/compare") else {}
                 response = client.request(method,path,**({} if method == "GET" else {"json":body}))
