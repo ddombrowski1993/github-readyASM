@@ -16451,6 +16451,23 @@ def test_combined_receiving_closure(api_environment):
     check_combined_cycles(api_environment, outcome="receiving")
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_combined_prior_gap_browser(api_environment, monkeypatch):
+    check_combined_cycles(api_environment, outcome="prior_gap")
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.stores set latitude=40.1,longitude=-82.4 where id=2")
+    monkeypatch.setenv("FIELD_PLANNER_PRIOR_GAP","1")
+    run_browser_workflow(monkeypatch, "final_review.cjs")
+
+
+def test_combined_prior_reconfirmation(api_environment):
+    check_combined_cycles(api_environment, outcome="reconfirm")
+
+
+def test_combined_prior_gap(api_environment):
+    check_combined_cycles(api_environment, outcome="prior_gap")
+
+
 def test_combined_receiving_gap(api_environment):
     check_combined_cycles(api_environment, outcome="gap")
 
@@ -16587,19 +16604,69 @@ def check_combined_cycles(api_environment, *, outcome):
             assert [o["wo"] for o in row["outstanding"]] == ["PM-2-12"]
             assert [r["orders"] for r in client.get(current+"&dispatch=1").json()["visits"]] == [1]
             return
-        seed_closed_correction(api_environment)
+        if outcome == "prior_gap":
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("""
+                    set local search_path=fp_member;
+                    insert into equipment_reporting_snapshots
+                        (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                    select cycle,scope_kind,scope_label,'2027-02-01',imported_by,filename,worksheet,'missing',row_count-1,validation,status
+                    from equipment_reporting_snapshots where id=3;
+                    insert into equipment_reporting_work_orders
+                    select 4,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                        raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+                    from equipment_reporting_work_orders where snapshot_id=3 and wo<>'PM-2-12'
+                """)
+        else:
+            seed_closed_correction(api_environment)
+            if outcome == "reconfirm":
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("""
+                        update fp_member.equipment_reporting_work_orders set status='Work In Progress',
+                            raw_status='Work In Progress' where snapshot_id=4 and wo='PM-2-12'
+                    """)
         assert client.get(versions).json() == {"ids":[5],"linked":[4]}
         assert client.get(download).status_code == 409
-        assert not client.get(dispatch).json()["visits"]
+        held = client.get(dispatch).json()
+        assert not held["visits"]
+        row, = client.get(route).json()["rows"]
+        assert row["progress"] == "Check evidence" and not row["final_periods"]
+        assert [r["month"] for r in row["periods"]] == ["2027-01","2027-07"]
+        assert held["excluded"][0]["reason"] == row["reason"]
+        assert "Report #4" in row["reason"] and "PM-2-12" in row["reason"]
+        checklist = route+"&checklist=1"
+        parts = client.get(checklist).json()["parts"]
+        book = load_workbook(BytesIO(client.get(checklist+"&format=xlsx&review="+parts["review"]).content))
+        exceptions = list(book["Review exceptions"].values)[5:]
+        assert any("July-102" in r and row["reason"] in r for r in exceptions)
+        if outcome == "prior_gap":
+            assert row["periods"][0]["progress"] == "Check evidence"
+            assert row["periods"][1]["progress"] == "No completions"
+            assert any("PM-2-12" in r and "Missing" in r and "2027-01-31" in r for r in exceptions)
+            assert "2027-02-01" in row["reason"]
+            return
+        reconfirm = outcome == "reconfirm"
+        if reconfirm:
+            assert row["open"] == 2 and "Work In Progress" in row["reason"]
+            assert any("PM-2-12" in r and "Review correction" in r for r in exceptions)
+        else:
+            assert row["periods"][0]["progress"] == "Complete"
+            assert "Closed Complete" in row["reason"]
+            assert [r["wo"] for r in row["outstanding"]] == ["July-102"]
         path = path.replace("equipment/3","equipment/4")
         assert client.post(path,json=dict(action="Final",confirm=True,revision=read()[0])).is_success
         revision,row = read()
-        assert row["correction"] == "Remove order link"
-        payload = dict(store=2,revision=revision,correction=row["correction"],reason="January closed")
+        assert row["correction"] == ("Reconfirm orders" if reconfirm else "Remove order link")
+        assert not client.get(dispatch).json()["visits"]
+        payload = dict(store=2,revision=revision,correction=row["correction"],reason="Checked January outcome")
         endpoint = path.replace("?","/revision?")
         check = client.post(endpoint,json=payload).json()
         assert client.post(endpoint,json=dict(payload,confirm=True,signature=check["signature"])).is_success
-        assert [r["orders"] for r in client.get(dispatch).json()["visits"]] == [1]
+        assert [r["orders"] for r in client.get(dispatch).json()["visits"]] == [2 if reconfirm else 1]
+        if reconfirm:
+            updated, = client.get(route).json()["rows"]
+            assert updated["final_periods"] == ["2027-01"] and not updated["reason"]
+            assert {o["source"] for o in updated["outstanding"]} == {4,5}
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
 

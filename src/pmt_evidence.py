@@ -158,7 +158,11 @@ def incoming_combined(session, run, rows, source):
                if s["scope"] == source["scope"] and s["label"] == source["label"]]
     if not history:
         return {}
-    finals, decisions = latest_decisions(events(session,history[0]))
+    current = history[0]
+    records = events(session,current)
+    finals, decisions = latest_decisions(records)
+    approvals = {(e.id,e.run_id,e.release_month,e.snapshot_id) for e in records if e.action == "Final"}
+    dates = {s["id"]:str(s["date"]) for s in history}
     pending = {}
     for (period,store), event in decisions.items():
         details = event.details
@@ -166,13 +170,13 @@ def incoming_combined(session, run, rows, source):
         target = targets.get(details.get("target"))
         final = finals.get((period,event.run_id))
         if (not target or not plan.get("receiving_snapshot") or plan["receiving_snapshot"] > source["id"]
-                or event.snapshot_id != history[0]["id"] or not final or final.id != details["final"]
-                or final.snapshot_id != event.snapshot_id or plan["run"] != run["id"]
+                or event.snapshot_id not in dates or not final or plan["run"] != run["id"]
+                or (details["final"],event.run_id,event.release_month,event.snapshot_id) not in approvals
                 or target["store_id"] != store or target["schedule_source"] != details["marker"]
                 or target["schedule_date"][:10] != plan["date"] or target["employee_id"] != plan["employee"]
                 or target["sequence_number"] != plan["stop"]):
             continue
-        pending[details["visit"]] = (event,period)
+        pending[details["visit"]] = (event,period,final)
     if not pending:
         return {}
     evidence, incomplete = release_evidence(session,history)
@@ -185,7 +189,7 @@ def incoming_combined(session, run, rows, source):
         where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
           and i.schedule_date between r.cycle_start and r.cycle_end
     """),dict(ids=list(pending))):
-        event,period = pending[original.id]
+        event,period,final = pending[original.id]
         details = event.details
         target = targets[details["target"]]
         if (original.store_id != event.store_id or original.run != event.run_id
@@ -195,10 +199,19 @@ def incoming_combined(session, run, rows, source):
                 or normalize_schedule_status(original.status) not in PMT_ACTIVE_STATUSES | PMT_COMPLETED_STATUSES):
             continue
         orders = evidence.get(store_number(target["store_number"]),{})
-        linked = [dict(orders[wo],last_seen=str(history[0]["date"])) for wo in details["orders"]
-                  if wo in orders and orders[wo]["release"] == period and orders[wo]["status"] in OPEN]
-        if linked and len(linked) == len(details["orders"]):
-            result[details["target"]] = (details,linked)
+        linked = [dict(orders[wo],last_seen=dates[orders[wo]["source"]]) for wo in details["orders"]
+                  if wo in orders]
+        if not linked or len(linked) != len(details["orders"]):
+            continue
+        # Keep a verified link visible for review even after its dispatch approval expires.
+        confirmed = final.snapshot_id == current["id"]
+        issue = None
+        if (not confirmed or final.id != details["final"] or event.snapshot_id != current["id"]
+                or any(o["release"] != period or o["status"] not in OPEN for o in linked)):
+            outcomes = ", ".join(f"{o['wo']} ({o['status']})" for o in linked)
+            issue = (f"Review linked {period} orders in run #{event.run_id} · "
+                     f"Report #{current['id']} as of {current['date']} · {outcomes}")
+        result[details["target"]] = (details,linked,issue,confirmed)
     return result
 
 
@@ -278,10 +291,12 @@ def schedule_evidence(session, run, history, show_review=True):
         store_orders = orders
         link = links.get(row["schedule_item_id"])
         extra = incoming.get(row["schedule_item_id"])
-        receiving_issue = None
+        receiving_issue = prior_issue = None
+        prior_final = False
         if extra and not link and visits[row["store_id"]] == 1:
-            prior, attached_orders = extra
+            prior, attached_orders, issue, confirmed_prior = extra
             if not set(prior["orders"]).intersection(o["wo"] for o in orders):
+                prior_issue, prior_final = issue, confirmed_prior
                 # Uncertain receiving evidence holds dispatch, but cannot erase a verified prior order.
                 receiving_issue = summarize(orders)["reason"]
                 if not set(prior["applied"]["retained"]).issubset(o["wo"] for o in orders):
@@ -324,7 +339,8 @@ def schedule_evidence(session, run, history, show_review=True):
         elif visits[row["store_id"]] > 1 and not link:
             reason = "Multiple visits need an explicit order link"
         row["month_only"] = month_only_visit(run.get("schedule_mode"), row.pop("schedule_source", None))
-        row.update(summarize(orders, reason or receiving_issue))
+        issues = " · ".join(filter(None, (prior_issue, receiving_issue)))
+        row.update(summarize(orders, reason or issues or None))
         # Keep linked visit evidence separate from work elsewhere at the same store.
         # Never pass this context to the dispatch order list.
         if link and not reason and len(store_orders) != len(orders):
@@ -352,7 +368,7 @@ def schedule_evidence(session, run, history, show_review=True):
             for period in row["releases"]:
                 decision = decisions.get((period,row["store_id"]))
                 original_run = decision.run_id if targeted and decision and decision.details.get("target") == row["schedule_item_id"] else run["id"]
-                if (period,original_run) in finals or extra and link and period == link["applied"].get("prior_release"):
+                if (period,original_run) in finals or prior_final and period == link["applied"].get("prior_release"):
                     row["final_periods"].append(period)
         for order in orders:
             if order["status"] in (CANCELLED, CLOSED):
@@ -362,7 +378,7 @@ def schedule_evidence(session, run, history, show_review=True):
                 event = decisions[order["release"],row["store_id"]]
                 action = "Review correction" if event.details.get("applied") else "Proposed link"
             if targeted and order["wo"] in attached and (action == "Already planned" or extra):
-                action = None
+                action = "Review correction" if prior_issue else None
             elif order.get("reopened") and not action:
                 action = "Review correction"
             elif targeted and not action and order["wo"] not in attached | retained:
