@@ -198,6 +198,7 @@ def schedule_evidence(session, run, history, show_review=True):
     for row in rows:
         number = store_number(row["store_number"])
         orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
+        store_orders = orders
         link = links.get(row["schedule_item_id"])
         targeted = link and row["schedule_item_id"] == link["target"]
         if targeted:
@@ -227,6 +228,19 @@ def schedule_evidence(session, run, history, show_review=True):
             reason = "Multiple visits need an explicit order link"
         row.pop("schedule_source", None)
         row.update(summarize(orders, reason))
+        # Keep linked visit evidence separate from work elsewhere at the same store.
+        # Never pass this context to the dispatch order list.
+        if link and not reason and len(store_orders) != len(orders):
+            own = {o["wo"] for o in orders}
+            outside = [o for o in store_orders if o["wo"] not in own]
+            other = [o for o in outside if o["status"] not in (CLOSED, CANCELLED)]
+            if other:
+                row["other_work"] = other
+                row["store_progress"] = summarize(store_orders)["progress"]
+                if not targeted:
+                    destination = link["applied"]
+                    row["receiving_visit"] = dict(run=destination["run"], date=destination["date"],
+                                                  technician=destination["technician"], id=link["target"])
         periods = defaultdict(list)
         for order in orders:
             periods[order["release"] or "Unknown"].append(order)
@@ -340,7 +354,20 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
     # still shows its coverage when the receiving visit is outside this view.
     covered = {(r["covered_visit"], item["release"], item["wo"])
                for r in selected if r.get("covered_visit") for item in r["outstanding"]}
+    represented = {(r["store_id"], o["wo"]) for r in selected for o in r["outstanding"]}
     for row in selected:
+        for item in row.get("other_work", []):
+            key = row["store_id"], item["wo"]
+            if key in represented:
+                continue
+            represented.add(key)
+            receiving = row.get("receiving_visit", {})
+            groups["Other work at store"].append(dict(
+                store=row["store_number"], wo=item["wo"], release=item["release"], equipment=item["equipment"],
+                outcome=item["status"], reported_assignee=item["technician"], source=item["source"],
+                last_seen=item["last_seen"], receiving_run=receiving.get("run"), receiving_visit=receiving.get("id"),
+                receiving_date=receiving.get("date"), receiving_technician=receiving.get("technician"),
+                reason="Outside selected visit scope. Review separately before dispatch."))
         day = row["schedule_date"][:10]
         if row["progress"] == "Complete":
             continue

@@ -31,12 +31,15 @@ export default function PmtSavedMap({ title, rows, scope = rows, fitKey, badges,
     </div>}
     {!!stores.length && <GeographicMap warehouses title={title} stores={stores} routes={routes} fitKey={fitKey}
       selected={selected} onStore={onStore} selectOnMarker={!!onStore} stopPopup={!!onStore}
-      numberFor={row => badges ? badges[row.progress] + (row.stop ?? '') : row.stop} routeColors={routeColors} colorFor={row => row.color}
+      numberFor={row => badges ? badges[row.store_progress || row.progress] + (row.stop ?? '') : row.stop} routeColors={routeColors} colorFor={row => row.color}
       describe={row => [row.technician, row.schedule_date.slice(0, 10), 'Stop ' + row.stop, row.status,
-        row.progress, row.progress && (row.reason || (row.closed + '/' + row.eligible + ' complete')),
+        row.store_progress && 'Whole store · '+row.store_progress,
+        row.other_work?'Visit · '+row.progress:row.progress, row.progress && (row.reason || (row.closed + '/' + row.eligible + ' complete')),
         row.prior_technician && 'Before reassignment · '+row.prior_technician,
         row.progress && 'Current owner · '+(row.assigned_technician||'Unknown'),
         ...(row.periods || []).map(p=>p.month+' · '+p.progress+' · '+p.open+' open'),
+        ...(row.other_work || []).map(o=>'Other work · '+(o.release||'Unknown release')+' · '+o.wo+' · '+o.equipment+' · '+o.status),
+        row.receiving_visit && 'Receiving visit · '+row.receiving_visit.technician+' · Run #'+row.receiving_visit.run,
         ...(row.actions || []),row.next_visit && 'Next visit · '+row.next_visit.date+' · Run #'+row.next_visit.run,
         ...(row.outstanding || []).map(order => order.wo + ' · ' + order.equipment), row.address, row.city].filter(Boolean)} />}
   </>

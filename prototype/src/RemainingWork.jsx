@@ -13,7 +13,12 @@ const help = <>Use this view before a field visit. Choose a report and select a 
 function Visits({ rows, scope, fitKey, mode, source }) {
   const [page, setPage] = useState(1)
   const [id, setId] = useState(null)
-  const visible = rows.filter(row => mode === 'Full schedule' || (mode === 'Completed') === (row.progress === 'Complete'))
+  const orderKey = (row, order) => row.store_id + '/' + order.wo
+  const represented = new Set(rows.flatMap(row => row.outstanding.map(o => orderKey(row, o))))
+  const visible = rows.filter(row => mode === 'Full schedule' || (mode === 'Completed') === (row.progress === 'Complete')
+    || (mode==='Remaining work' && row.other_work?.some(o=>!represented.has(orderKey(row, o)))))
+    .map(row => mode === 'Remaining work' && row.progress === 'Complete' ? {...row, contextOnly:true} : row)
+  const outside = new Set(visible.flatMap(row=>(row.other_work||[]).filter(o=>!represented.has(orderKey(row, o))).map(o=>orderKey(row, o))))
   const selected = visible.find(row => row.schedule_item_id === id)
   function select(value) {
     setId(value)
@@ -28,11 +33,17 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   return <>
     <p role="status">{storeCount} store{storeCount===1?'':'s'} · {visible.length} visit{visible.length===1?'':'s'} · {count} to check</p>
     <p>{open.size} distinct open work order{open.size===1?'':'s'}</p>
+    {outside.size>0 && <p role="status">↗ {outside.size} other {outside.size===1?'order':'orders'} at these stores outside the selected visits. Review separately. These orders are excluded from this route.</p>}
     <p>{Object.entries(badges).map(([key, badge]) => badge + ' ' + key).join('   ·   ')}</p>
     <PmtSavedMap title="PMT equipment progress" rows={visible} scope={scope} fitKey={fitKey}
       badges={badges} selected={selected ? [id] : []} onStore={select} />
     {selected && <div className="task-help" aria-live="polite">
-      <strong>Store {selected.store_number} · {selected.progress}</strong>
+      <strong>Store {selected.store_number} · {selected.store_progress || selected.progress}</strong>
+      {selected.other_work && <>
+        <p>This visit · {selected.progress} · Other work at store</p>
+        {selected.other_work.map(o=><p key={o.wo}>{o.release || 'Unknown release'} · {o.wo} · {o.equipment} · {o.status} · Reported for {o.technician}</p>)}
+        {selected.receiving_visit && <p>Receiving visit · Run #{selected.receiving_visit.run} · {selected.receiving_visit.date.slice(0,7)} · {selected.receiving_visit.technician}</p>}
+      </>}
       <p>{[selected.address, selected.city, selected.state].filter(Boolean).join(', ')} · Scheduled for {selected.technician} · Current owner {selected.assigned_technician || 'unknown'}</p>
       {selected.prior_technician && <p>Before reassignment · {selected.prior_technician}</p>}
       <p>Original month {(selected.original_schedule_date || selected.schedule_date).slice(0,7)} · Released {selected.releases.join(', ') || 'unknown'} · {source.file} · As of {source.date}</p>
@@ -46,7 +57,8 @@ function Visits({ rows, scope, fitKey, mode, source }) {
     {visible.slice(25*(current-1),25*current).map(row =>
       <div className={'progress-visit' + (selected === row ? ' chosen' : '')} key={row.schedule_item_id}>
         <Button aria-pressed={selected === row} onClick={() => select(row.schedule_item_id)}>Store {row.store_number} · Stop {row.sequence_number}</Button>
-        <strong>{badges[row.progress]} {row.progress}</strong>
+        <strong>{badges[row.progress]} {row.other_work?'Visit · ':''}{row.progress}</strong>
+        {row.other_work && <span>↗ Other work at store · {row.other_work.length} · Store {row.store_progress}</span>}
         {row.actions.length>0 && <span>{row.actions.join(' · ')}</span>}
         <span>{row.technician} · {row.schedule_date.slice(0,10)}</span>
         <span>{row.completion == null ? row.reason || 'No eligible orders' : row.closed + '/' + row.eligible + ' orders complete'}</span>

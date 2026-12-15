@@ -15346,6 +15346,14 @@ def test_next_cycle_return(api_environment):
     check_targeted_revision(api_environment,False,cross_run=True,next_cycle=True)
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_shared_release_browser(api_environment, monkeypatch):
+    check_targeted_revision(api_environment, True, other_release=True)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.stores set latitude=40,longitude=-82 where id=2")
+    run_browser_workflow(monkeypatch, "shared_release.cjs")
+
+
 def test_combined_release_scope(api_environment):
     check_targeted_revision(api_environment,True,other_release=True)
 
@@ -15582,6 +15590,25 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
         row = next(r for r in state["rows"] if r["store_id"]==2)
         assert row["decision"] == ("Scheduled orders" if reopen else "Complete")
         assert state["history"][0]["reason"] == payload["reason"]
+        if other_release:
+            original_path = "/api/workspaces/3/published-schedules/1/progress?snapshot=4"
+            view = client.get(original_path).json()
+            january = next(r for r in view["rows"] if r["store_id"]==2 and r["employee_id"]==1)
+            assert january["progress"]=="Complete" and not january["outstanding"]
+            assert january["store_progress"]=="Partly complete"
+            assert [o["wo"] for o in january["other_work"]]==["April-102"]
+            assert january["receiving_visit"]["technician"]=="Second PMT"
+            assert january["receiving_visit"]["run"]==(3 if cross_run else 1)
+            assert not client.get(original_path+"&employee=1&dispatch=1").json()["visits"]
+            manager = original_path+"&employee=1&checklist=1"
+            checklist = client.get(manager).json()
+            assert checklist["groups"]["Other work at store"]==1
+            file = client.get(manager+"&format=xlsx&review="+checklist["parts"]["review"])
+            record = list(load_workbook(BytesIO(file.content))["Other work at store"].values)[5]
+            assert "April-102" in record and "Second PMT" in record
+            if not cross_run:
+                team = client.get(original_path+"&checklist=1").json()
+                assert "Other work at store" not in team["groups"]
         dispatch = client.get(progress.replace("snapshot=3","snapshot="+source))
         if next_cycle:
             assert dispatch.status_code==404

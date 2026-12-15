@@ -34,11 +34,12 @@ export function savedRouteLayer(rows, scope, connect, located) {
     for (const row of group) {
       if (!located(row)) {
         missing.push(row.store_number)
-        previous = undefined
+        if (!row.contextOnly) previous = undefined
         continue
       }
       const color = colors.get(byMonth ? row.month : owner(row))
       stores.push({ ...row, color })
+      if (row.contextOnly) continue
       if (previous && (connect || previous.month === row.month)) {
         routes.push([[previous.longitude, previous.latitude], [row.longitude, row.latitude]])
         routeColors.push(color)
