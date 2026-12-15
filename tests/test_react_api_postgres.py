@@ -13746,6 +13746,7 @@ def test_pmt_legacy_draft_publication(api_environment):
         validated = post("save-route", source_version=generated["draft_version"],route_choices=[]).json()
         record = validated["saved_route"]
         record.pop("draft_version")
+        record.pop("coverage")
         with api_environment.begin() as conn:
             assert conn.execute(text("""update public.app_metadata set metadata_value=:saved
                 where metadata_key like 'hybrid.pmt.route.%' and metadata_value::jsonb->>'version'=:version"""),
@@ -13753,6 +13754,16 @@ def test_pmt_legacy_draft_publication(api_environment):
         assert client.get(base[:-1]).json()["saved_route"] == record
         restored = client.post(base+"draft",json=record["inputs"]).json()
         assert restored["draft"] == generated["draft"]
+        assert not generated["conflicts"]
+        assert len(restored["conflicts"]) == len(generated["draft"])
+        assert all("competing saved route draft" in reason for reason in restored["conflicts"])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set latitude=40.8 where store_number='202'")
+        stale = post("draft").json()
+        assert stale["conflicts"] and all("older route draft" in reason for reason in stale["conflicts"])
+        assert not post("draft",start="2030-07",end="2030-08").json()["conflicts"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set latitude=40.2 where store_number='202'")
         # Manual-only drafts have no route choices. React sends their output digest.
         params.update(saved_version=record["version"],draft_version=restored["draft_version"])
         assert post("publish-review",draft_version="wrong").status_code == 409

@@ -3609,7 +3609,18 @@ def process_pmt_planning(request, data, upload=None, context=None):
                                         *upload, data["source"], temporary=True)
             preview = partial(react_pmt_planning.draft_preview, session, data, temporary=temporary)
             if operation == "draft":
-                return JSONResponse(preview())
+                result = preview()
+                if result.get("draft") and temporary is None:
+                    import pandas as pd
+                    from src import react_pmt_routes
+                    from src.react_pmt_guards import publication_holds
+
+                    key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
+                    saved = react_pmt_routes.stored(session, key)
+                    if saved and saved.get("draft_version") == result["draft_version"]:
+                        session.info["publishing_draft"] = key
+                    _, result["conflicts"] = publication_holds(session, pd.DataFrame(result["draft"]))
+                return JSONResponse(result)
             if operation in ("save-route", "discard-route"):
                 from src import react_pmt_routes
 

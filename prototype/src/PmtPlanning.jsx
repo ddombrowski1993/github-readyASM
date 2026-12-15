@@ -595,6 +595,11 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         {sequence && !resumed && !pendingRoute && <Button disabled={busy} onClick={()=>saveChoices(choices,[],draft.draft_version)}>Save Draft for Later</Button>}
       </div>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
+      {!!draft.conflicts?.length && <details className="task-help">
+        <summary>{draft.conflicts.length} potential conflicts to review</summary>
+        <p>Existing visits may be kept or superseded during publication review. Resolve competing drafts and evidence holds before publishing.</p>
+        <ul>{draft.conflicts.map((issue,index)=><li key={index}>{issue}</li>)}</ul>
+      </details>}
       {reports.heading('targets')}
       {!pendingRoute && <CycleReview draft={draft} roster={data.technicians} start={start}/>}
       {!pendingRoute && !!draft.routes.length && <>

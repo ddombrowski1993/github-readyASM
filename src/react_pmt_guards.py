@@ -39,6 +39,15 @@ def bounds(day):
             else (date(day.year,7,1),date(day.year,12,31)))
 
 
+class DraftCoverage:
+    def __init__(self):
+        self.stores = set()
+        self.unverified = set()
+
+    def __contains__(self, pair):
+        return pair in self.stores or pair[1] in self.unverified
+
+
 def draft_coverage(session):
     rows = session.execute(text("""
         select metadata_key,metadata_value from public.app_metadata
@@ -46,19 +55,33 @@ def draft_coverage(session):
           and split_part(metadata_key,'.',5) in
               (select id::text from public.app_users where 'fp_'||account_slug=current_schema())
     """))
-    covered = set()
+    covered = DraftCoverage()
     for key, value in rows:
         if key == session.info.get("publishing_draft"):
             continue
         record = json.loads(value)
         if "coverage" in record:
-            covered.update((store,cycle) for store,cycle in record["coverage"])
-        else:
-            inputs = record.get("inputs",{})
-            for item in [*inputs.get("route_choices",[]),record.get("pending") or {},*record.get("other_pending",[])]:
-                for month in (inputs.get("start"),inputs.get("end")):
-                    if month:
-                        covered.update((store,cycle_for(date.fromisoformat(month+"-01"))) for store in item.get("stores",[]))
+            covered.stores.update((store,cycle) for store,cycle in record["coverage"])
+            continue
+        # Older drafts stored the generation inputs but omitted unedited stops.
+        # Replay only the read-only planner, never the HTTP conflict scan.
+        from src.react_pmt_planning import draft_preview
+        inputs = record["inputs"]
+        try:
+            restored = draft_preview(session, inputs)
+            if not record.get("draft_version") and not inputs.get("source_version"):
+                raise ValueError("No saved input or output fingerprint")
+            if record.get("draft_version", restored["draft_version"]) != restored["draft_version"]:
+                raise ValueError("Saved stop order changed")
+            covered.stores.update((r["store_id"], cycle_for(date.fromisoformat(r["schedule_date"][:10])))
+                                  for r in restored["draft"])
+        except (ValueError, KeyError, TypeError):
+            # The store list is no longer provable. Only hold overlapping cycles.
+            day = date.fromisoformat(inputs["start"]+"-01")
+            end = date.fromisoformat(inputs["end"]+"-01")
+            while day <= end:
+                covered.unverified.add(cycle_for(day))
+                day = date(day.year,7,1) if day.month <= 6 else date(day.year+1,1,1)
     return covered
 
 
@@ -103,7 +126,9 @@ def guard(session, placements):
                     matches[store].append((items,holds,incomplete))
         for store,day in days.items():
             reason = None
-            if (store,cycle) in drafts:
+            if cycle in drafts.unverified:
+                reason = "Reopen and save the older route draft to verify its stores"
+            elif (store,cycle) in drafts:
                 reason = "Review a competing saved route draft"
             elif len(matches[store]) > 1:
                 reason = "Review overlapping reporting areas"
