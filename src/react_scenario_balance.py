@@ -223,6 +223,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
     scheduled = future_visits(session,layer,published,start,end)
     remaining = {p:(limit or 0)-loads[p] for p,limit in limits.items() if p not in blocked}
     suggestions, exceptions = [], []
+    capacity_candidates = defaultdict(list)
     for key in sorted(stores,key=lambda k:(owners[k] is not None,-(weights[k] or 0),int(k))):
         store = stores[key]
         old = owners[key]
@@ -237,8 +238,10 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
         elif old is not None and old in roster and limits.get(old) is None:
             reason = "Capacity unavailable"
         if reason:
-            if excess or reason != "Locked assignment":
+            if reason != "Locked assignment":
                 exceptions.append(dict(store=store.store_number,reason=reason))
+            elif excess:
+                capacity_candidates[old].append((store.store_number,reason))
             continue
         prior = base_distance(roster.get(old,{}),store)
         candidates = []
@@ -262,7 +265,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
             candidates.append((score,miles if miles is not None else float("inf"),str(person),person))
         if not candidates:
             if excess:
-                exceptions.append(dict(store=store.store_number,reason="No eligible capacity or location"))
+                capacity_candidates[old].append((store.store_number,"No eligible capacity or location"))
             continue
         target = min(candidates)[-1]
         miles = base_distance(roster[target],store)
@@ -277,12 +280,23 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
         loads[target] += 1
         totals[old] -= weights[key] or 0
         totals[target] += weights[key] or 0
-    distribution = [dict(name=label(roster,p),before=initial[p],after=loads[p],capacity=limit, **calendar.get(p, {}),
+    # A different move may have covered an earlier locked store's shortfall.
+    # Count only the slots still missing after all proposed moves.
+    for person, candidates in capacity_candidates.items():
+        shortage = max(0, loads[person] - (limits.get(person) or 0))
+        if 0 < shortage < len(candidates):
+            reasons = ", ".join(dict.fromkeys(reason for _, reason in candidates))
+            exceptions.append(dict(store=", ".join(str(number) for number, _ in candidates),
+                needed=shortage, reason=f"{label(roster,person)} needs {shortage} moved from this group · {reasons}"))
+        else:
+            for number, reason in candidates[:shortage]:
+                exceptions.append(dict(store=number,reason=reason))
+    distribution = [dict(id=p,name=label(roster,p),before=initial[p],after=loads[p],capacity=limit, **calendar.get(p, {}),
                          prior_orders=prior_totals[p] if source else None, orders=totals[p] if source else None,
                          shortfall=max(0,loads[p]-limit) if limit is not None else None)
                     for p,limit in limits.items()]
     preview = dict(start=start.isoformat(),end=end.isoformat(),moves=suggestions,unresolved=exceptions,
-                   distribution=distribution,source=source,missing=sum(w is None for w in weights.values()))
+                   distribution=distribution,unassigned=initial[None],source=source,missing=sum(w is None for w in weights.values()))
     preview["signature"] = digest([preview,owners,{k:state(s,layer) for k,s in stores.items()},data["version"]])
     if data["action"] == "balance":
         return preview

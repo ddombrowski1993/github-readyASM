@@ -15877,6 +15877,15 @@ def test_staffing_balance(api_environment):
             assert response.status_code == status,response.text[:300]
             return response.json()
         current = call("create",initial="live",name="Staffing")
+        # One store above capacity, even if all five stores must stay put.
+        locked = call("balance",current,date="2027-03-01",objective="coverage",people=[1])
+        assert len(locked["unresolved"]) == 1 and not locked["moves"]
+        assert locked["unresolved"][0]["needed"] == 1
+        assert len(locked["unresolved"][0]["store"].split(", ")) == 5
+        assert next(r for r in locked["distribution"] if r["id"] == 1)["shortfall"] == 1
+        fixed = call("balance",current,date="2027-03-01",objective="coverage",stores=[1])
+        assert not fixed["unresolved"] and fixed["unassigned"] == 0
+        assert len(fixed["moves"]) == 1 and fixed["moves"][0]["id"] != 1
         current = call("staffing",current,date="2027-03-01",person=1,limit=0)
         comparison = call("view",current)
         assert len(comparison["changes"]) == 5
@@ -15888,6 +15897,8 @@ def test_staffing_balance(api_environment):
         assert len(call("balance",current,objective="coverage",stores=[1,2])["moves"]) == 3
         preview = call("balance",current,objective="coverage")
         assert len(preview["moves"]) == 4 and len(preview["unresolved"]) == 1
+        assert preview["unassigned"] == 5
+        assert next(r for r in preview["distribution"] if r["id"] == 2)["after"] == 4
         midmonth = call("balance",current,date="2027-03-15",objective="coverage")
         assert len(midmonth["moves"]) == 3 and len(midmonth["unresolved"]) == 2
         original = call("workload", current)
@@ -15991,6 +16002,7 @@ def test_staffing_browser(api_environment, monkeypatch):
         conn.exec_driver_sql("""
             update fp_member.employees set monthly_pmt_store_target=1;
             update fp_member.stores set assigned_pmt_employee_id=1;
+            update fp_member.equipment_reporting_snapshots set status='Archived' where id=1;
         """)
     run_browser_workflow(monkeypatch, "scenario_staffing.cjs")
 

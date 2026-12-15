@@ -18,6 +18,37 @@ function Locks({ title, items, value, change }) {
   </details>
 }
 
+function SelectedImpact({preview,selected,layer}) {
+  const chosen = new Set(selected)
+  const rows = preview.distribution.map(r => ({...r,planned:r.before,plannedOrders:r.prior_orders}))
+  const byId = new Map(rows.map(r => [r.id,r]))
+  let uncovered = preview.unassigned
+  let visits = 0
+  for(const move of preview.moves) {
+    if(!chosen.has(move.id)) continue
+    if(move.source == null) uncovered--
+    if(move.visits != null) visits += move.visits
+    for(const [id,delta] of [[move.source,-1],[move.target,1]]) {
+      const row = byId.get(id)
+      if(!row) continue
+      row.planned += delta
+      if(row.plannedOrders != null && move.orders != null) row.plannedOrders += delta * move.orders
+    }
+  }
+  for(const row of rows) {
+    row.shortfall = row.capacity == null ? null : Math.max(0,row.planned-row.capacity)
+  }
+  return <>
+    <p role="status">With {chosen.size} selected · {uncovered} uncovered {uncovered===1?'store':'stores'}
+      {preview.moves.some(m => m.visits != null) && ' · '+visits+' published '+(visits===1?'visit':'visits')+' affected'}
+    </p>
+    <Grid id="id" rows={rows} columns={{name:'Recipient',before:'Current proposal',planned:'With selection',
+      capacity:'Available stores',shortfall:'Selected shortfall',after:'With all moves',
+      ...(layer==='pmt' && {workdays:'Available workdays',period_days:'Period workdays'}),
+      ...(preview.source && {prior_orders:'Known open before',plannedOrders:'Known open with selection',orders:'Known open with all moves'})}} />
+  </>
+}
+
 export default function ScenarioStaffing({data,layer,run}) {
   const enabled = useEnabled()
   const [tool,choose] = useState('')
@@ -28,6 +59,7 @@ export default function ScenarioStaffing({data,layer,run}) {
   const [preview,show] = useState(null)
   const [selected,select] = useState([])
   const [page,setPage] = useState(1)
+  const unresolved = preview?.unresolved.reduce((total,r) => total+(r.needed ?? 1),0)
   const recipient = data.recipients.find(r => String(r.id) === person)
   const names = data.recipients.map(r => ({id:r.id,name:r.display_name || r.name}))
   const states = [...new Set(data.stores.map(r => r.state).filter(Boolean))].sort()
@@ -73,10 +105,10 @@ export default function ScenarioStaffing({data,layer,run}) {
       <Locks title="Lock states" items={states.map(name => ({id:name,name}))} value={criteria.regions} change={regions => update({regions})} />
       <Button disabled={!date} variant="primary" onClick={calculate}>Balance remaining work</Button>
       {preview && <>
-        <h4>{preview.moves.length} proposed moves · {preview.unresolved.length} unresolved</h4>
+        <h4>{preview.moves.length} proposed moves · {unresolved} unresolved</h4>
         <p>{preview.start} through {preview.end} · {preview.source ? preview.source.file+' as of '+preview.source.date+' · '+preview.missing+' stores without reliable order counts' : 'Order counts unavailable'}</p>
-        <Grid rows={preview.distribution} columns={{name:'Recipient',before:'Current proposal',after:'With all moves',...(layer==='pmt' && {workdays:'Available workdays',period_days:'Period workdays'}),capacity:'Available stores',shortfall:'Shortfall',prior_orders:'Known open before',orders:'Known open after'}} />
-        {!!preview.unresolved.length && <details><summary>Review unresolved stores</summary>
+        <SelectedImpact preview={preview} selected={selected} layer={layer}/>
+        {!!preview.unresolved.length && <details><summary>Review unresolved stores after all moves</summary>
           <Grid rows={preview.unresolved} columns={{store:'Store',reason:'Reason'}} />
         </details>}
         <Grid id="id" rows={preview.moves.slice((page-1)*25,page*25)} columns={{store:'Store',before:'From',after:'To',
