@@ -74,11 +74,12 @@ function MonthReview({ label, rows, proposed = false }) {
   </details>
 }
 
-function Conflicts({ data, selection, choose, filters, filter, busy }) {
+function Conflicts({ data, protectedIds, selection, choose, filters, filter, busy }) {
   const [page, setPage] = useState(1)
   const { conflicts } = data
   const published = new Set(data.runs.map(row => row.id))
-  const eligible = row => published.has(row.pmt_schedule_run_id) && row.assigned_employee_id &&
+  const locked = row => protectedIds.includes(row.scheduled_employee_id) || protectedIds.includes(row.assigned_employee_id)
+  const eligible = row => !locked(row) && published.has(row.pmt_schedule_run_id) && row.assigned_employee_id &&
     row.scheduled_employee_id && row.assigned_employee_id !== row.scheduled_employee_id
   const term = filters.search.trim().toLowerCase()
   const matching = conflicts.filter(row =>
@@ -141,7 +142,7 @@ function Conflicts({ data, selection, choose, filters, filter, busy }) {
         disabled={busy || (!selected.has(row.schedule_item_id) && selection.length >= 500)}
         aria-label={'Compare reassignment for store ' + row.store_number} checked={selected.has(row.schedule_item_id)}
         onChange={event => choose(event.target.checked ? [...selection, row.schedule_item_id] : selection.filter(id => id !== row.schedule_item_id))} />
-        : 'Manual review'} />
+        : locked(row) ? 'Protected' : 'Manual review'} />
     {shown.length > 25 && <Pager page={page} total={shown.length} setPage={setPage} allowJump />}
   </>
 }
@@ -192,6 +193,7 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
   const [reason, setReason] = useState('Territory realignment after PMT assignment changes')
   const [target, setTarget] = useState(10)
   const [selection, setSelection] = useState([])
+  const [protectedIds, setProtectedIds] = useState([])
   const [comparison, setComparison] = useState(null)
   const [confirmed, setConfirmed] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -224,7 +226,7 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
     setExportError('')
     try {
       const response = await post('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params, {
-        stops: selection, target: Number(target),
+        stops: selection, target: Number(target), protected:protectedIds,
         ...(apply ? { apply: true, signature: comparison.signature, reason } : {}),
       })
       setConfirmed(false)
@@ -248,7 +250,7 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
     setExportError('')
     try {
       const path = compareWorkbook ? ('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params) : endpoint
-      const payload = compareWorkbook ? { stops: selection, target: Number(target), export: true, signature: comparison.signature } : { reason }
+      const payload = compareWorkbook ? { stops: selection, protected:protectedIds, target: Number(target), export: true, signature: comparison.signature } : { reason }
       const response = history ? await fetch('/api/workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
         new URLSearchParams(history === 'updated' ? { format: history } : { snapshot })) : await fetch('/api/' + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
@@ -343,7 +345,19 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
         <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel>}
       <Panel title="Schedule conflicts" action={reports.action('conflicts')}>
-        <Conflicts data={data} selection={selection} choose={choose} filters={filters}
+        <details><summary>Protect technicians during repair · {protectedIds.length} selected</summary>
+          <p>Selected people keep their dates, stops and route order. Changing protection clears this transfer preview. Reassign remaining work has separate protections.</p>
+          <div className="filterbar">
+            {[...data.affected,...data.protected].map(row=><label className="checkbox-row" key={row.employee_id}>
+              <input type="checkbox" checked={protectedIds.includes(row.employee_id)} disabled={busy}
+                onChange={event=>{
+                  setProtectedIds(event.target.checked ? [...protectedIds,row.employee_id] : protectedIds.filter(id=>id!==row.employee_id))
+                  choose([])
+                }} />Protect {row.technician} · #{row.employee_id}</label>)}
+            {!!protectedIds.length && <Button disabled={busy} onClick={()=>{setProtectedIds([]);choose([])}}>Clear protections</Button>}
+          </div>
+        </details>
+        <Conflicts data={data} protectedIds={protectedIds} selection={selection} choose={choose} filters={filters}
           filter={value => { setFilters(value); choose([]) }} busy={busy} />
         <div className="filterbar">
           <label className="select-control">Monthly target <input type="number" min={1} max={50} value={target} disabled={busy}

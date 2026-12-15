@@ -15040,6 +15040,10 @@ def test_rebuild_evidence_guards(api_environment):
             assert client.post(path,json=dict(action=action,confirm=True,revision=revision,store=2,
                 review_date="2030-01-01",responsible="Manager",reason="Parts pending")).is_success
         payload = dict(stops=[1,2],target=5)
+        for person in (1,2):
+            held = client.post(compare,json=dict(payload,protected=[person]))
+            assert held.status_code == 409 and "protected technician" in held.text
+        assert client.post(compare,json=dict(payload,protected=[True])).status_code == 400
         preview = client.post(compare,json=payload).json()
         assert {"Completed","Order held for review"} <= {row["status"] for row in preview["overlaps"]}
         payload["signature"] = preview["signature"]

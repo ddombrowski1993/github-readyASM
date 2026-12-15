@@ -2510,6 +2510,11 @@ async def pmt_reconciliation_compare(request):
     require_origin(request)
     data = await json_payload(request, limit=16 * 1024)
     selected, target = data.get("stops"), data.get("target")
+    protected = data.get("protected", [])
+    if (not isinstance(protected, list) or len(protected) > 500
+            or any(type(item) is not int or not 1 <= item <= 2147483647 for item in protected)
+            or len(set(protected)) != len(protected)):
+        raise ApiError(400, "Choose up to 500 distinct technicians to protect.")
     if (not isinstance(selected, list) or not 1 <= len(selected) <= 500
             or any(type(item) is not int or not 1 <= item <= 2147483647 for item in selected)
             or len(set(selected)) != len(selected)):
@@ -2528,7 +2533,7 @@ async def pmt_reconciliation_compare(request):
     from src.pmt_planning import RouteConfigurationError
     try:
         return await run_in_threadpool(
-            pmt_reconciliation_response, request, comparison=(selected, target), export_signature=signature if export else None,
+            pmt_reconciliation_response, request, comparison=(selected, target, sorted(protected)), export_signature=signature if export else None,
             transfer=(signature, reason) if apply else None,
         )
     except RouteConfigurationError as error:
@@ -2639,7 +2644,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             start = presets[params["preset"]]
         result = scan(start, identifier, params.get("all-dates") == "true", query=query, workspace=schema)
         if comparison is not None:
-            selected, target = comparison
+            selected, target, protected = comparison
             conflicts = result["conflicts"]
             eligible = conflicts.loc[
                 conflicts["assigned_employee_id"].notna()
@@ -2655,6 +2660,16 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             if session.scalar(text("select current_schema()")) != schema:
                 raise ApiError(409, "Workspace changed. Refresh the reconciliation scan.")
             display = {key: workflows.json_records(frame) for key, frame in preview.items()}
+            # Check every changed stop, including indirect changes to date and sequence.
+            if protected:
+                people = {int(person) for group in ("affected", "protected")
+                          for person in result[group].get("employee_id", [])}
+                if not set(protected).issubset(people):
+                    raise ApiError(409, "Protected technicians changed. Refresh the scan and review protections.")
+                if any(row["change_status"] != "No change" and
+                       (row["old_employee_id"] in protected or row["new_employee_id"] in protected)
+                       for row in display["compare"]):
+                    raise ApiError(409, "This rebuild affects a protected technician. Review the selected transfers.")
             reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
             from src.react_pmt_projection import evidence_conflicts
             affected = set(reviewed["pmt_schedule_run_id"])
@@ -2665,7 +2680,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 import pandas as pd
                 preview["overlaps"] = pd.DataFrame(display["overlaps"])
             fingerprint = sha256(json.dumps([
-                schema, versions, str(start), identifier, target, workflows.json_records(reviewed), display, projected,
+                schema, versions, str(start), identifier, target, protected, workflows.json_records(reviewed), display, projected,
             ], sort_keys=True).encode()).hexdigest()
             if export_signature is not None:
                 if fingerprint != export_signature:
