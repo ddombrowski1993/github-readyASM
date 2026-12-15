@@ -183,7 +183,7 @@ export function PackagePreview({data}) {
   </>
 }
 
-export default function PmtReconciliation({ workspace, effective, departing, reviewRange, initialRun = '', rememberRun, navigate, onExpired }) {
+export default function PmtReconciliation({ workspace, effective, departing, scenario, reviewRange, initialRun = '', rememberRun, navigate, onExpired }) {
   const enabled = useEnabled()
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -279,6 +279,8 @@ export default function PmtReconciliation({ workspace, effective, departing, rev
       <p>Scanning and previewing leave the plan unchanged. Apply selected changes revises the published schedule and saves a snapshot. Completed stops stay protected.</p>
       <Button destination="Carryover & Backlog" navigate={navigate}>Review earlier unfinished work</Button>
     </>}>
+      {scenario && <p role="status">Opened from {scenario}. This review uses live assignments and scans the full run.
+        Opening this review leaves the proposed assignments in the scenario.</p>}
       <h4>Choose schedule</h4>
       <div className="filterbar">
         <Select label="Assignment effective date" value={preset} disabled={busy} onChange={value => {

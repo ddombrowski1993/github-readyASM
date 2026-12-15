@@ -17939,6 +17939,16 @@ def test_scenario_schedule_handoff(api_environment):
             return response.json()
         plan = call("create", initial="live", name="Two cycles")
         plan = call("assign", plan, stores=[1], target=2)
+        january = call("workload", plan, date="2027-01-01")
+        assert [r["run"] for r in january["repair_options"]] == [1]
+        assert [r["run"] for r in call("workload", plan, date="2027-07-01")["repair_options"]] == [3]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set employee_id=2 where id=1")
+        # The visit count is unchanged but the proposed owner already has the stop.
+        assert call("workload", plan, date="2027-01-01")["repair_options"] == []
+        call("workload", plan, date="2027-01-01", signature=january["signature"], status=409)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set employee_id=1 where id=1")
         review = call("review", plan)
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.schedules set status='Voided' where id=1")
@@ -17956,6 +17966,7 @@ def test_scenario_schedule_handoff(api_environment):
                          {"v":'{"Schedule reconciliation":false}'})
         plan = call("create", initial="live", name="Restricted")
         plan = call("assign", plan, stores=[1], target=None)
+        assert call("workload", plan, date="2027-01-01")["repair_options"] == []
         assert call("publish", plan, signature=call("review",plan)["signature"], confirm=True)["repair_options"] == []
 
 
@@ -17994,7 +18005,9 @@ def test_staffing_mixed_month_and_service_bookings(api_environment):
         def affected(result):
             return sum(r["affected"] for r in result["rows"] if r["scope"]=="Before" and r["kind"]=="Technician")
         assert affected(report) == 1
-        assert affected(call("workload",plan,date="2027-02-01")) == 0
+        assert report["repair_options"] == [dict(run=1, name="January cycle", employee=1, visits=1)]
+        february = call("workload",plan,date="2027-02-01")
+        assert affected(february) == 0 and february["repair_options"] == []
         assert affected(call("workload",plan,date="2027-07-01")) == 1
         change("update schedule_items set schedule_source=null where id=1")
         call("workload",plan,signature=report["signature"],status=409)
@@ -18175,6 +18188,10 @@ def test_staffing_browser(api_environment, monkeypatch):
             update fp_member.equipment_reporting_snapshots set status='Archived' where id=1;
         """)
     run_browser_workflow(monkeypatch, "scenario_staffing.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1")) == 5
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 0
 
 
 def test_equipment_monthly_trend(api_environment):

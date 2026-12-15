@@ -251,7 +251,7 @@ def compare(session, stores, layer, plan, other=None):
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 
-def repair_options(session, changes, choices):
+def repair_options(session, changes, choices, *, visits=None):
     from src import hybrid_modules as modules
     from math import isnan
     from src.pmt_schedule_reader import published_pmt_impacts
@@ -260,7 +260,9 @@ def repair_options(session, changes, choices):
         return []
     owners = {item["id"]:item["target"] for item in changes}
     result = {}
-    for row in published_pmt_impacts(session, stores=owners):
+    if visits is None:
+        visits = published_pmt_impacts(session, stores=owners)
+    for row in visits:
         person = row["employee_id"]
         if person is None or isnan(person):
             person = None

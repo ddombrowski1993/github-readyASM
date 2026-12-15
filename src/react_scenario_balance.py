@@ -126,15 +126,26 @@ def future_visits(session, layer, published, start, end):
 
 
 def compare_workload(session, stores, plan, other, data, equipment, published):
-    from src.react_scenarios import people, compare, team_lookup
+    from src.react_scenarios import people, compare, team_lookup, repair_options
+    from src.pmt_schedule_reader import published_pmt_impacts
+    from src import hybrid_modules as modules
     from src.equipment_reporting import store_number
 
     start = date.fromisoformat(optional_date(data) or settings(plan)["date"] or date.today().isoformat())
     end = date(start.year,6,30) if start.month <= 6 else date(start.year,12,31)
     orders,source = workload(session,start) if equipment else ({},None)
-    visits = future_visits(session,"pmt",published,start,end)
     numbers = Counter(store_number(s.store_number) for s in stores.values())
     assignments = compare(session,stores,"pmt",plan,other)
+    visits = None
+    options = []
+    if published and assignments["changes"]:
+        changed = [row["id"] for row in assignments["changes"]]
+        impacts = published_pmt_impacts(session, stores=changed, period=(start, end))
+        visits = Counter(row["store_id"] for row in impacts)
+        choices = modules.read(session.connection())
+        if choices["equipment"] and choices["Employees"]:
+            options = [option for option in repair_options(session, assignments["changes"], choices, visits=impacts)
+                       if option["employee"] is not None]
     team = team_lookup(session)
     result = []
     for title,side,proposal in (("Before","source",other),("Proposed","target",plan)):
@@ -184,7 +195,7 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
         for entry in totals.values():
             entry["miles"] = round(entry["miles"], 1) if entry["located"] else None
             result.append(entry)
-    report = dict(start=start,end=end,source=source,
+    report = dict(start=start,end=end,source=source,repair_options=options,
                   rows=sorted(result,key=lambda r:(r["kind"],r["name"],r["scope"])))
     report["signature"] = digest(report)
     if "signature" in data and data["signature"] != report["signature"]:

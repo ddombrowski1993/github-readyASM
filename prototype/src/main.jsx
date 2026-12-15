@@ -559,7 +559,7 @@ function App() {
             area={workspaceName} initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
-          <PmtReconciliation reviewRange={context?.reviewRange} effective={context?.effective} departing={context?.departing} key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
+          <PmtReconciliation scenario={context?.scenario} reviewRange={context?.reviewRange} effective={context?.effective} departing={context?.departing} key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover navigate={navigate} key={workspace} workspace={workspace} onExpired={expire}
           initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}

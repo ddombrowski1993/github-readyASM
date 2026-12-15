@@ -142,7 +142,7 @@ function formatDistance(miles,measured,total) {
   return (miles==null ? 'Unavailable' : miles.toFixed(1))+' · '+measured+' of '+total+' stores'
 }
 
-function WorkloadComparison({data,run,compare}) {
+function WorkloadComparison({data,run,compare,openPage}) {
   const enabled=useEnabled()
   const [start,change]=useState(data.staffing.date||data.date||new Date().toISOString().slice(0,10))
   const [result,show]=useState(null)
@@ -182,6 +182,12 @@ function WorkloadComparison({data,run,compare}) {
           '. Open counts include only stores with reliable evidence.':'Open orders unavailable. Choose a period with one reliable reporting scope.'}</p>}
         {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. Month-only visits count whenever their month overlaps the period. Visits remain on the original schedule.</p>}
         <p>Before shows stores lost. Proposed shows stores gained. Team totals exclude internal transfers from gains and losses. Mileage sums one-way straight-line distances from each base to stores with coordinates. Road travel and return trips are excluded.</p>
+        {!!result.repair_options?.length && enabled('Schedule reconciliation') && <>
+          <p>Review visits still scheduled to someone other than the proposed owner. The review uses live assignments.
+            Opening it leaves the scenario unpublished and the schedule unchanged.</p>
+          <ScheduleHandoff key={result.signature} options={result.repair_options} effective={result.start}
+            through={result.end} scenario={result.scenario} recipients={data.recipients} openPage={openPage}/>
+        </>}
         <Button onClick={exportWorkload}>Download {kind.toLowerCase()} workload CSV</Button>
         <Grid rows={rows.slice((page-1)*24,page*24)} columns={columns}/>
         {rows.length>24 && <Pager page={page} setPage={turn} total={rows.length} size={24}/>}
@@ -247,15 +253,19 @@ export default function TerritoryScenarios({path, live, onExpired, refresh, init
   return <ScenarioWorkspace {...{path, live, onExpired, refresh, initialLayer, locked, openPage}}>{children}</ScenarioWorkspace>
 }
 
-function ScheduleHandoff({options, effective, openPage}) {
+function ScheduleHandoff({options, effective, through, scenario, recipients, openPage}) {
+  const technicians = new Map(recipients?.map(person=>[person.id,person.name]))
   const [selected, choose] = useState(options.length===1?'0':'')
   const match=options[selected]
   return <div className="filterbar">
-    {options.length>0 && <Select label="Affected PMT schedule" value={selected} onChange={choose}
-      options={[{value:'',label:'All saved schedules'},...options.map((row,i)=>({value:String(i),
-        label:'#'+row.run+' · '+row.name+(row.employee?' · Technician #'+row.employee:'')+' · '+row.visits+' affected'}))]}/>}
-    <Button onClick={()=>openPage('Schedule reconciliation',match?String(match.run):'',
-      {departing:match?.employee?String(match.employee):'',effective})}>Review Schedule Changes</Button>
+    {options.length>0 && <Select label={through?'Scheduled technician and run':'Affected PMT schedule'} value={selected} onChange={choose}
+      options={[{value:'',label:through?'Choose an affected schedule':'All saved schedules'},...options.map((row,i)=>({value:String(i),
+        label:'#'+row.run+' · '+row.name+(row.employee?' · '+(technicians.get(row.employee)||'Technician')+' #'+row.employee:'')+' · '+row.visits+' affected'}))]}/>}
+    <Button disabled={!!through && !match} onClick={()=>openPage('Schedule reconciliation',match?String(match.run):'',
+      {departing:match?.employee?String(match.employee):'',effective,
+        scenario,reviewRange:through?{start:effective,end:through}:undefined})}>
+      {through?'Reassign remaining work':'Review Schedule Changes'}
+    </Button>
   </div>
 }
 
@@ -370,7 +380,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
               {' · '}{new Date(data.time).toLocaleString()}</p>
             {compare && <p>Comparing saved proposals. Select Live assignments to edit or publish.</p>}
             <Comparison data={data}/>
-            {layer==='pmt' && <WorkloadComparison key={data.version+compare+data.compare_version} data={data} run={run} compare={compare}/>}
+            {layer==='pmt' && <WorkloadComparison key={data.version+compare+data.compare_version} data={data} run={run} compare={compare} openPage={openPage}/>}
             {!compare && !data.archived && <>
               <ScenarioStaffing key={layer+data.version} data={data} layer={layer} run={run}/>
               <h3>Planning profiles · {unresolved.length} unresolved</h3>
