@@ -15197,6 +15197,78 @@ def seed_comparison_history(engine):
         """)
 
 
+def test_schedule_comparison_identity():
+    import pandas as pd
+    from src.pmt_reconciliation import old_schedule_technician_lookup, prepare_schedule_export_view
+
+    prior = dict(store_id=1, store_number="101", schedule_date=date(2027, 1, 1),
+                 technician="Alex", employee_id=1, status="Scheduled", schedule_source="Imported")
+    old = old_schedule_technician_lookup(pd.DataFrame([
+        prior, dict(prior, status="Completed"), dict(prior, status="Canceled"),
+    ]))
+    current = dict(prior, employee_id=2, schedule_date=date(2027, 5, 3))
+    result = prepare_schedule_export_view(pd.DataFrame([
+        current, dict(current, store_id=2), dict(current, schedule_source="PMT targeted return #41"),
+    ]), old_lookup=old)
+    assert result.loc[0, "Previous Technician"] == "Alex · PMT #1"
+    assert result.loc[0, "New Technician"] == "Alex · PMT #2"
+    assert result.loc[0, "Change Type"] == "Technician changed"
+    assert result.loc[[1, 2], "Change Type"].tolist() == ["Check missing prior visit"] * 2
+
+
+def test_reconciliation_prior_visits(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+    from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots
+
+    seed_change_records(api_environment)
+    with workspace_session(api_environment, "fp_member") as session:
+        session.execute(text("update pmt_schedule_runs set cycle_end='2027-12-31', months=12 where id=1"))
+        session.execute(text("""
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-04-01',1,1,2,1,'PMT','Scheduled','PMT targeted return #34',false,now(),now()),
+                   (1,'2027-07-01',1,1,1,1,'PMT','Scheduled','Superseded',false,now(),now()),
+                   (1,'2027-08-10',1,1,2,1,'PMT','Scheduled','Imported',false,now(),now())
+        """))
+        assert create_pmt_reconciliation_snapshots(session, [1], actor="Fixture") == 1
+        session.execute(text("""
+            update schedule_items set employee_id=1, schedule_source='PMT Assignment Reconciliation'
+            where pmt_schedule_run_id=1 and schedule_date='2027-08-10'
+        """))
+        session.commit()
+    origin = "https://field-planner.example.test"
+    history = "/api/workspaces/3/pmt-reconciliation/1/history"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        preview = client.get(history, params=dict(snapshot=3, format="preview")).json()
+        assert (preview["old"], preview["new"], preview["changed"]) == (4, 3, 1)
+        change, = preview["rows"]
+        assert change["Previous Technician"] == "Second PMT"
+        assert change["Change Type"] == "Transferred to current assigned PMT"
+        book = load_workbook(BytesIO(client.get(history, params=dict(snapshot=3)).content))
+        header, *visits = book["New Normal Schedule"].values
+        assert [row[header.index("Previous Technician")] for row in visits] == [None, None, "Second PMT"]
+        assert len(list(book["Old Schedule Snapshot"].values)) == 5
+        with workspace_session(api_environment, "fp_member") as session:
+            session.execute(text("""
+                update schedule_items set schedule_source='PMT Reconciliation Old Schedule Snapshot'
+                where pmt_schedule_run_id=3 and schedule_date='2027-07-01'
+            """))
+            session.commit()
+        review = client.get(history, params=dict(snapshot=3, format="preview")).json()
+        assert review["review"] == 1
+        book = load_workbook(BytesIO(client.get(history, params=dict(snapshot=3)).content))
+        totals = dict(book["Summary"].values)
+        assert totals["Changed Current Rows"] == 0
+        assert totals["Current Rows Needing Review"] == 1
+        ambiguous, = review["rows"]
+        assert not ambiguous["Previous Technician"]
+        assert ambiguous["Change Type"] == "Check multiple matching visits"
+
+
 def test_saved_visit_precision(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

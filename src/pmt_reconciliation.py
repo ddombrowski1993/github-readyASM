@@ -1,4 +1,5 @@
 """Shared PMT schedule and assignment discrepancy analysis."""
+from collections import Counter
 from datetime import date, datetime, timedelta
 import io
 import json
@@ -14,6 +15,7 @@ from src.pmt_planning import (
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
+    separate_visit_marker, pmt_inactive_source_mask,
     display_schedule_dates, duplicate_visits, visit_scope, release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
@@ -1474,13 +1476,15 @@ def schedule_export_change_type(row, is_snapshot=False):
         return "Superseded/transferred old row"
     if pd.notna(original_date) and pd.notna(schedule_date) and original_date != schedule_date:
         return "Date changed after reconciliation"
-    if "reconciliation" in source or "territory transfer" in source:
-        previous = clean(row.get("Previous Technician", ""))
-        current = clean(row.get("technician", ""))
-        if previous and current and previous != current:
+    if clean(row.get("Previous Technician", "")):
+        if "reconciliation" in source or "territory transfer" in source:
             return "Transferred to current assigned PMT"
-        return "Unchanged"
+        return "Technician changed"
     return "Unchanged"
+
+
+def schedule_review_count(changes):
+    return int(changes["Change Type"].str.startswith("Check ").sum()) if not changes.empty else 0
 
 
 def schedule_export_row_color(change_type):
@@ -1505,15 +1509,27 @@ def prepare_schedule_export_view(df, is_snapshot=False, old_lookup=None, *, mode
     if is_snapshot:
         view["Previous Technician"] = view.get("technician", "")
         view["New Technician"] = ""
-    elif old_lookup:
-        def previous_technician(row):
-            store_key = reconciliation_store_number(row.get("store_number"))
-            old_value = old_lookup.get(store_key, "")
-            current_value = clean(row.get("technician"))
-            return old_value if old_value and old_value != current_value else ""
-
-        view["Previous Technician"] = view.apply(previous_technician, axis=1)
     view["Change Type"] = view.apply(lambda row: schedule_export_change_type(row, is_snapshot=is_snapshot), axis=1)
+    if not is_snapshot and old_lookup is not None:
+        keys = view.apply(schedule_comparison_key, axis=1)
+        counts = Counter(keys)
+        for index, key in keys.items():
+            matches = old_lookup.get(key, [])
+            if key is None or not matches:
+                view.at[index, "Change Type"] = "Check missing prior visit"
+            elif len(matches) != 1 or counts[key] != 1:
+                view.at[index, "Change Type"] = "Check multiple matching visits"
+            else:
+                prior_id, prior_name = matches[0]
+                current_id = scalar_int(view.at[index, "employee_id"])
+                if not prior_id or not current_id:
+                    view.at[index, "Change Type"] = "Check technician identity"
+                elif prior_id != current_id:
+                    if prior_name == view.at[index, "technician"]:
+                        view.at[index, "New Technician"] = f"{prior_name} · PMT #{current_id}"
+                        prior_name = f"{prior_name} · PMT #{prior_id}"
+                    view.at[index, "Previous Technician"] = prior_name or f"#{prior_id}"
+                    view.at[index, "Change Type"] = schedule_export_change_type(view.loc[index])
     export_columns = [
         "store_number", "Previous Technician", "New Technician", "month", "schedule_date",
         "original_schedule_date", "sequence_number", "status", "cycle_label", "schedule_source",
@@ -1577,20 +1593,25 @@ def ordered_export_months(df):
     return month_order
 
 
+def schedule_comparison_key(row):
+    # Both readers are scoped to one workspace and PMT. Snapshot item IDs are new.
+    store = scalar_int(row.get("store_id"))
+    day = scalar_date(row.get("schedule_date"))
+    if store and day:
+        return store, release_bounds(day), separate_visit_marker(row.get("schedule_source"))
+    return None
+
+
 def old_schedule_technician_lookup(old_run_items):
-    if old_run_items.empty or not {"store_number", "technician"}.issubset(old_run_items.columns):
-        return {}
-    old_lookup_df = old_run_items.copy()
-    old_lookup_df["_store_key"] = old_lookup_df["store_number"].apply(reconciliation_store_number)
-    return (
-        old_lookup_df.sort_values(["schedule_date", "sequence_number"])
-        .dropna(subset=["_store_key"])
-        .drop_duplicates("_store_key", keep="first")
-        .set_index("_store_key")["technician"]
-        .fillna("")
-        .astype(str)
-        .to_dict()
-    )
+    lookup = {}
+    if old_run_items.empty:
+        return lookup
+    active = pmt_active_item_mask(old_run_items) & ~pmt_inactive_source_mask(old_run_items, include_snapshot=True)
+    for row in old_run_items[active].to_dict("records"):
+        if key := schedule_comparison_key(row):
+            technician = scalar_int(row.get("employee_id")), clean(row.get("technician"))
+            lookup.setdefault(key, []).append(technician)
+    return lookup
 
 
 def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=None, run_name="", snapshot_name="",
@@ -1598,7 +1619,7 @@ def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=N
     from openpyxl.styles import Font, PatternFill
 
     old_run_items = old_run_items if old_run_items is not None else pd.DataFrame()
-    old_lookup = old_schedule_technician_lookup(old_run_items)
+    old_lookup = old_schedule_technician_lookup(old_run_items) if snapshot_name or not old_run_items.empty else None
     current_export = prepare_schedule_export_view(new_run_items, is_snapshot=False, old_lookup=old_lookup, mode=mode)
     old_export = prepare_schedule_export_view(old_run_items, is_snapshot=True, mode=snapshot_mode)
     changed_export = current_export[
@@ -1612,7 +1633,8 @@ def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=N
             {"Metric": "Updated Schedule Run", "Value": run_name},
             {"Metric": "Old Snapshot Schedule", "Value": snapshot_name or "Not selected"},
             {"Metric": "Current Schedule Rows", "Value": len(current_export)},
-            {"Metric": "Changed Current Rows", "Value": len(changed_export)},
+            {"Metric": "Changed Current Rows", "Value": len(changed_export) - schedule_review_count(changed_export)},
+            {"Metric": "Current Rows Needing Review", "Value": schedule_review_count(changed_export)},
             {"Metric": "Old Snapshot Rows", "Value": len(old_export)},
         ]
     )

@@ -1,5 +1,6 @@
 """Current PMT assignment and canonical active schedule readers."""
 from datetime import date
+import re
 from math import isfinite
 
 import pandas as pd
@@ -192,9 +193,16 @@ PMT_SNAPSHOT_SOURCE = "old schedule snapshot"
 PMT_SNAPSHOT_LABEL = "PMT Reconciliation Old Schedule Snapshot"
 
 
+def separate_visit_marker(source):
+    match = re.search(r"targeted return #\d+|split visit", str(source), re.IGNORECASE)
+    return match.group().lower() if match else ""
+
+
 def snapshot_visit_source(source):
     """Preserve visit precision and exclusions when archiving a schedule."""
     label = PMT_SNAPSHOT_LABEL
+    if separate := separate_visit_marker(source):
+        label += ' · ' + separate
     for marker in PMT_INACTIVE_SOURCES:
         if marker in (source or "").lower():
             label += " · " + marker

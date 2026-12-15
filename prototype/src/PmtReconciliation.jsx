@@ -169,13 +169,14 @@ export function PackagePreview({data}) {
   return <>
     <div className="import-counts" aria-label="Reconciled package totals">
       <span><b>{data.new}</b>New schedule rows</span>
-      <span><b>{data.changed}</b>Changed rows</span>
+      <span><b>{data.changed - (data.review || 0)}</b>Changed rows</span>
+      {!!data.review && <span><b>{data.review}</b>Need review</span>}
       <span><b>{data.old}</b>Old snapshot rows</span>
       <span><b>{data.snapshot ? 'Yes' : 'No'}</b>Snapshot included</span>
     </div>
     {!data.new && <p role="status">There are no remaining stops from the current month onward.</p>}
     {!!data.rows.length && <details>
-      <summary>Preview package changes · {data.rows.length} of {data.changed}</summary>
+      <summary>Preview package changes{data.review ? ' and checks' : ''} · {data.rows.length} of {data.changed}</summary>
       <Grid columns={{ store_number: 'Store', 'Previous Technician': 'Previous technician', 'New Technician': 'New technician',
         month: 'Month', schedule_date: 'Date', sequence_number: 'Stop', status: 'Status', 'Change Type': 'Change' }}
         rows={data.rows.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0,10) }))} />

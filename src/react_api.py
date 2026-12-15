@@ -2461,7 +2461,7 @@ def reconciliation_snapshots(session, saved, identifier):
 def pmt_reconciled_schedule_report(request):
     from src.pmt_reconciliation import (
         current_month_forward_schedule_rows, pmt_manage_run_items, reconciliation_schedule_export_workbook_bytes,
-        old_schedule_technician_lookup, prepare_schedule_export_view, updated_schedule_export,
+        old_schedule_technician_lookup, prepare_schedule_export_view, schedule_review_count, updated_schedule_export,
     )
     from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows, read_query
 
@@ -2494,11 +2494,12 @@ def pmt_reconciled_schedule_report(request):
         ) if snapshot else None
     if variant == "preview":
         changed = prepare_schedule_export_view(new, mode=run.get("schedule_mode"),
-                                               old_lookup=old_schedule_technician_lookup(old) if snapshot else {})
+                                               old_lookup=old_schedule_technician_lookup(old) if snapshot else None)
         changes = changed[changed["Change Type"].ne("Unchanged")] if not changed.empty else changed
         return JSONResponse({
             "new": len(new), "changed": len(changes), "old": len(old) if snapshot else 0,
-            "snapshot": bool(snapshot), "rows": workflows.json_records(changes.head(25)),
+            "snapshot": bool(snapshot), "review": schedule_review_count(changes),
+            "rows": workflows.json_records(changes.head(25)),
         })
     if new.empty:
         raise ApiError(400, "This schedule has no remaining stops from the current month onward.")
