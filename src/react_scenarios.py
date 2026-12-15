@@ -177,7 +177,7 @@ def base_distance(recipient, store):
     return None
 
 
-def team_changes(session, rows):
+def team_lookup(session):
     """Group current employees by roster team. Ignore transfers within a team."""
     membership = {person:(team,name) for person,team,name in session.execute(
         select(Employee.id,Team.id,Team.team_name).outerjoin(Team,Employee.team_id==Team.id))}
@@ -188,6 +188,11 @@ def team_changes(session, rows):
             return "Planning profiles"
         team,name = membership.get(person,(None,None))
         return f"{name} · #{team}" if team else "No team on roster"
+    return group
+
+
+def team_changes(session, rows):
+    group = team_lookup(session)
     counts = defaultdict(lambda:dict(before=0,after=0,gained=0,lost=0))
     for row in rows:
         old,new = group(row["source"]),group(row["target"])
@@ -293,10 +298,16 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     if plan["people"]:
         blocked.append("Resolve all planning profiles for this layer.")
     if "staffing" in plan:
-        limits = plan["staffing"]["limits"]
+        from src.react_scenario_balance import capacity_limits
+        first = date.fromisoformat(plan["staffing"]["date"])
+        end = date(first.year,6,30) if first.month<=6 else date(first.year,12,31)
+        limits = capacity_limits(session,layer,plan,{r["id"]:r for r in report["recipients"]},first,end)
+        for row in report["distribution"]:
+            row["period_capacity"] = limits.get(row["id"])
         if any(row["target"] is None for row in report["stores"]):
             blocked.append("Resolve uncovered stores before publishing simulated staffing.")
-        if any(row["after"] > limits.get(str(row["id"]), row["after"]) for row in report["distribution"]):
+        if any(row["period_capacity"] is not None and row["after"] > row["period_capacity"]
+               for row in report["distribution"]):
             blocked.append("Resolve staffing shortfalls before publication.")
     if not changes:
         blocked.append("There are no assignment changes to apply.")
@@ -314,7 +325,11 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
             team = existing.get(person["name"])
             if person["id"] in targets and team and (not team.active or team.team_type != LAYERS[layer]):
                 blocked.append(f"Review the existing team for {person['name']} before assigning stores.")
-    schedules = impacts(session, changes)
+    from src import hybrid_modules as modules
+    choices = modules.read(session.connection())
+    schedules = [r for r in impacts(session,changes) if choices["View Schedule"]
+                 and choices.get(modules.WORK_MODULES.get(r["work_type"]),True)
+                 and (r["work_type"]!="PMT" or choices[modules.PUBLISHED])]
     before = {str(item["id"]):state(stores[str(item["id"])], layer) for item in changes}
     signature = digest([record["id"], record["version"], layer, (rollback or {}).get("id"),
                         before, report, blocked, schedules])
@@ -364,10 +379,10 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
     layer = field(data,"layer") or "pmt"
     if layer not in LAYERS:
         raise ValueError("Choose a service layer.")
-    if action not in ("view","export","review","rollback-review"):
+    if action not in ("view","export","workload","review","rollback-review"):
         session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key":prefix})
     if action in ("publish","rollback"):
-        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items in share row exclusive mode"))
+        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items, calloff_pto in share row exclusive mode"))
     stores = inventory(session)
     if action in ("rollback-review","rollback"):
         event = read(session, events, data.get("event"))
@@ -387,16 +402,21 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
         record = read(session, prefix, data.get("id"))
         if action != "view" and data.get("version") != record["version"]:
             raise Conflict("This scenario changed. Reload it before editing.")
-        if record["archived"] and action not in ("view","export","restore","duplicate","delete"):
+        if record["archived"] and action not in ("view","export","workload","restore","duplicate","delete"):
             raise ValueError("Restore the archived scenario before editing it.")
     plan = record["layers"][layer]
     result = {}
-    if action in ("view","export"):
+    if action in ("view","export","workload"):
         comparison = read(session, prefix, data["compare"]) if data.get("compare") else None
         other = comparison["layers"][layer] if comparison else None
         version = comparison["version"] if comparison else None
-        if action == "export" and version != data.get("compare_version"):
-            raise Conflict("The comparison changed. Review both scenarios again before exporting.")
+        if action in ("export","workload") and version != data.get("compare_version"):
+            raise Conflict("The comparison changed. Review both scenarios again.")
+        if action == "workload":
+            if layer != "pmt":
+                raise ValueError("Choose PMT to compare equipment workload.")
+            from src.react_scenario_balance import compare_workload
+            return compare_workload(session,stores,plan,other,data,equipment,published)
         return {**{k:v for k,v in record.items() if k != "layers"}, "compare_version": version,
                 "staffing":settings(plan), "can_undo":bool(plan.get("undo")),
                 **compare(session,stores,layer,plan,other)}

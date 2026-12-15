@@ -1,4 +1,5 @@
 import React, {lazy, Suspense, useEffect, useState} from 'react'
+import SectionActions from './SectionActions'
 import ScenarioStaffing from './ScenarioStaffing'
 import {useDraftGuard} from './draftGuard'
 import {useEnabled} from './availability'
@@ -138,6 +139,38 @@ function formatDistance(miles,measured,total) {
   return (miles==null ? 'Unavailable' : miles.toFixed(1))+' · '+measured+' of '+total+' stores'
 }
 
+function WorkloadComparison({data,run,compare}) {
+  const enabled=useEnabled()
+  const [start,change]=useState(data.staffing.date||data.date||new Date().toISOString().slice(0,10))
+  const [result,show]=useState(null)
+  const [kind,group]=useState('Technician')
+  const [page,turn]=useState(1)
+  const rows=result?.rows.filter(r=>r.kind===kind)||[]
+  return <details><summary>Compare PMT workload and capacity</summary>
+    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Full-period absences and saved staffing limits affect capacity. Use a staffing override for partial availability. This comparison does not publish changes.">
+      <div className="filterbar">
+        <label>Workload start <input type="date" value={start} onChange={e=>{change(e.target.value);show(null)}}/></label>
+        <Select label="Group workload by" options={['Technician','Team']} value={kind} onChange={v=>{group(v);turn(1)}}/>
+        <Button variant="primary" disabled={!start} onClick={async()=>{
+          turn(1);show(null)
+          show(await run({action:'workload',date:start,compare,compare_version:data.compare_version}))
+        }}>Compare workload</Button>
+      </div>
+      {result && <>
+        <p>{result.start} through {result.end} · Before uses {compare?'the selected saved alternative':'live assignments'}. Capacity includes the starting month. Shortfall sums individual overloads.</p>
+        {enabled('equipment') && <p>{result.source?result.source.file+' · '+result.source.label+' · '+result.source.date+
+          '. Open counts include only stores with reliable evidence.':'Open orders unavailable. Choose a period with one reliable reporting scope.'}</p>}
+        {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. They remain on the original schedule.</p>}
+        <Grid rows={rows.slice((page-1)*24,page*24)} columns={{name:kind,scope:'Assignments',stores:'Stores',
+          capacity:'Available stores',shortfall:'Shortfall',
+          ...(enabled('equipment') && result.source && {known:'Stores with evidence',orders:'Known open orders'}),
+          ...(enabled('Published schedules') && {affected:'Affected visits'})}}/>
+        {rows.length>24 && <Pager page={page} setPage={turn} total={rows.length} size={24}/>}
+      </>}
+    </SectionActions>
+  </details>
+}
+
 function Comparison({data}) {
   const count=data.stores.length
   const empty=data.distribution.find(row=>row.id==null)
@@ -152,6 +185,7 @@ function Comparison({data}) {
       targets:row.prior_target || row.target ? (row.prior_target ?? '—')+' → '+(row.target ?? '—') : 'Unavailable'
     }))} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',
       ...(data.distribution.some(row=>row.target || row.prior_target) && {targets:'Monthly target · before → proposed'}),
+      ...(data.distribution.some(r=>r.period_capacity!=null) && {period_capacity:'Available stores through cycle end'}),
       prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
     <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>
     {!!data.teams?.length && <details><summary>Compare by team</summary>
@@ -171,7 +205,7 @@ function Review({review, submit, close}) {
   return <section className="scenario-review" aria-label="Assignment review">
     <h3>{rollback?'Rollback':'Publication'} review · {review.name} · {layers[review.layer]}</h3>
     <Comparison data={review}/>
-    <p>{review.schedules.length} schedule records reference these stores across all services. All saved schedules will be preserved.</p>
+    <p>{review.schedules.length} visible schedule records reference these stores. All saved schedules will be preserved.</p>
     {!!review.schedules.length && <details><summary>Related schedule records</summary>
       <Grid id="id" rows={review.schedules} columns={{id:'Item',store_id:'Store ID',work_type:'Service',schedule_date:'Date',status:'Status'}}/>
     </details>}
@@ -238,7 +272,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
   async function run(values) {
     const saving=values.action==='placeholder' ? values.person||'new' :
       ['create','duplicate','rename'].includes(values.action) ? 'details' : null
-    if(!['export','history'].includes(values.action) && !mayDiscard(saving)) return
+    if(!['export','history','workload'].includes(values.action) && !mayDiscard(saving)) return
     return request(async()=>{
       const result=await call({id,layer,version:data?.version,...values})
       if(values.action==='history') return history(result)
@@ -248,7 +282,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
         inspect({...result,event:values.event})
         return
       }
-      if(['export','balance'].includes(values.action)) return result
+      if(['export','balance','workload'].includes(values.action)) return result
       if(result.event) refresh()
       const next=result.deleted?'':result.id||id
       const items=await call({action:'list'})
@@ -306,6 +340,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
               {' · '}{new Date(data.time).toLocaleString()}</p>
             {compare && <p>Comparing saved proposals. Select Live assignments to edit or publish.</p>}
             <Comparison data={data}/>
+            {layer==='pmt' && <WorkloadComparison key={data.version+compare+data.compare_version} data={data} run={run} compare={compare}/>}
             {!compare && !data.archived && <>
               <ScenarioStaffing key={layer+data.version} data={data} layer={layer} run={run}/>
               <h3>Planning profiles · {unresolved.length} unresolved</h3>

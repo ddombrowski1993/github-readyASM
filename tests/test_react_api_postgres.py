@@ -15269,17 +15269,51 @@ def test_staffing_balance(api_environment):
         assert len(call("balance",current,objective="coverage",stores=[1,2])["moves"]) == 3
         preview = call("balance",current,objective="coverage")
         assert len(preview["moves"]) == 4 and len(preview["unresolved"]) == 1
+        ambiguous = call("workload",current,date="2027-01-01")
+        assert ambiguous["source"] is None and all(r["orders"] is None for r in ambiguous["rows"])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set status='Archived' where id=1")
+        impact = call("workload",current,date="2027-01-01")
+        assert impact["end"]=="2027-06-30"
+        for kind in ("Technician","Team"):
+            rows=[r for r in impact["rows"] if r["kind"]==kind and r["scope"]=="Proposed"]
+            assert sum(r["stores"] for r in rows)==sum(r["affected"] for r in rows)==5
+            assert sum(r["known"] for r in rows)==3
+            assert sum(r["orders"] for r in rows)==13
+        call("workload",current,layer="bet",status=400)
+        preview=call("balance",current,objective="coverage")
         choice = dict(objective="coverage",signature=preview["signature"],selected=[r["id"] for r in preview["moves"][:2]])
         call("accept-balance",current,status=400,**{**choice,"selected":[99]})
         partial = call("accept-balance",current,**choice)
         assert sum(r["target"] == 2 for r in call("view",partial)["stores"]) == 2
         call("accept-balance",current,status=409,**choice)
+        call("workload",current,status=409)
+        other = call("create",initial="live",name="Alternative")
+        call("workload",partial,compare=other["id"],compare_version="stale",status=409)
+        alternate=call("workload",partial,compare=other["id"],compare_version=other["version"])
+        assert any(r["scope"]=="Proposed" and r["stores"]==2 and r["capacity"]==4
+                   for r in alternate["rows"] if r["kind"]=="Technician")
         undo = call("undo-planning",partial)
         assert all(r["target"] is None for r in call("view",undo)["stores"])
         current = call("staffing",undo,date="2027-03-01",person=2,limit=5)
         preview = call("balance",current,objective="coverage")
         saved = call("accept-balance",current,objective="coverage",signature=preview["signature"],selected=[1,2,3,4,5])
-        assert not call("review",saved)["blocked"]
+        publication=call("review",saved)
+        assert not publication["blocked"] and len(publication["schedules"])==5
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+                values (2,'2027-03-01','2027-06-30','PTO','Approved','Private details',now(),now())
+            """)
+        call("publish",saved,signature=publication["signature"],confirm=True,status=409)
+        blocked=call("review",saved)
+        assert blocked["blocked"] and "Private details" not in str(blocked)
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Published schedules":false,"equipment":false}'})
+        restricted=call("workload",saved)
+        assert all(r["orders"] is None and r["affected"] is None for r in restricted["rows"])
+        assert not call("review",saved)["schedules"]
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1")) == 5
             assert conn.scalar(text("select count(*) from fp_member.employees where active")) == 2

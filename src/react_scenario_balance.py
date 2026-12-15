@@ -53,27 +53,9 @@ def workload(session, day):
     return counts, history[0]
 
 
-def balance(session, stores, layer, plan, roster, data, equipment, published):
-    from src.equipment_reporting import store_number
-
-    objective = data.get("objective")
-    if objective not in ("coverage","capacity","distance","orders"):
-        raise ValueError("Choose a balancing objective.")
+def capacity_limits(session, layer, plan, roster, start, end):
     config = settings(plan)
-    start = date.fromisoformat(optional_date(data) or config["date"] or date.today().isoformat())
-    end = date(start.year,6,30) if start.month <= 6 else date(start.year,12,31)
     months = end.month - start.month + 1
-    orders, source = workload(session, start) if layer == "pmt" and equipment else ({},None)
-    if objective == "orders" and not orders:
-        raise ValueError("Balancing by orders requires one reliable equipment series for the planning cycle.")
-    locked = data.get("people",[])
-    fixed = data.get("stores",[])
-    regions = data.get("regions",[])
-    if (not isinstance(locked,list) or any(type(p) not in (int,str) or p not in roster for p in locked)
-            or not isinstance(fixed,list) or any(type(i) is not int or str(i) not in stores for i in fixed)
-            or not isinstance(regions,list) or any(not isinstance(s,str) for s in regions)):
-        raise ValueError("Review locked recipients, stores and states.")
-    blocked = set(locked) | set(config["removed"])
     limits = {}
     for person, info in roster.items():
         target = info.get("target")
@@ -91,6 +73,93 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
         for identifier in absent:
             if identifier in limits:
                 limits[identifier] = 0
+    return limits
+
+
+def future_visits(session, layer, published, start, end):
+    scheduled = None
+    if layer == "pmt" and published:
+        scheduled = Counter(session.scalars(text("""
+            select i.store_id from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
+            where i.work_type='PMT' and lower(trim(r.status))='published'
+              and lower(trim(i.status)) in ('scheduled','rescheduled') and i.schedule_date between :start and :end
+        """), dict(start=start,end=end)))
+    return scheduled
+
+
+def compare_workload(session, stores, plan, other, data, equipment, published):
+    from src.react_scenarios import people, compare, team_lookup
+    from src.equipment_reporting import store_number
+
+    start = date.fromisoformat(optional_date(data) or settings(plan)["date"] or date.today().isoformat())
+    end = date(start.year,6,30) if start.month <= 6 else date(start.year,12,31)
+    orders,source = workload(session,start) if equipment else ({},None)
+    visits = future_visits(session,"pmt",published,start,end)
+    numbers = Counter(store_number(s.store_number) for s in stores.values())
+    assignments = compare(session,stores,"pmt",plan,other)
+    team = team_lookup(session)
+    result = []
+    for title,side,proposal in (("Before","source",other),("Proposed","target",plan)):
+        proposal = proposal or {"people":{}}
+        roster = people(session,"pmt",proposal)
+        limits = capacity_limits(session,"pmt",proposal,roster,start,end)
+        totals = {}
+        def row(kind,name):
+            return totals.setdefault((kind,name),dict(scope=title,kind=kind,name=name,stores=0,known=0,
+                orders=0 if source else None,affected=0 if published else None,capacity=0,shortfall=0))
+        def groups(person):
+            name = label(roster,person)
+            if type(person) is int:
+                name += f" · #{person}"
+            return row("Technician",name),row("Team",team(person))
+        for item in assignments["stores"]:
+            number = store_number(item["store"])
+            weight = orders.get(number) if numbers[number]==1 else None
+            for entry in groups(item[side]):
+                entry["stores"] += 1
+                if weight is not None:
+                    entry["orders"] += weight
+                    entry["known"] += 1
+                if visits is not None and item["source"]!=item["target"]:
+                    entry["affected"] += visits[item["id"]]
+        for person in set(limits) | {r[side] for r in assignments["stores"]}:
+            person_row,team_row = groups(person)
+            limit = limits.get(person)
+            person_row["capacity"] = limit
+            if limit is None:
+                person_row["shortfall"] = None
+                team_row.update(capacity=None,shortfall=None)
+            else:
+                person_row["shortfall"] = max(0,person_row["stores"]-limit)
+                if team_row["capacity"] is not None:
+                    team_row["capacity"] += limit
+                    team_row["shortfall"] += person_row["shortfall"]
+        result.extend(totals.values())
+    return dict(start=start,end=end,source=source,
+                rows=sorted(result,key=lambda r:(r["kind"],r["name"],r["scope"])))
+
+
+def balance(session, stores, layer, plan, roster, data, equipment, published):
+    from src.equipment_reporting import store_number
+
+    objective = data.get("objective")
+    if objective not in ("coverage","capacity","distance","orders"):
+        raise ValueError("Choose a balancing objective.")
+    config = settings(plan)
+    start = date.fromisoformat(optional_date(data) or config["date"] or date.today().isoformat())
+    end = date(start.year,6,30) if start.month <= 6 else date(start.year,12,31)
+    orders, source = workload(session, start) if layer == "pmt" and equipment else ({},None)
+    if objective == "orders" and not orders:
+        raise ValueError("Balancing by orders requires one reliable equipment series for the planning cycle.")
+    locked = data.get("people",[])
+    fixed = data.get("stores",[])
+    regions = data.get("regions",[])
+    if (not isinstance(locked,list) or any(type(p) not in (int,str) or p not in roster for p in locked)
+            or not isinstance(fixed,list) or any(type(i) is not int or str(i) not in stores for i in fixed)
+            or not isinstance(regions,list) or any(not isinstance(s,str) for s in regions)):
+        raise ValueError("Review locked recipients, stores and states.")
+    blocked = set(locked) | set(config["removed"])
+    limits = capacity_limits(session,layer,plan,roster,start,end)
     owners = {k:plan["owners"].get(k,state(s,layer)[0]) for k,s in stores.items()}
     numbers = Counter(store_number(s.store_number) for s in stores.values())
     weights = {k:orders.get(store_number(s.store_number)) if numbers[store_number(s.store_number)] == 1 else None
@@ -101,13 +170,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
     for key, person in owners.items():
         totals[person] += weights[key] or 0
     prior_totals = totals.copy()
-    scheduled = None
-    if layer == "pmt" and published:
-        scheduled = Counter(session.scalars(text("""
-            select i.store_id from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
-            where i.work_type='PMT' and lower(trim(r.status))='published'
-              and lower(trim(i.status)) in ('scheduled','rescheduled') and i.schedule_date between :start and :end
-        """), dict(start=start,end=end)))
+    scheduled = future_visits(session,layer,published,start,end)
     remaining = {p:(limit or 0)-loads[p] for p,limit in limits.items() if p not in blocked}
     suggestions, exceptions = [], []
     for key in sorted(stores,key=lambda k:(owners[k] is not None,-(weights[k] or 0),int(k))):
