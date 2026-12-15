@@ -2222,7 +2222,7 @@ def schedule_progress(request):
         from src.pmt_evidence import progress_version
         version = None
         if not any(key in params for key in ("format", "checklist", "dispatch")):
-            version = progress_version(session, run, request.state.modules[modules.CARRYOVER])
+            version = progress_version(session, run, request.state.modules[modules.CARRYOVER], date.today())
         options = sources(session, run)
         if request.state.modules[modules.CARRYOVER]:
             from src.pmt_evidence import prior_return_sources

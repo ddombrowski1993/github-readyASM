@@ -15544,7 +15544,11 @@ def test_operations_scale(api_environment):
             assert response.is_success
             return response
 
-        rows = timed("Map", path).json()["rows"]
+        view = timed("Map", path).json()
+        versions = timed("Route refresh check", path, versions=1).json()
+        assert versions["schedule_version"] == view["schedule_version"]
+        assert versions["ids"] == [2, 1]
+        rows = view["rows"]
         assert len(rows) == 501 and sum(row["open"] for row in rows) == 501
         assert sum(row["unknown"] for row in rows) == 2
         report = timed("Checklist filter", path, employee=1, checklist=1).json()
@@ -15747,6 +15751,75 @@ def test_partial_dispatch_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch,"remaining_map.cjs")
 
 
+def test_dispatch_version_availability(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    class Clock(date):
+        current = date(2027, 1, 8)
+
+        @classmethod
+        def today(cls):
+            return cls.current
+
+    monkeypatch.setattr(react_api, "date", Clock)
+
+    def change(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    change("update equipment_reporting_work_orders set dispatched='January'")
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    with TestClient(react_api.create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+
+        def version():
+            response = client.get(path+"?versions=1")
+            assert response.is_success, response.text
+            assert set(response.json()) == {"ids", "schedule_version"}
+            return response.json()["schedule_version"]
+
+        def preview():
+            response = client.get(path+"?dispatch=1")
+            assert response.is_success and "Private details" not in response.text
+            return response.json()
+
+        initial = version()
+        assert client.get(path).json()["schedule_version"] == initial
+        base = preview()
+        assert len(base["visits"]) == 1
+        download = path+"?dispatch=1&format=xlsx&review="+base["parts"]["review"]
+        change("""
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+            values (1,'2027-01-11','2027-01-12','PTO','Approved','Private details',now(),now()),
+                   (2,'2027-01-10','2027-01-10','PTO','Approved','Private details',now(),now())
+        """)
+        assert version() == initial
+        change("update calloff_pto set event_date='2027-01-10' where employee_id=1")
+        held = version()
+        assert held != initial and not preview()["visits"]
+        assert client.get(download).status_code == 409
+        change("update calloff_pto set notes='Private details changed'")
+        assert version() == held
+        change("update calloff_pto set status='Denied' where employee_id=1")
+        assert version() == initial and len(preview()["visits"]) == 1
+        change("""
+            insert into public.app_metadata(metadata_key, metadata_value, updated_at)
+            values ('hybrid.pmt.route.2.3','{"coverage":[[999,"2027 H1"]]}',now()),
+                   ('hybrid.pmt.route.4.4','{"coverage":[[1,"2027 H1"]]}',now())
+        """)
+        assert version() == initial
+        change("""update public.app_metadata set metadata_value='{"coverage":[[1,"2027 H1"]]}'
+                  where metadata_key='hybrid.pmt.route.2.3'""")
+        assert version() != initial and not preview()["visits"]
+        assert client.get(download).status_code == 409
+        change("delete from public.app_metadata where metadata_key='hybrid.pmt.route.2.3'")
+        assert version() == initial
+        Clock.current = date(2027, 1, 11)
+        assert version() != initial and not preview()["visits"]
+
+
 def test_filtered_dispatch(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src import react_api
@@ -15813,12 +15886,14 @@ def test_filtered_dispatch(api_environment, monkeypatch):
             conn.exec_driver_sql("update fp_member.schedule_items set schedule_source=null where pmt_schedule_run_id=2")
             conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Voided' where id=2")
         assert len(client.get(path).json()["visits"])==1
+        free = client.get(versions).json()
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
                 insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
                     work_type,status,rain_delay,created_at,updated_at)
                 values (1,'2027-01-10',1,2,1,'Calibration','Scheduled',false,now(),now())
             """)
+        assert client.get(versions).json() != free
         assert not client.get(path).json()["visits"]
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""

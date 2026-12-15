@@ -144,13 +144,16 @@ class DraftCoverage:
         return pair in self.stores or pair[1] in self.unverified
 
 
+WORKSPACE_DRAFTS = """
+    from public.app_metadata
+    where metadata_key like 'hybrid.pmt.route.%'
+      and split_part(metadata_key,'.',5) in
+          (select id::text from public.app_users where 'fp_'||account_slug=current_schema())
+"""
+
+
 def draft_coverage(session):
-    rows = session.execute(text("""
-        select metadata_key,metadata_value from public.app_metadata
-        where metadata_key like 'hybrid.pmt.route.%'
-          and split_part(metadata_key,'.',5) in
-              (select id::text from public.app_users where 'fp_'||account_slug=current_schema())
-    """))
+    rows = session.execute(text("select metadata_key,metadata_value " + WORKSPACE_DRAFTS))
     covered = DraftCoverage()
     for key, value in rows:
         if key == session.info.get("publishing_draft"):

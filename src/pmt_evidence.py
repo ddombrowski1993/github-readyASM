@@ -406,7 +406,40 @@ def schedule_evidence(session, run, history, show_review=True):
     return rows, {} if prior_returns else unmatched
 
 
-def progress_version(session, run, show_review):
+def dispatch_version(session, run, today, schedule):
+    """Only fingerprint availability outcomes, never the underlying leave records."""
+    from hashlib import sha256
+    from src.react_pmt_guards import WORKSPACE_DRAFTS, availability_check
+
+    available = availability_check(session, run["cycle_start"], run["cycle_end"],
+                                   effective=today, hold_pending_dates=True)
+    unavailable = []
+    stores = set()
+    for visit in session.execute(text("""
+        select id, store_id, employee_id, schedule_date, schedule_source
+        from schedule_items where pmt_schedule_run_id=:run and work_type='PMT' order by id
+    """), {"run": run["id"]}):
+        stores.add(visit.store_id)
+        monthly = month_only_visit(run["schedule_mode"], visit.schedule_source)
+        reason = available(visit.employee_id, visit.schedule_date, monthly)
+        if reason:
+            unavailable.append((visit.id, reason))
+
+    # Avoid replaying old planners on a focus check. A legacy draft edit needs a
+    # fresh preview, where dispatch_review performs full coverage verification.
+    drafts = []
+    for coverage, version in session.execute(text("""
+        select metadata_value::jsonb->'coverage', xmin::text
+    """ + WORKSPACE_DRAFTS)):
+        if coverage is None:
+            drafts.append(("legacy", version))
+        else:
+            drafts.extend((str(store), period) for store, period in coverage if store in stores)
+    payload = (schedule, today.isoformat(), unavailable, sorted(drafts))
+    return sha256(json.dumps(payload).encode()).hexdigest()[:32]
+
+
+def progress_version(session, run, show_review, today):
     """Detect schedule edits without loading order history on every focus or timer tick."""
     from src.pmt_equipment_review import installed
 
@@ -419,7 +452,7 @@ def progress_version(session, run, show_review):
         """
     # Include other PMT visits at the same stores, since those can cover or conflict
     # with this route. Hash row versions so same-count edits and removals both register.
-    return session.scalar(text(f"""
+    schedule = session.scalar(text(f"""
         with visits as (
             select store_id, employee_id from schedule_items where pmt_schedule_run_id=:run
         ), changes(kind, id, version) as (
@@ -443,6 +476,7 @@ def progress_version(session, run, show_review):
         select md5(string_agg(concat_ws('/', kind, id, version), ',' order by kind, id))
         from changes
     """), {"run": run["id"]})
+    return dispatch_version(session, run, today, schedule)
 
 
 def visit_context(session, run, rows, today, *, show_history=False):
