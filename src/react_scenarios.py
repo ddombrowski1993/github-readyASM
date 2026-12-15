@@ -73,6 +73,12 @@ def state(store, layer):
     return [getattr(store, name) for name in fields(layer)]
 
 
+def proposed_owner(plan, key, live_owner):
+    # Stores added after the scenario was saved inherit only available owners.
+    owner = plan["owners"].get(key, live_owner)
+    return None if owner in plan.get("staffing", {}).get("removed", ()) else owner
+
+
 def inventory(session):
     return {str(s.id): s for s in session.scalars(select(Store).where(Store.active.is_(True)).order_by(Store.id))
             if (s.service_type or "Standard").strip() == "Standard"}
@@ -139,7 +145,7 @@ def amend(plan, data, stores, roster, layer):
         if action == "store-change":
             for identifier in ids:
                 key = str(identifier)
-                previous = plan["owners"].get(key, state(stores[key], layer)[0])
+                previous = proposed_owner(plan, key, state(stores[key], layer)[0])
                 if (previous == data["person"]) != (data["direction"] == "lose"):
                     raise Conflict("Selected stores no longer match this recipient. Review the proposal again.")
         for identifier in ids:
@@ -160,6 +166,8 @@ def amend(plan, data, stores, roster, layer):
         else:
             plan["base"][identifier] = current
             if data["decision"] == "live":
+                if current[0] in plan.get("staffing", {}).get("removed", ()):
+                    raise ValueError("Restore capacity before keeping this live assignment.")
                 plan["owners"][identifier] = current[0]
     else:
         raise ValueError("Choose an available planning action.")
@@ -220,8 +228,8 @@ def compare(session, stores, layer, plan, other=None):
     rows = []
     for key, store in stores.items():
         owner = live[key][0]
-        source = other["owners"].get(key, owner) if other else owner
-        target = plan["owners"].get(key, owner)
+        source = proposed_owner(other, key, owner) if other else owner
+        target = proposed_owner(plan, key, owner)
         loads[source]["before"] += 1
         loads[target]["after"] += 1
         # Duplicated scenarios can have the same placeholder ID but a different base.

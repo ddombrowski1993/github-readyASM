@@ -389,7 +389,10 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
                 recipients={data.recipients} run={run}/>)}
               {data.conflicts.map(row=><div key={row.id} className="scenario-review">
                 <p role="alert">Store {row.store} changed from {row.original} to {row.live}. Proposed · {row.proposed}</p>
-                {['live','proposed'].map(decision=><Button key={decision} disabled={!row.current&&decision==='proposed'}
+                {data.staffing.removed.includes(row.current?.[0]) &&
+                  <p>Restore capacity for {row.live} before keeping the live assignment, or keep the proposal.</p>}
+                {['live','proposed'].map(decision=><Button key={decision} disabled={decision==='live'
+                  ? data.staffing.removed.includes(row.current?.[0]) : !row.current}
                   onClick={()=>{if(window.confirm('Use this '+decision+' assignment for the next review?')) run({
                     action:'resolve-conflict',decision,store:row.id,current:row.current,confirm:true})}}>Keep {decision} assignment</Button>)}
               </div>)}

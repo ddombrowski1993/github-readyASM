@@ -5,7 +5,7 @@ from datetime import date
 
 from sqlalchemy import text
 
-from src.react_scenarios import Conflict, base_distance, digest, label, optional_date, state
+from src.react_scenarios import Conflict, base_distance, digest, label, optional_date, proposed_owner, state
 
 
 def settings(plan):
@@ -224,7 +224,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
         raise ValueError("Review locked recipients, stores and states.")
     blocked = set(locked) | set(config["removed"])
     limits, calendar = capacity_limits(session,layer,plan,roster,start,end)
-    owners = {k:plan["owners"].get(k,state(s,layer)[0]) for k,s in stores.items()}
+    owners = {k:proposed_owner(plan, k, state(s, layer)[0]) for k,s in stores.items()}
     numbers = Counter(store_number(s.store_number) for s in stores.values())
     weights = {k:orders.get(store_number(s.store_number)) if numbers[store_number(s.store_number)] == 1 else None
                for k,s in stores.items()}

@@ -18074,6 +18074,58 @@ def test_scenario_store_changes(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
 
 
+def test_staffing_new_inventory(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+
+        def call(action, plan=None, status=200, **fields):
+            response = client.post("/api/workspaces/3/map/scenarios", json=dict(plan or {}, action=action, **fields))
+            assert response.status_code == status, response.text[:300]
+            return response.json()
+
+        original = call("create", initial="live", name="Original")
+        plan = call("duplicate", original, name="Departure")
+        plan = call("staffing", plan, person=1, limit=0, date="2027-01-05")
+        plan = call("assign", plan, stores=[1], target=2)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.employees set monthly_pmt_store_target=2;
+                insert into fp_member.stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+                values ('106',true,1,now(),now()), ('107',true,2,now(),now())
+            """)
+        view = call("view", plan)
+        assert [r["store"] for r in view["stores"] if r["target"] is None] == ["106"]
+        reverse = call("view", original, compare=plan["id"])
+        assert next(r for r in reverse["stores"] if r["store"] == "106")["source"] is None
+        assert any("uncovered" in reason for reason in call("review", plan)["blocked"])
+        report = call("workload", plan)
+        assert any(r["scope"] == "Proposed" and r["name"] == "Unassigned" and r["stores"] == 1
+                   for r in report["rows"])
+        preview = call("balance", plan, objective="coverage")
+        assert preview["unassigned"] == 1
+        assert [(r["store"], r["source"], r["target"]) for r in preview["moves"]] == [("106", None, 2)]
+        accepted = call("accept-balance", plan, objective="coverage", signature=preview["signature"],
+                        selected=[preview["moves"][0]["id"]])
+        assert not call("review", accepted)["blocked"]
+        undone = call("undo-planning", accepted)
+        assert call("view", undone)["changes"] == view["changes"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=2")
+        conflict = call("view", undone)["conflicts"][0]
+        decision = dict(store=2, current=conflict["current"], confirm=True)
+        call("resolve-conflict", undone, status=400, decision="live", **decision)
+        resolved = call("resolve-conflict", undone, decision="proposed", **decision)
+        assert not call("view", resolved)["conflicts"]
+        assert next(r for r in call("view", original)["stores"] if r["store"] == "106")["target"] == 1
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where store_number='106'")) == 1
+
+
 def test_staffing_balance(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
