@@ -14,11 +14,13 @@ Work is local to `field-planner-2.0` in ddombrowski1993/github-readyASM. Recover
 
 - [x] **Shared stops and history** · `5218bac`, `37d1a92`. After January closed, the phone map showed April’s other order. January dispatched zero visits, April one. Verified one checklist entry and 13 team orders. A superseded stop initially caused two false conflicts. After repair, publication and the all-dates scan agreed on two active stops and zero conflicts. Final review preserved all six fixture rows including the snapshot.
 
+- [x] **Comparison evidence** · `54faeae`, `09fbfa1`, `a21f3c8`. A transfer with a closure produced one outgoing order, one incoming order and zero attributed gains. Verified both names, statuses, map, PDF and Excel. Dashboard and report selectors excluded pending and archived versions. CSV imports covered conflicting duplicates, interim, final, duplicate, late, corrected and missing rows. The late January 23 review initially showed January 31’s decision. It now shows no final. A same-date correction reopened order 5001 without changing pinned history.
+
 ## Regression evidence
 
-Disposable PostgreSQL 16 and synthetic fixtures only. Targeted cases in `tests/test_react_api_postgres.py`, `tests/test_gps_api.py` and 22 passing GPS metric and equipment comparison unit tests. Chromium exercised three roles and 390, 820 and 1440 px layouts. Local screenshots are in `/tmp/fp-ops/before` and `/tmp/fp-ops/after`. Compare `before/saved-390-split.png` with `after/progress-390.png`. External map tiles were blocked. Vite production build passed with a large chunk warning.
+Disposable PostgreSQL 16 and synthetic fixtures only. Targeted cases in `tests/test_react_api_postgres.py`, `tests/test_gps_api.py` and 24 passing GPS metric and equipment comparison unit tests. Chromium exercised three roles and 390, 820 and 1440 px layouts. Local screenshots are in `/tmp/fp-ops/before` and `/tmp/fp-ops/after`. Compare `before/saved-390-split.png` with `after/progress-390.png`. External map tiles were blocked. Vite production build passed with a large chunk warning.
 
-At 501 stores and 200,402 order rows, local API times were 1.96 s for map data, 2.15 s for checklist filtering, 2.79 s for Excel and 8.49 s for comparison including all 501 scheduled visits. Two searches over 100,001 synthetic orders took 0.47 s together. These are local measurements.
+At 501 stores and 200,402 order rows, local API times were 1.59 s for map data, 1.47 s for checklist filtering, 1.94 s for Excel and 5.61 s for comparison with 501 visits. Page 21 showed the final new closure in 4.86 s. Excel returned all 501 expected IDs and status pairs in 5.04 s. Two searches over 100,001 synthetic orders took 0.47 s together. These are local measurements.
 
 ## Limits and next actions
 
