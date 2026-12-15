@@ -63,16 +63,19 @@ function Profile({person, layer, recipients, run}) {
   </details>
 }
 
-function download(data,layer) {
+function saveCsv(rows, filename) {
   const cell=value=>'"'+String(value??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"'
-  const rows=[['Scenario','Service','Store','Address','City','State','Previous assignment','Proposed assignment'],
-    ...data.stores.map(r=>[data.name,layers[layer],r.store,r.address,r.city,r.state,r.before,r.after])]
   const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
   const link=document.createElement('a')
   link.href=url
-  link.download=layer+'-scenario.csv'
+  link.download=filename
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
+function download(data,layer) {
+  saveCsv([['Scenario','Service','Store','Address','City','State','Previous assignment','Proposed assignment'],
+    ...data.stores.map(r=>[data.name,layers[layer],r.store,r.address,r.city,r.state,r.before,r.after])],layer+'-scenario.csv')
 }
 
 function PlanningMap({data, live, layer, run, comparing}) {
@@ -146,6 +149,23 @@ function WorkloadComparison({data,run,compare}) {
   const [kind,group]=useState('Technician')
   const [page,turn]=useState(1)
   const rows=result?.rows.filter(r=>r.kind===kind)||[]
+  const columns = {name:kind,scope:'Assignments',stores:'Stores',lost:'Lost',gained:'Gained',
+    located:'Stores with distance',miles:'Straight-line miles',
+    ...(kind==='Technician' && {workdays:'Available workdays',period_days:'Period workdays'}),
+    capacity:'Available stores',shortfall:'Shortfall',
+    ...(enabled('equipment') && result?.source && {known:'Stores with evidence',orders:'Known open orders'}),
+    ...(enabled('Published schedules') && {affected:'Affected visits'})}
+  async function exportWorkload() {
+    const fresh=await run({action:'workload',date:result.start,compare,compare_version:data.compare_version,signature:result.signature})
+    if (!fresh) return
+    const reports=enabled('equipment') && fresh.source
+    const source=reports?['Report','As of']:[]
+    const records=fresh.rows.filter(r=>r.kind===kind).map(r=>[
+      fresh.scenario,fresh.baseline,fresh.start,fresh.end,...(reports?[fresh.source.file,fresh.source.date]:[]),
+      ...Object.keys(columns).map(k=>r[k])])
+    saveCsv([['PMT scenario','Compared with','Start','End',...source,...Object.values(columns)],...records],
+      'pmt-workload-'+kind.toLowerCase()+'.csv')
+  }
   return <details><summary>Compare PMT workload and capacity</summary>
     <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates and approved leave. This comparison does not publish changes.">
       <div className="filterbar">
@@ -157,15 +177,13 @@ function WorkloadComparison({data,run,compare}) {
         }}>Compare workload</Button>
       </div>
       {result && <>
-        <p>{result.start} through {result.end} · Before uses {compare?'the selected saved alternative':'live assignments'}. Estimated capacity starts on the selected day and excludes weekends and company holidays. Shortfall sums individual overloads.</p>
+        <p>{result.start} through {result.end} · Comparing {result.scenario} with {result.baseline}. Estimated capacity starts on the selected day and excludes weekends and company holidays. Shortfall sums individual overloads.</p>
         {enabled('equipment') && <p>{result.source?result.source.file+' · '+result.source.label+' · '+result.source.date+
           '. Open counts include only stores with reliable evidence.':'Open orders unavailable. Choose a period with one reliable reporting scope.'}</p>}
         {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. They remain on the original schedule.</p>}
-        <Grid rows={rows.slice((page-1)*24,page*24)} columns={{name:kind,scope:'Assignments',stores:'Stores',
-          ...(kind==='Technician' && {workdays:'Available workdays',period_days:'Period workdays'}),
-          capacity:'Available stores',shortfall:'Shortfall',
-          ...(enabled('equipment') && result.source && {known:'Stores with evidence',orders:'Known open orders'}),
-          ...(enabled('Published schedules') && {affected:'Affected visits'})}}/>
+        <p>Before shows stores lost. Proposed shows stores gained. Team totals exclude internal transfers from gains and losses. Mileage sums one-way straight-line distances from each base to stores with coordinates. Road travel and return trips are excluded.</p>
+        <Button onClick={exportWorkload}>Download {kind.toLowerCase()} workload CSV</Button>
+        <Grid rows={rows.slice((page-1)*24,page*24)} columns={columns}/>
         {rows.length>24 && <Pager page={page} setPage={turn} total={rows.length} size={24}/>}
       </>}
     </SectionActions>

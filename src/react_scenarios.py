@@ -417,7 +417,8 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
             if layer != "pmt":
                 raise ValueError("Choose PMT to compare equipment workload.")
             from src.react_scenario_balance import compare_workload
-            return compare_workload(session,stores,plan,other,data,equipment,published)
+            return dict(compare_workload(session,stores,plan,other,data,equipment,published),
+                        scenario=record["name"], baseline=comparison["name"] if comparison else "Live assignments")
         return {**{k:v for k,v in record.items() if k != "layers"}, "compare_version": version,
                 "staffing":settings(plan), "can_undo":bool(plan.get("undo")),
                 **compare(session,stores,layer,plan,other)}

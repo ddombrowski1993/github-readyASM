@@ -144,7 +144,8 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
         totals = {}
         def row(kind,name):
             return totals.setdefault((kind,name),dict(scope=title,kind=kind,name=name,stores=0,known=0,
-                orders=0 if source else None,affected=0 if published else None,capacity=0,shortfall=0))
+                orders=0 if source else None,affected=0 if published else None,capacity=0,shortfall=0,
+                miles=0,located=0,gained=0 if side=="target" else None,lost=0 if side=="source" else None))
         def groups(person):
             name = label(roster,person)
             if type(person) is int:
@@ -153,8 +154,15 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
         for item in assignments["stores"]:
             number = store_number(item["store"])
             weight = orders.get(number) if numbers[number]==1 else None
+            distance = base_distance(roster.get(item[side], {}), stores[str(item["id"])])
             for entry in groups(item[side]):
                 entry["stores"] += 1
+                if distance is not None:
+                    entry["miles"] += distance
+                    entry["located"] += 1
+                if item["source"] != item["target"] and (
+                        entry["kind"] == "Technician" or team(item["source"]) != team(item["target"])):
+                    entry["gained" if side == "target" else "lost"] += 1
                 if weight is not None:
                     entry["orders"] += weight
                     entry["known"] += 1
@@ -173,9 +181,15 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
                 if team_row["capacity"] is not None:
                     team_row["capacity"] += limit
                     team_row["shortfall"] += person_row["shortfall"]
-        result.extend(totals.values())
-    return dict(start=start,end=end,source=source,
-                rows=sorted(result,key=lambda r:(r["kind"],r["name"],r["scope"])))
+        for entry in totals.values():
+            entry["miles"] = round(entry["miles"], 1) if entry["located"] else None
+            result.append(entry)
+    report = dict(start=start,end=end,source=source,
+                  rows=sorted(result,key=lambda r:(r["kind"],r["name"],r["scope"])))
+    report["signature"] = digest(report)
+    if "signature" in data and data["signature"] != report["signature"]:
+        raise Conflict("Workload changed. Compare again before downloading.")
+    return report
 
 
 def balance(session, stores, layer, plan, roster, data, equipment, published):

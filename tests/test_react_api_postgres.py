@@ -15599,8 +15599,12 @@ def test_staffing_balance(api_environment):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             set local search_path=fp_member;
-            update employees set monthly_pmt_store_target=1;
-            update stores set assigned_pmt_employee_id=1;
+            insert into teams(team_name,team_type,active,created_at,updated_at)
+            values ('Shared territory','PMT',true,now(),now());
+            update employees set monthly_pmt_store_target=1, home_latitude=40, home_longitude=-82,
+                team_id=(select id from teams where team_name='Shared territory');
+            update stores set assigned_pmt_employee_id=1, latitude=41, longitude=-82;
+            update stores set latitude=null, longitude=null where id=5;
         """)
     with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
         assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
@@ -15622,6 +15626,14 @@ def test_staffing_balance(api_environment):
         assert len(preview["moves"]) == 4 and len(preview["unresolved"]) == 1
         midmonth = call("balance",current,date="2027-03-15",objective="coverage")
         assert len(midmonth["moves"]) == 3 and len(midmonth["unresolved"]) == 2
+        original = call("workload", current)
+        assert original["baseline"] == "Live assignments" and original["scenario"] == "Staffing"
+        assert call("workload", current, signature=original["signature"]) == original
+        for kind in ("Technician","Team"):
+            before = next(r for r in original["rows"] if r["kind"] == kind and r["scope"] == "Before" and r["stores"])
+            assert before["lost"] == 5 and before["located"] == 4 and 275 < before["miles"] < 278
+            uncovered = next(r for r in original["rows"] if r["scope"] == "Proposed" and r["name"]=="Unassigned" and r["kind"]==kind)
+            assert uncovered["miles"] is None and uncovered["gained"] == 5
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
                 set local search_path=fp_member;
@@ -15631,6 +15643,7 @@ def test_staffing_balance(api_environment):
                        (2,'2027-04-12','2027-04-30','PTO','Approved','Private details',now(),now()),
                        (2,'2027-05-01','2027-05-31','PTO','Denied','Private details',now(),now())
             """)
+        call("workload", current, signature=original["signature"], status=409)
         reduced = call("balance",current,objective="coverage")
         assert len(reduced["moves"]) == 2 and "Private details" not in str(reduced)
         recipient = next(r for r in reduced["distribution"] if r["capacity"]==2)
@@ -15667,6 +15680,9 @@ def test_staffing_balance(api_environment):
         other = call("create",initial="live",name="Alternative")
         call("workload",partial,compare=other["id"],compare_version="stale",status=409)
         alternate=call("workload",partial,compare=other["id"],compare_version=other["version"])
+        assert alternate["baseline"] == "Alternative"
+        team = next(r for r in alternate["rows"] if r["scope"]=="Before" and r["kind"]=="Team" and r["stores"])
+        assert team["lost"]==3
         assert any(r["scope"]=="Proposed" and r["stores"]==2 and r["capacity"]==4
                    for r in alternate["rows"] if r["kind"]=="Technician")
         undo = call("undo-planning",partial)
