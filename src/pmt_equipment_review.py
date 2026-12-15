@@ -11,7 +11,7 @@ from sqlalchemy import text
 from src.equipment_reporting import OPEN, store_number
 from src.models import AuditLog
 from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, pmt_inactive_source
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, pmt_inactive_source, month_only_visit
 from src.react_territories import TerritoryConflict
 
 
@@ -60,6 +60,11 @@ def action_labels(session, source, records=None):
     return {key for key, event in finals.items() if event.snapshot_id == source["id"]}, labels
 
 
+def visit_date(visit):
+    monthly = month_only_visit(visit.schedule_mode, visit.schedule_source)
+    return visit.schedule_date.isoformat()[:7 if monthly else 10]
+
+
 def review_data(session, run, identifier, month):
     from src.react_workflows import json_records
     from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
@@ -94,13 +99,14 @@ def review_data(session, run, identifier, month):
     directory = defaultdict(list)
     for identity, raw in session.execute(text("select id, store_number from stores")):
         directory[store_number(raw)].append(identity)
+    mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
     counts = Counter(r["store_id"] for r in schedule if r["schedule_date"][:10] <= source["date"].isoformat())
     targets = {}
     linked_targets = {d.details.get("target") for d in decisions.values() if d.details.get("applied")}
     future = defaultdict(list)
     for visit in session.execute(text("""
         select i.id, i.store_id, i.status, i.schedule_date, i.employee_id, i.schedule_source,
-               e.full_name, e.active, r.id as run, r.status as state
+               e.full_name, e.active, r.id as run, r.status as state, r.schedule_mode
         from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
         left join employees e on e.id=i.employee_id
         where i.work_type='PMT' and i.schedule_date>=:first
@@ -138,10 +144,15 @@ def review_data(session, run, identifier, month):
         summary = summarize(items, reason)
         outstanding = sorted((o for o in items if o["status"] in OPEN), key=lambda o:o["wo"])
         candidates = [v for v in future[store] if v.id != stop["schedule_item_id"] and v.schedule_date.isoformat() >= day]
-        visits = [dict(id=v.id, date=v.schedule_date.isoformat(), run=v.run, technician=v.full_name, status=v.status,
-                       available=bool(v.active and v.state.strip().lower() == "published" and v.schedule_date > source["date"]
-                                      and v.schedule_date >= date.today() and normalize_schedule_status(v.status) in ("scheduled","rescheduled")))
-                  for v in candidates]
+        visits = []
+        for v in candidates:
+            day_key = visit_date(v)
+            available = (v.active and v.state.strip().lower() == "published"
+                         and day_key > source["date"].isoformat()[:len(day_key)]
+                         and day_key >= date.today().isoformat()[:len(day_key)]
+                         and normalize_schedule_status(v.status) in ("scheduled","rescheduled"))
+            visits.append(dict(id=v.id, date=day_key, run=v.run, technician=v.full_name, status=v.status,
+                               available=bool(available)))
         for visit in visits:
             # A combined stop keeps its own release. Never infer coverage for intervening months.
             receiving = visit["date"][:7]
@@ -163,11 +174,17 @@ def review_data(session, run, identifier, month):
                       and target.run == applied["run"] and target.state.strip().lower()=="published"
                       and target.employee_id == applied["employee"]
                       and len(visits) == 1 and visits[0]["id"] == target.id)
+        # Earlier approvals kept the internal day for month-only visits.
+        prior_visits = prior.details.get("visits") if prior else None
+        if prior_visits and prior_visits != visits:
+            anchored = [dict(v, date=targets[v["id"]].schedule_date.isoformat()) for v in visits]
+            if prior_visits == anchored:
+                prior_visits = visits
         stale = bool(prior and (not current or not is_final or prior.details["final"] != final.id
                      or prior.details["orders"] != orders or prior.details["visit"] != stop["schedule_item_id"]
                      or prior.details.get("scheduled") != day or prior.details.get("owner") != stop["assigned_technician"]
                      or prior.details.get("technician") != stop["technician"]
-                     or (not linked if applied else prior.details.get("visits") != visits)))
+                     or (not linked if applied else prior_visits != visits)))
         decision = ("Review correction" if stale else "Scheduled orders" if linked else {"Deferred":"Deferred","Investigate":"Awaiting evidence",
                     "Return":"Approved carryover","Combine":"Add to existing visit"}.get(action,category))
         correction = None
@@ -187,7 +204,8 @@ def review_data(session, run, identifier, month):
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
-                         original=original, released=len(items), orders=orders, outstanding=outstanding,
+                         original=original, monthly=month_only_visit(mode, stop["schedule_source"]),
+                         released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),
                          category=category, decision=decision, visits=visits, stale=stale, correction=correction, original_run=other_run,
@@ -216,7 +234,7 @@ def review_data(session, run, identifier, month):
             if number not in matched and item["release"] in (period,None):
                 unmatched.append(dict(store=number,wo=item["wo"],equipment=item["equipment"],status=item["status"],
                                       category=category,run=scheduled[0].run if scheduled else None,
-                                      date=scheduled[0].schedule_date.isoformat() if scheduled else None))
+                                      date=visit_date(scheduled[0]) if scheduled else None))
     totals = summarize(list(released.values()), "Incomplete snapshot" if incomplete else None)
     unmatched.sort(key=lambda r:(r["store"],r["wo"]))
     unknown = sum(not o["release"] for values in evidence.values() for o in values.values())
@@ -234,7 +252,6 @@ def review_data(session, run, identifier, month):
         warnings.append("Source validation needs review.")
     revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
                                  default=str,sort_keys=True).encode()).hexdigest()
-    mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
     release_end = date(month.year,6,30) if month.month<=6 else date(month.year,12,31)
     next_end = date(month.year,12,31) if month.month<=6 else date(month.year+1,6,30)
     destinations = [dict(id=r.id,name=r.run_name,monthly=r.schedule_mode=="Monthly store list only",
@@ -310,7 +327,7 @@ def export_review(review):
             continue
         prior = r["previous"] or {}
         for order in r["outstanding"] or [{}]:
-            rows.append(dict(store=r["store"], original=r["original"], technician=r["technician"], owner=r["owner"],
+            rows.append(dict(store=r["store"], original=r["original"][:7 if r["monthly"] else 10], technician=r["technician"], owner=r["owner"],
                              decision=r["decision"], wo=order.get("wo"), equipment=order.get("equipment"),
                              reason=prior.get("reason") or r["reason"], responsible=prior.get("responsible"),
                              review_date=prior.get("review_date"), actor=r["actor"],

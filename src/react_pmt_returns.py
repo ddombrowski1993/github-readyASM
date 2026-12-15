@@ -6,7 +6,7 @@ import json
 from sqlalchemy import text
 
 from src.models import AuditLog, PMTScheduleRun, ScheduleItem
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, month_only_visit
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, month_only_visit, revised_visit_source
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_territories import TerritoryConflict
 from src.react_undo import track_schedule_changes
@@ -82,7 +82,7 @@ def revision(session, review, data, actor):
     carry_forward = day > review["release_end"]
     start = bounds(original.schedule_date)[0]
     end = bounds(day)[1]
-    issue = availability_check(session, start, end)(owner.id, day, monthly)
+    issue = availability_check(session, start, end, effective=date.today())(owner.id, day, monthly)
     if issue:
         raise TerritoryConflict(issue)
     if carry_forward:
@@ -169,6 +169,7 @@ def revision(session, review, data, actor):
         raise TerritoryConflict("Could not preserve the destination schedule. Refresh the review.")
     action = "Combine" if proposal["existing"] else "Return"
     marker = f"PMT {'combined' if proposal['existing'] else 'targeted return'} #{row['last']}"
+    marker = revised_visit_source(source, marker)
     if target and not correction:
         details = dict(details, prior_source=target.schedule_source)
     if target:
@@ -197,7 +198,7 @@ def resolve_closed(session, review, row, target, run, details, data, actor):
     proposal = dict(run=run.id, source_run=review["run"], store=row["store"], target=target.id,
                     date=target.schedule_date.isoformat(), technician=details["applied"]["technician"],
                     stop=target.sequence_number, orders=details["orders"], reason=details["reason"],
-                    correction=row["correction"], snapshot=review["source"]["id"],
+                    monthly=details["applied"]["monthly"], correction=row["correction"], snapshot=review["source"]["id"],
                     retained=[] if withdraw else row["visits"][0].get("retained",[]))
     signature = sha256(json.dumps([review["revision"], proposal, str(target.updated_at), str(run.updated_at)],
                                   sort_keys=True).encode()).hexdigest()

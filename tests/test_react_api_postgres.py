@@ -16118,6 +16118,90 @@ def test_cross_run_combined_revision(api_environment):
     check_targeted_revision(api_environment, True, cross_run=True)
 
 
+def test_partial_correction_of_monthly_combined_visit(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    class MidMonth(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 4, 15)
+
+    monkeypatch.setattr("src.pmt_equipment_review.date", MidMonth)
+    monkeypatch.setattr("src.react_pmt_returns.date", MidMonth)
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
+            update equipment_reporting_work_orders set status='Accepted',raw_status='Accepted'
+                where wo='PM-2-11' and snapshot_id in (2,3);
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,schedule_source,created_at,updated_at)
+            values (1,'2027-04-01',1,2,2,1,'PMT','Scheduled',false,'Imported · Month only',now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-carryover/1/equipment/"
+    progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=4&dispatch=1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        for snapshot, orders in [(3, ["PM-2-11","PM-2-12"]), (4, ["PM-2-11"])]:
+            path = base + str(snapshot) + "?month=2027-01"
+            revise = base + str(snapshot) + "/revision?month=2027-01"
+            if snapshot == 4:
+                seed_closed_correction(api_environment)
+                assert not client.get(progress).json()["visits"]
+            for action in (["Final","Combine"] if snapshot == 3 else ["Final"]):
+                payload = dict(action=action,confirm=True,revision=client.get(path).json()["revision"],
+                               reason="Combine open repairs",store=2)
+                result = client.post(path,json=payload)
+                assert result.is_success, result.text
+            if snapshot == 3:
+                # Earlier versions stored a real date in the decision even for a monthly visit.
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("""
+                        update fp_member.pmt_equipment_review
+                        set details=jsonb_set(details,'{visits,0,date}','"2027-04-01"')
+                        where action='Combine' and store_id=2
+                    """)
+            state = client.get(path).json()
+            body = dict(revision=state["revision"],store=2)
+            if snapshot == 4:
+                body.update(correction="Reconfirm orders",reason="One repair closed")
+            else:
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("""
+                        insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+                        values (2,'2027-04-15','2027-04-30','PTO','Approved',now(),now())
+                    """)
+                unavailable = client.post(revise,json=body)
+                assert unavailable.status_code == 409 and "unavailable" in unavailable.text
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.calloff_pto set status='Cancelled' where employee_id=2")
+            preview = client.post(revise,json=body)
+            assert preview.is_success, preview.text
+            proposal = preview.json()["proposal"]
+            assert proposal["monthly"] and proposal["orders"] == orders
+            saved = client.post(revise,json=dict(body,confirm=True,signature=preview.json()["signature"]))
+            assert saved.is_success, saved.text
+            state = client.get(path).json()
+            row = next(r for r in state["rows"] if r["store_id"] == 2)
+            assert row["decision"] == "Scheduled orders" and not row["stale"]
+            assert row["previous"]["orders"] == row["previous"]["applied"]["orders"] == orders
+            assert row["visits"][0]["date"] == "2027-04"
+        assert state["history"][0]["orders"] == "PM-2-11"
+        assert any(h["orders"] == "PM-2-11, PM-2-12" for h in state["history"])
+        route = client.get(progress).json()
+        assert [(r["store"],r["orders"]) for r in route["visits"]] == [("102",1)]
+        book = load_workbook(BytesIO(client.get(progress+"&format=xlsx&review="+route["parts"]["review"]).content))
+        cells = [v for record in list(book["Remaining route"].values)[5:] for v in record]
+        assert cells.count("PM-2-11") == 1 and "PM-2-12" not in cells
+        plan = client.get("/api/workspaces/3/pmt-manage/1").json()
+        assert next(r for r in plan["rows"] if r["schedule_item_id"] == saved.json()["target"])["month_only"]
+
+
 def test_reconfirm_reopened_return(api_environment):
     check_targeted_revision(api_environment,False,cross_run=True,reopen=True)
 

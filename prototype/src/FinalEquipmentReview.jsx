@@ -100,7 +100,7 @@ function Review({ navigate, path, onExpired }) {
     <Pager page={page} setPage={setPage} total={filtered.length} />
     {filtered.slice((page-1)*25,page*25).map(r => <details className="panel" key={data.revision + r.visit}>
       <summary>Store {r.store} · {r.decision}{r.due && ' · Review due'} · {r.closed} of {r.eligible} eligible complete · {r.completion == null ? 'Percentage unavailable' : (100*r.completion).toFixed(1)+'%'} · {r.open} open · {r.unknown} unknown</summary>
-      <p>{r.technician} · Original {r.original} · Scheduled {r.scheduled} · Owner {r.owner || 'unassigned'}</p>
+      <p>{r.technician} · Original {r.monthly ? r.original.slice(0,7) : r.original} · Scheduled {r.monthly ? r.scheduled.slice(0,7) : r.scheduled} · Owner {r.owner || 'unassigned'}</p>
       <p>{r.released} released · {r.cancelled} canceled · {r.reopened} reopened · {r.reason || r.category}</p>
       {r.visits.map(v => <p key={v.id}>Run #{v.run} · Visit #{v.id} · {v.date} · {v.technician} · {v.status}</p>)}
       <p>{!r.visits.length && 'No later visit found. '}Extra travel estimate unavailable.</p>
