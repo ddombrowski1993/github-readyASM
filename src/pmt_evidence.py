@@ -278,9 +278,14 @@ def schedule_evidence(session, run, history, show_review=True):
         store_orders = orders
         link = links.get(row["schedule_item_id"])
         extra = incoming.get(row["schedule_item_id"])
-        if extra and not link and visits[row["store_id"]] == 1 and not summarize(orders)["reason"]:
+        receiving_issue = None
+        if extra and not link and visits[row["store_id"]] == 1:
             prior, attached_orders = extra
             if not set(prior["orders"]).intersection(o["wo"] for o in orders):
+                # Uncertain receiving evidence holds dispatch, but cannot erase a verified prior order.
+                receiving_issue = summarize(orders)["reason"]
+                if not set(prior["applied"]["retained"]).issubset(o["wo"] for o in orders):
+                    receiving_issue = "Check missing orders from the receiving visit"
                 link = prior
                 row["prior_cycle"] = cycle_for(date.fromisoformat(prior["scheduled"]))
                 orders = store_orders = orders + attached_orders
@@ -292,7 +297,15 @@ def schedule_evidence(session, run, history, show_review=True):
             # An unrelated open order cannot inherit approval from a different release.
             receiving = row["schedule_date"][:7]
             combined = link["applied"]["existing"] and receiving > link["scheduled"][:7]
-            orders = [o for o in orders if o["wo"] in attached or combined and o["release"] == receiving]
+            selected = []
+            for order in orders:
+                if combined and order["wo"] in retained and order["release"] != receiving:
+                    # Retain the reviewed identity even when the original report is no longer available.
+                    order = dict(order, status="Check identity", expected_release=receiving)
+                    receiving_issue = f"Check receiving orders approved for {receiving} against the reported release"
+                if order["wo"] in attached or combined and (order["release"] == receiving or order["wo"] in retained):
+                    selected.append(order)
+            orders = selected
             row["covered_visit"] = link["visit"]
         elif link and link["applied"]["existing"] and link["applied"]["date"][:7] > link["scheduled"][:7]:
             orders = [o for o in orders if o["release"] != link["applied"]["date"][:7]]
@@ -311,7 +324,7 @@ def schedule_evidence(session, run, history, show_review=True):
         elif visits[row["store_id"]] > 1 and not link:
             reason = "Multiple visits need an explicit order link"
         row["month_only"] = month_only_visit(run.get("schedule_mode"), row.pop("schedule_source", None))
-        row.update(summarize(orders, reason))
+        row.update(summarize(orders, reason or receiving_issue))
         # Keep linked visit evidence separate from work elsewhere at the same store.
         # Never pass this context to the dispatch order list.
         if link and not reason and len(store_orders) != len(orders):
@@ -477,6 +490,8 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                                       next_technician=(row.get("next_visit") or {}).get("technician"),
                                       next_run=(row.get("next_visit") or {}).get("run"),
                                       last_seen=item.get("last_seen")))
+            if item.get("expected_release"):
+                groups[section][-1]["approved_release"] = item["expected_release"]
     if not employee:
         for number, orders in unmatched.items():
             for item in sorted(orders.values(), key=lambda o: o["wo"]):

@@ -16444,14 +16444,25 @@ def test_combined_cycles_browser(api_environment, monkeypatch):
 
 
 def test_combined_cycles(api_environment):
-    check_combined_cycles(api_environment, receiving_first=False)
+    check_combined_cycles(api_environment, outcome="prior")
 
 
 def test_combined_receiving_closure(api_environment):
-    check_combined_cycles(api_environment, receiving_first=True)
+    check_combined_cycles(api_environment, outcome="receiving")
 
 
-def check_combined_cycles(api_environment, *, receiving_first):
+def test_combined_receiving_gap(api_environment):
+    check_combined_cycles(api_environment, outcome="gap")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_combined_receiving_gap_browser(api_environment, monkeypatch):
+    check_combined_cycles(api_environment, outcome="gap")
+    monkeypatch.setenv("FIELD_PLANNER_RECEIVING_GAP","1")
+    run_browser_workflow(monkeypatch, "final_review.cjs")
+
+
+def check_combined_cycles(api_environment, *, outcome):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -16514,7 +16525,46 @@ def check_combined_cycles(api_environment, *, receiving_first):
         assert client.get(dispatch).json()["visits"]
         versions = route.split("?")[0]+"?versions=1"
         assert client.get(versions).json() == {"ids":[5],"linked":[3]}
-        if receiving_first:
+        if outcome == "gap":
+            for snapshot, month, status in ((6, None, "Missing"), (7, "August", "Check identity")):
+                with api_environment.begin() as conn:
+                    conn.execute(text("""
+                        insert into fp_member.equipment_reporting_snapshots
+                            (id,cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                        select :snapshot,cycle,scope_kind,scope_label,'2027-07-03',imported_by,filename,worksheet,:key,1,validation,status
+                        from fp_member.equipment_reporting_snapshots where id=5
+                    """), dict(snapshot=snapshot, key=f"new-{snapshot}"))
+                    conn.execute(text("""
+                        insert into fp_member.equipment_reporting_work_orders
+                        select :snapshot,:wo,:store,:store,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                            raw_status,status,equipment,priority,vendor,:month,al,ml,regional_director,zone_vp
+                        from fp_member.equipment_reporting_work_orders where snapshot_id=5
+                    """), dict(snapshot=snapshot, wo="July-102" if month else "Other-101",
+                               store="102" if month else "101", month=month or "July"))
+                current = route.replace("snapshot=5",f"snapshot={snapshot}")
+                row, = client.get(current).json()["rows"]
+                assert row["progress"] == "Check evidence"
+                assert {o["wo"]:o["status"] for o in row["outstanding"]} == {
+                    "PM-2-12":"Accepted", "July-102":status}
+                assert (row["open"],row["unknown"]) == (1,1)
+                assert row["periods"][0]["progress"] == "No completions"
+                assert row["periods"][1]["progress"] == "Check evidence"
+                assert row["final_periods"] == ["2027-01"]
+                assert not client.get(current+"&dispatch=1").json()["visits"]
+                assert client.get(download).status_code == 409
+                checklist = current+"&checklist=1"
+                report = client.get(checklist).json()
+                assert report["groups"]["Review exceptions"] == 2
+                response = client.get(checklist+"&format=xlsx&review="+report["parts"]["review"])
+                records = list(load_workbook(BytesIO(response.content))["Review exceptions"].values)[5:]
+                assert len(records) == 2
+                assert any("PM-2-12" in r and "2027-01-31" in r for r in records)
+                assert any("July-102" in r and status in r for r in records)
+                if month:
+                    assert any("July-102" in r and "2027-07" in r and "2027-08" in r for r in records)
+                assert client.get(route).json()["rows"][0]["open"] == 2
+            return
+        if outcome == "receiving":
             with api_environment.begin() as conn:
                 conn.exec_driver_sql("""
                     set local search_path=fp_member;

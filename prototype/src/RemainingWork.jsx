@@ -52,6 +52,7 @@ function Visits({ rows, scope, fitKey, mode, source }) {
       {selected.periods.map(p=><p key={p.month}>{p.month} · {p.progress} · {p.closed} confirmed complete · {p.open} open · {p.unknown} unknown</p>)}
       {selected.next_visit && <p>Next scheduled visit · {selected.next_visit.date} · {selected.next_visit.technician || 'Unassigned'} · Run #{selected.next_visit.run} · Verify which orders it covers.</p>}
       {selected.outstanding.map(order => <p key={order.wo}>{order.wo} · {order.equipment} · {order.status} · {order.technician} · {order.release || 'Unknown release'} · {selected.final_periods.includes(order.release) ? 'Final' : 'Provisional'} {order.action}
+        {order.expected_release && <> · Approved release {order.expected_release} differs from this report</>}
         {order.source !== source.id && <> · Last seen {order.last_seen} in report #{order.source}</>}</p>)}
     </div>}
     {visible.slice(25*(current-1),25*current).map(row =>
