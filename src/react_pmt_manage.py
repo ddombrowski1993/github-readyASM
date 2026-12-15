@@ -1,4 +1,6 @@
 """Scoped review and manual changes for published PMT routes."""
+from calendar import monthrange
+from collections import Counter
 from contextlib import nullcontext
 from datetime import date
 from functools import lru_cache, partial
@@ -10,7 +12,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.react_pmt_guards import lock as lock_import_writes, require_clear, competing, guard
+from src.react_pmt_guards import lock as lock_import_writes, availability_check, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -110,12 +112,13 @@ def route(session, run_id, *, lock=False):
     assignments = reader.current_assignments_from_database(session)
     owner = dict(assignments[["store_id", "employee_id"]].itertuples(index=False, name=None))
     ids = set(active["store_id"].dropna())
-    fields = ["schedule_item_id", "employee_id", "store_id", "latitude", "longitude", *PLAN_COLUMNS]
+    fields = ["schedule_item_id", "employee_id", "store_id", "latitude", "longitude", "schedule_source", *PLAN_COLUMNS]
     rows = json_records(reader.distinguish_technicians(frame).reindex(columns=fields).sort_values(
         ["employee_id", "schedule_date", "sequence_number", "schedule_item_id"]
     ))
     for row in rows:
         row["schedule_date"] = row["schedule_date"][:10]
+        row["month_only"] = reader.month_only_visit(run.schedule_mode, row.pop("schedule_source"))
         row["editable"] = (row["employee_id"] is not None and owner.get(row["store_id"]) == row["employee_id"]
                            and reader.normalize_schedule_status(row["status"]) in reader.PMT_ACTIVE_STATUSES)
     manual_mask = reader.pmt_manual_completed_item_mask(completed)
@@ -129,6 +132,7 @@ def route(session, run_id, *, lock=False):
     result = {
         "id": run.id, "name": run.run_name, "start": run.cycle_start.isoformat(), "end": run.cycle_end.isoformat(),
         "cleanup": cleanup_review(session, run),
+        "schedule_mode": run.schedule_mode,
         "target": run.default_monthly_target, "directions": [*TERRITORY_DIRECTIONS, "Store number"],
         "published_targets": writes.published_targets(run.notes),
         "people": json_records(reader.distinguish_technicians(assignments[["employee_id", "technician_name"]]
@@ -348,6 +352,46 @@ def match_route(session, run_id, data):
             "skipped": len(skipped)}
 
 
+def route_holds(session, plan, employee, proposed, replaced):
+    """Check only the affected stops, counting retained work against daily limits."""
+    issues = []
+    if replaced:
+        protected = session.execute(select(ScheduleItem.id, ScheduleItem.schedule_source,
+            ScheduleItem.deferred_work_order_id).where(ScheduleItem.id.in_(replaced)))
+        for visit in protected:
+            source = (visit.schedule_source or "").lower()
+            if visit.deferred_work_order_id or any(tag in source for tag in ("locked", "targeted return", "combined", "split")):
+                issues.append(f"Visit #{visit.id} is locked or linked to specific work. Review it separately.")
+    if not proposed:
+        return issues
+    start = min(day for _,day,_ in proposed).replace(day=1)
+    last = max(day for _,day,_ in proposed)
+    end = last.replace(day=monthrange(last.year,last.month)[1])
+    available = availability_check(session,start,end)
+    mode = plan["schedule_mode"]
+    daily = Counter()
+    for store, day, monthly in proposed:
+        issue = available(employee,day,monthly)
+        if issue:
+            issues.append(f"Store {store} · {issue}")
+        if not monthly:
+            daily[day] += 1
+    if daily and (mode or "").startswith(planning.DAILY_LIMIT + " · "):
+        retained = Counter()
+        query = writes.pmt_new_cycle_conflicts([employee],start,end).add_columns(PMTScheduleRun.schedule_mode)
+        for row in session.execute(query).mappings():
+            if row["item_id"] not in replaced and not reader.month_only_visit(row["schedule_mode"],row["schedule_source"]):
+                retained[row["schedule_date"]] += 1
+        calendar = lru_cache(maxsize=None)(partial(planning.limited_workdays,query=partial(reader.read_query,session=session)))
+        for day,count in daily.items():
+            limit, dates = calendar(mode,day.replace(day=1),employee)
+            if day not in dates:
+                issues.append(f"{day} is excluded by the published calendar.")
+            elif count + retained[day] > limit:
+                issues.append(f"Daily limit of {limit} exceeded on {day}.")
+    return issues
+
+
 def add_stops(session, run_id, data, actor, *, save, replace=False):
     from src.react_pmt_planning import calendar_month
 
@@ -430,6 +474,12 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
     revision = require_clear(session, proposed_dates.items())
     excluded = affected["id"].astype(int).tolist()
+    monthly = reader.month_only_visit(plan["schedule_mode"], None)
+    issues = route_holds(session, plan, employee,
+                         [(number,day,monthly) for number,day in zip(proposal["store_number"],proposal["Proposed Date"])],
+                         set(excluded))
+    if issues:
+        raise TerritoryConflict(" | ".join(issues[:10]))
     for item in competing(session,proposed_dates,excluded):
         raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%B %Y}.")
     records = json_records(proposal)
@@ -520,6 +570,9 @@ def rebuild(session, run_id, data, actor, *, save):
         if any(not run.cycle_start <= day <= run.cycle_end for day in dates.values()):
             raise TerritoryConflict("A proposed date falls outside the plan. Review the monthly target.")
         revision, conflicts = guard(session,dates.items())
+        monthly = reader.month_only_visit(run.schedule_mode, None)
+        conflicts.extend(route_holds(session, plan, employee,
+            [(stores[store]["store_number"],day,monthly) for store,day in dates.items()], impacted))
         for item in competing(session,dates,impacted):
             conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
         rows = []
@@ -541,7 +594,7 @@ def rebuild(session, run_id, data, actor, *, save):
         if not save:
             return False
         if conflicts:
-            raise TerritoryConflict("Resolve the overlapping PMT stops before rebuilding.")
+            raise TerritoryConflict("Resolve conflicts before rebuilding. " + " | ".join(conflicts[:10]))
         if data.get("confirm") is not True or data.get("signature") != signature:
             raise TerritoryConflict("Review the current rebuild and confirm the exact changes before saving.")
         if writes.create_pmt_reconciliation_snapshots(
@@ -727,6 +780,18 @@ def change(session, run_id, data, actor, *, save):
     if len({available[edit["id"]]["employee_id"] for edit in edits}) != 1:
         raise ValueError("Edit one technician’s route at a time.")
     _validate_changes(session, current, updates, removals)
+    proposed = []
+    replaced = set(removals)
+    for update in updates:
+        row = available[update["schedule_item_id"]]
+        if (update["status"] != "Completed" or update["schedule_date"].isoformat() != row["schedule_date"]
+                or update["sequence_number"] != row["sequence_number"]):
+            replaced.add(row["schedule_item_id"])
+        if reader.normalize_schedule_status(update["status"]) in reader.PMT_ACTIVE_STATUSES:
+            proposed.append((row["store_number"],update["schedule_date"],row["month_only"]))
+    issues = route_holds(session, current, available[edits[0]["id"]]["employee_id"], proposed, replaced)
+    if issues:
+        raise TerritoryConflict(" | ".join(issues[:10]))
     revision = require_clear(session,[(available[u["schedule_item_id"]]["store_id"],u["schedule_date"])
         for u in updates if u["status"] in ("Scheduled","Rescheduled")])
     signature = _version([revision, current["version"], preview])

@@ -5564,6 +5564,64 @@ def test_pmt_plan_summary_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "pmt_summary.cjs")
 
 
+def test_pmt_edit_calendar_guards(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def change(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    change("""
+        update pmt_schedule_runs set schedule_mode='Workdays with a stop limit · 1 per day · weekends, holidays, PTO' where id=1;
+        insert into stores(store_number,active,assigned_pmt_employee_id,latitude,longitude,created_at,updated_at)
+        values ('202',true,1,40.2,-82.4,now(),now()),('303',true,1,40.3,-82.4,now(),now());
+        insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+            pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+        values (1,'2027-01-12',2,2,1,1,'PMT','Scheduled',false,now(),now());
+    """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def post(action, **body):
+            return client.post(base+"/"+action,json=body)
+        def edit(day):
+            return dict(id=1,date="2027-01-"+day,status="Rescheduled",sequence=1)
+
+        version = client.get(base).json()["version"]
+        for day,reason in [("09","excluded"),("12","Daily limit")]:
+            blocked = post("review",version=version,edits=[edit(day)])
+            assert blocked.status_code == 409 and reason in blocked.text
+        swap = [edit("12"),dict(edit("11"),id=2,sequence=2)]
+        review = post("review",version=version,edits=swap)
+        assert review.is_success, review.text
+        change("""
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+            values (1,'2027-01-11','2027-01-11','PTO','Approved','Confidential',now(),now())
+        """)
+        result = post("save",version=version,edits=swap,signature=review.json()["signature"],confirm=True)
+        assert result.status_code == 409 and "unavailable" in result.text and "Confidential" not in result.text
+        change("update schedule_items set schedule_source='Locked date' where id=1")
+        assert post("review",version=version,edits=[dict(id=1,remove=True)]).status_code == 409
+        version = client.get(base).json()["version"]
+        locked = post("review",version=version,edits=[dict(id=1,remove=True)])
+        assert locked.status_code == 409 and "locked" in locked.text
+        assert post("review",version=version,edits=[dict(edit("13"),status="Completed")]).status_code == 409
+        assert post("review",version=version,edits=[dict(edit("10"),status="Completed")]).is_success
+        change("update employees set hire_date='2027-02-01' where id=1")
+        args = dict(version=client.get(base).json()["version"],employee=1,capacity=3,start="2027-01")
+        add = post("preview-add",**args,manual=[3],direction="Store number")
+        assert add.status_code == 409 and "start date" in add.text
+        rebuild = post("preview-rebuild",**args,reason="Recheck eligibility")
+        assert rebuild.is_success, rebuild.text
+        assert any("locked" in issue for issue in rebuild.json()["conflicts"])
+        assert any("start date" in issue for issue in rebuild.json()["conflicts"])
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+            assert conn.scalar(text("select schedule_date from fp_member.schedule_items where id=1")) == date(2027,1,10)
+
+
 def test_pmt_published_manual_review_and_removal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -5602,6 +5660,9 @@ def test_pmt_published_manual_review_and_removal(api_environment):
             assert change(body | {"edits": [{"id": invalid, "remove": True}]}).status_code == 409
         for invalid in [{"date": "2028-01-02"}, {"status": "Archived"}, {"sequence": 0}]:
             assert change(body | {"edits": [first | invalid, second]}).status_code == 400
+        conflict = change(body)
+        assert conflict.status_code == 409 and "Another service" in conflict.text
+        first["date"] = "2027-01-15"
         review = change(body)
         assert review.is_success, review.text
         assert client.get(base + "/1").json() == run
@@ -5609,15 +5670,20 @@ def test_pmt_published_manual_review_and_removal(api_environment):
         assert client.post(base.replace("/3/", "/4/") + "/1/save", headers=headers, json=body).status_code == 403
         assert change(body | {"confirm": False}, "save").status_code == 409
         assert change(body | {"edits": [{"id": 1, "remove": True}]}, "save").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date='2027-01-16' where id=1")
+        assert change(body, "save").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date=null where id=1")
         saved = change(body, "save")
         assert saved.is_success, saved.text
         assert saved.json() == {"updated": 2, "removed": 0, "snapshots": 1}
         assert change(body, "save").status_code == 409
         result = client.get(base + "/1").json()
         updated = next(row for row in result["rows"] if row["schedule_item_id"] == 1)
-        assert (updated["schedule_date"], updated["sequence_number"], updated["notes"]) == ("2027-01-14", 2, "Moved")
+        assert (updated["schedule_date"], updated["sequence_number"], updated["notes"]) == ("2027-01-15", 2, "Moved")
         delete = {"version": result["version"], "edits": [{"id": 2, "remove": True},
-                  first | {"status": "Completed", "notes": "Completed on 2027-01-14"}]}
+                  first | {"status": "Completed", "notes": "Completed on 2027-01-15"}]}
         delete.update(signature=change(delete).json()["signature"], confirm=True)
         assert change(delete, "save").json() == {"updated": 1, "removed": 1, "snapshots": 1}
         final = client.get(base + "/1").json()
