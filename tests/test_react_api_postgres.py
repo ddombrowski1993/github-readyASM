@@ -5841,6 +5841,25 @@ def test_pmt_month_editor_browser(api_environment, monkeypatch):
         header,*rows = book["Report"].values
         assert {r[4]:str(r[0])[:10] for r in rows} == {"101":"2027-02","202":"2027-01-12"}
         book.close()
+        published = "/api/workspaces/3/published-schedules/1"
+        expected = {"101":"2027-02","202":"2027-01-12"}
+        from reportlab import rl_config
+        monkeypatch.setattr(rl_config, "pageCompression", 0)
+        pdf = client.get(published, params={"variant":"table","format":"pdf"}).content
+        assert pdf.startswith(b"%PDF") and b"2027-01-12" in pdf and b"2027-02" in pdf and b"2027-02-01" not in pdf
+        assert client.get(published, params={"variant":"route-report","format":"pdf"}).content.startswith(b"%PDF")
+        assert {r["store_number"]:r["schedule_date"][:10] for r in client.get(published).json()} == expected
+        for variant, column, store in [("table","Date","Store"), ("route-report","Schedule Date","Store/Site Number"),
+                                       ("run-register","Schedule Date","Store")]:
+            response = client.get(published, params={"variant":variant,"format":"xlsx"})
+            assert response.is_success, response.text[:150]
+            book = load_workbook(BytesIO(response.content),read_only=True)
+            header,*rows = (book["Full Team"] if variant=="route-report" else book.active).values
+            assert store in header, header
+            assert {r[header.index(store)]:str(r[header.index(column)])[:10] for r in rows} == expected
+            if variant == "run-register":
+                assert next(r for r in rows if r[header.index(store)]=="101")[header.index("Day")] is None
+            book.close()
         info = client.get(base,params={"overview":"1","employee":"1"}).json()
         assert {r["store_number"]:r["schedule_date"][:10] for r in info["details"]["visible"]} == {
             "101":"2027-02","202":"2027-01-12"}

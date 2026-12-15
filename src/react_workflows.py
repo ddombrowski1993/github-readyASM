@@ -76,7 +76,7 @@ def records(result):
 
 def published_runs(session):
     return records(session.execute(text("""
-        select id, run_name, cycle_start, cycle_end, status, store_count, technician_count, created_at
+        select id, run_name, cycle_start, cycle_end, status, store_count, technician_count, created_at, schedule_mode
         from pmt_schedule_runs
         where lower(trim(status)) in ('published', 'snapshot', 'archived', 'historical')
         order by cycle_start desc, id desc
@@ -91,16 +91,18 @@ SCHEDULE_FIELDS = {
 
 
 def published_stops(session, run, start=None, end=None):
-    from src.pmt_schedule_reader import distinguish_technicians
+    from src.pmt_schedule_reader import distinguish_technicians, display_schedule_dates
     result = get_current_active_pmt_schedule_rows(
         run["id"], start_date=start, end_date=end, include_completed=True, session=session,
         include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
     )
+    result = display_schedule_dates(result, run.get("schedule_mode"))
     return distinguish_technicians(result).reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
 
 
 def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None, checked=None, columns=None):
     from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
+    from src.pmt_schedule_reader import display_schedule_dates
 
     if checked is None:
         stops = get_current_active_pmt_schedule_rows(
@@ -118,6 +120,7 @@ def saved_schedule_report(session, run, format_name, start=None, end=None, emplo
             stops = stops[stops["employee_id"] == employee]
     if stops.empty:
         return None
+    stops = display_schedule_dates(stops, run.get("schedule_mode"))
     if format_name == "xlsx":
         return pmt_schedule_workbook_bytes(stops, saved_run=run, columns=columns)
     output = BytesIO()

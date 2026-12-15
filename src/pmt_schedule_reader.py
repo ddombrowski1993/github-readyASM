@@ -1,5 +1,6 @@
 """Current PMT assignment and canonical active schedule readers."""
 from datetime import date
+from math import isfinite
 
 import pandas as pd
 from sqlalchemy import text
@@ -42,6 +43,21 @@ def duplicate_visits(rows):
     return rows["store_id"].notna() & rows.assign(_scope=visit_scope(rows)).duplicated(["store_id", "_scope"], keep=False)
 
 
+def display_schedule_dates(rows, mode):
+    """Hide internal month anchors after date filtering and route validation."""
+    if rows.empty:
+        return rows
+    monthly = rows["schedule_source"].fillna("").str.endswith(MONTH_ONLY_SUFFIX) | (mode == "Monthly store list only")
+    if not monthly.any():
+        return rows
+    result = rows.copy()
+    result["schedule_date"] = result["schedule_date"].astype(object)
+    result.loc[monthly, "schedule_date"] = pd.to_datetime(rows.loc[monthly, "schedule_date"]).dt.strftime("%Y-%m")
+    if "day_of_week" in result:
+        result.loc[monthly, "day_of_week"] = ""
+    return result
+
+
 def month_only_visit(mode, source):
     return mode == "Monthly store list only" or (source or "").endswith(MONTH_ONLY_SUFFIX)
 
@@ -61,10 +77,9 @@ def month_label(value):
 
 def to_float(value):
     try:
-        if clean(value) == "":
-            return None
-        return float(value)
-    except ValueError:
+        number = float(value)
+        return number if isfinite(number) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

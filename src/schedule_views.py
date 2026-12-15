@@ -486,12 +486,13 @@ def pmt_run_export(run_id, *, query, page=None, search=""):
     df = query(
         f"""
         select {"count(*) over() as match_count," if page is not None else ""}
-               si.schedule_date, si.sequence_number, {technician} as technician,
+               si.schedule_date, si.schedule_source, r.schedule_mode, si.sequence_number, {technician} as technician,
                s.store_number, s.address, s.city, s.state, s.zip,
                si.status, si.cycle_label, coalesce(si.completion_notes, '') as notes
         from schedule_items si
         left join employees e on e.id = si.employee_id
         left join stores s on s.id = si.store_id
+        left join pmt_schedule_runs r on r.id = si.pmt_schedule_run_id
         where si.pmt_schedule_run_id = :run_id
           and si.work_type = 'PMT'
           {condition}
@@ -504,6 +505,8 @@ def pmt_run_export(run_id, *, query, page=None, search=""):
         return df if page is None else (df, 0)
     df = add_schedule_day(df)
     df["service_month"] = pd.to_datetime(df["schedule_date"], errors="coerce").dt.strftime("%B %Y").fillna("")
+    from src.pmt_schedule_reader import display_schedule_dates
+    df = display_schedule_dates(df, df["schedule_mode"].iloc[0])
     display_cols = [
         "service_month",
         "schedule_date",
