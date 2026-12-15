@@ -142,6 +142,10 @@ def schedule_evidence(session, run, history, show_review=True):
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     visits = Counter(row["store_id"] for row in rows)
     evidence, incomplete = release_evidence(session, history)
+    dates = {s["id"]: str(s["date"]) for s in history}
+    for orders in evidence.values():
+        for order in orders.values():
+            order["last_seen"] = dates[order["source"]]
     records = events(session, history[0])
     finals, labels = action_labels(session, history[0], records)
     confirmed, decisions = latest_decisions(records, include_detached=True)
@@ -357,14 +361,15 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                                       next_visit=(row.get("next_visit") or {}).get("date"),
                                       original_visit=row.get("covered_visit"),
                                       next_technician=(row.get("next_visit") or {}).get("technician"),
-                                      next_run=(row.get("next_visit") or {}).get("run")))
+                                      next_run=(row.get("next_visit") or {}).get("run"),
+                                      last_seen=item.get("last_seen")))
     if not employee:
         for number, orders in unmatched.items():
             for item in sorted(orders.values(), key=lambda o: o["wo"]):
                 if item["status"] not in (CLOSED, CANCELLED):
                     groups["Unmatched to run"].append(dict(store=number, assignee=item["technician"],
                         release=item["release"], wo=item["wo"], equipment=item["equipment"],
-                        outcome=item["status"], source=item["source"]))
+                        outcome=item["status"], source=item["source"], last_seen=item.get("last_seen")))
     context = (f"PMT #{run['id']} · {run['run_name']} · Review {run['revision']} · {source['cycle']} · {source['label']} · "
                f"As of {source['date']} · {source['file']} #{source['id']} uploaded {source['uploaded'].isoformat(timespec='seconds')} · "
                f"Visits {start or run['cycle_start']} to {end or run['cycle_end']} · "

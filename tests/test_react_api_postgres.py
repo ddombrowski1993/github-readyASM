@@ -14540,6 +14540,11 @@ def test_pmt_release_evidence(api_environment):
         row = latest["rows"][0]
         assert row["progress"] == "Check evidence" and row["completion"] is None
         assert row["outstanding"][0]["status"] == "Missing"
+        assert row["outstanding"][0]["last_seen"] == "2027-01-31"
+        checklist = client.get(path + "?checklist=1").json()
+        exported = client.get(path, params=dict(format="xlsx", review=checklist["parts"]["review"]))
+        sheet = load_workbook(BytesIO(exported.content)).active
+        assert sheet.cell(6, sheet.max_column).value == "2027-01-31"
         assert client.get(path + "?snapshot=1").json()["rows"][0] == first
 
 
