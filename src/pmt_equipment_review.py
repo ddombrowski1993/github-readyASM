@@ -100,7 +100,15 @@ def review_data(session, run, identifier, month):
     for identity, raw in session.execute(text("select id, store_number from stores")):
         directory[store_number(raw)].append(identity)
     mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
-    counts = Counter(r["store_id"] for r in schedule if r["schedule_date"][:10] <= source["date"].isoformat())
+    # A monthly visit has no missed day until the report covers the entire month.
+    schedule = [r for r in schedule if cycle_for(date.fromisoformat(r["schedule_date"][:10])) == source["cycle"]]
+    for stop in schedule:
+        scheduled = date.fromisoformat(stop["schedule_date"][:10])
+        stop["monthly"] = month_only_visit(mode, stop["schedule_source"])
+        if stop["monthly"]:
+            scheduled = scheduled.replace(day=monthrange(scheduled.year, scheduled.month)[1])
+        stop["covered"] = scheduled <= source["date"]
+    counts = Counter(r["store_id"] for r in schedule if r["covered"])
     targets = {}
     linked_targets = {d.details.get("target") for d in decisions.values() if d.details.get("applied")}
     future = defaultdict(list)
@@ -123,6 +131,8 @@ def review_data(session, run, identifier, month):
     rows, matched = [], set()
     for stop in schedule:
         store = stop["store_id"]
+        if counts[store] and not stop["covered"]:
+            continue  # Shown under the original visit as subsequent coverage.
         number = store_number(stop["store_number"])
         reliable = bool(number and len(directory[number]) == 1)
         if reliable:
@@ -135,7 +145,7 @@ def review_data(session, run, identifier, month):
             reason = "Unmapped or conflicting store"
         elif incomplete:
             reason = "Incomplete snapshot"
-        elif counts[store] > 1 or (counts[store] and day > source["date"].isoformat()):
+        elif counts[store] > 1:
             reason = "Multiple visits need an order link"
         elif not items:
             reason = "No Reporting Data"
@@ -143,10 +153,12 @@ def review_data(session, run, identifier, month):
             reason = "Check schedule and release dates"
         summary = summarize(items, reason)
         outstanding = sorted((o for o in items if o["status"] in OPEN), key=lambda o:o["wo"])
-        candidates = [v for v in future[store] if v.id != stop["schedule_item_id"] and v.schedule_date.isoformat() >= day]
         visits = []
-        for v in candidates:
+        for v in future[store]:
             day_key = visit_date(v)
+            precision = 7 if stop["monthly"] else len(day_key)
+            if v.id == stop["schedule_item_id"] or day_key[:precision] < day[:precision]:
+                continue
             available = (v.active and v.state.strip().lower() == "published"
                          and day_key > source["date"].isoformat()[:len(day_key)]
                          and day_key >= date.today().isoformat()[:len(day_key)]
@@ -159,10 +171,8 @@ def review_data(session, run, identifier, month):
             if receiving > day[:7]:
                 visit["retained"] = sorted(o["wo"] for o in evidence.get(number,{}).values()
                                            if o["release"] == receiving and o["status"] in OPEN)
-        if counts[store] and day > source["date"].isoformat():
-            continue  # Shown under the original visit as subsequent coverage.
         category = ("Awaiting evidence" if summary["reason"] else "Excluded" if not summary["eligible"] else
-                    "Complete" if not outstanding else "Scheduled but unfinished" if day <= source["date"].isoformat()
+                    "Complete" if not outstanding else "Scheduled but unfinished" if stop["covered"]
                     else "Future visit")
         prior = decisions.get((period,store))
         action = prior.action if prior else None
@@ -204,7 +214,7 @@ def review_data(session, run, identifier, month):
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
-                         original=original, monthly=month_only_visit(mode, stop["schedule_source"]),
+                         original=original, monthly=stop["monthly"],
                          released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),

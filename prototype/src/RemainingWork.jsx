@@ -144,8 +144,10 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
   },[data,stale,path,snapshot,onExpired])
   const source = data?.source
   const finalPeriods=[...new Set(data?.rows.flatMap(r=>r.final_periods)||[])].sort()
-  const rows = data?.rows.filter(row => (!timing || row[timing]) && (!employee || String(row.employee_id) === employee) &&
-    (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
+  const rows = data?.rows.filter(row => (!timing || row[timing]) && (!employee || String(row.employee_id) === employee))
+    .map(row => ({ ...row, schedule_date:row.schedule_date.slice(0,row.month_only ? 7 : 10) }))
+    .filter(({schedule_date:day}) => (!range.start || day >= range.start.slice(0,day.length)) &&
+      (!range.end || day <= range.end.slice(0,day.length)))
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
     {Object.keys(report).length>0 && <p>Report scope{data?.scope} <Button onClick={clearReport}>Show all stores</Button></p>}
     {stale && <div role="alert">

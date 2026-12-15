@@ -11,7 +11,7 @@ from src.equipment_reporting_models import EquipmentSnapshot, EquipmentWorkOrder
 from src.equipment_reporting_schedule import release_month
 from src.pmt_schedule_reader import (
     PMT_ACTIVE_STATUSES, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, distinguish_technicians,
-    get_current_active_pmt_schedule_rows, normalize_schedule_status, pmt_inactive_source,
+    get_current_active_pmt_schedule_rows, month_only_visit, normalize_schedule_status, pmt_inactive_source,
 )
 
 
@@ -143,7 +143,8 @@ def schedule_evidence(session, run, history, show_review=True):
     if prior_returns:
         rows = [row for row in rows if row["schedule_item_id"] in prior_returns]
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
-    visits = Counter(row["store_id"] for row in rows)
+    visits = Counter(row["store_id"] for row in rows if cycle_for(date.fromisoformat(
+        (row["original_schedule_date"] or row["schedule_date"])[:10])) == history[0]["cycle"])
     evidence, incomplete = release_evidence(session, history)
     dates = {s["id"]: str(s["date"]) for s in history}
     for orders in evidence.values():
@@ -230,7 +231,7 @@ def schedule_evidence(session, run, history, show_review=True):
             reason = "Check linked orders against current evidence"
         elif visits[row["store_id"]] > 1 and not link:
             reason = "Multiple visits need an explicit order link"
-        row.pop("schedule_source", None)
+        row["month_only"] = month_only_visit(run.get("schedule_mode"), row.pop("schedule_source", None))
         row.update(summarize(orders, reason))
         # Keep linked visit evidence separate from work elsewhere at the same store.
         # Never pass this context to the dispatch order list.
@@ -243,7 +244,7 @@ def schedule_evidence(session, run, history, show_review=True):
                 row["store_progress"] = summarize(store_orders)["progress"]
                 if not targeted:
                     destination = link["applied"]
-                    row["receiving_visit"] = dict(run=destination["run"], date=destination["date"],
+                    row["receiving_visit"] = dict(run=destination["run"], date=destination["date"][:7 if destination.get("monthly") else 10],
                                                   technician=destination["technician"], id=link["target"])
         periods = defaultdict(list)
         for order in orders:
@@ -289,8 +290,6 @@ def schedule_evidence(session, run, history, show_review=True):
 def visit_context(session, run, rows, today):
     """Resolve dated and month-only obligations before any display filter is applied."""
 
-    monthly = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),
-                             {"run":run["id"]}) == "Monthly store list only"
     future = defaultdict(list)
     origins = {}
     if rows:
@@ -316,7 +315,7 @@ def visit_context(session, run, rows, today):
               and i.schedule_date between r.cycle_start and r.cycle_end
             order by i.schedule_date,i.id
         """),dict(ids=list({r["store_id"] for r in rows if r["store_id"]}),start=today.replace(day=1))):
-            unit = visit.schedule_mode=="Monthly store list only"
+            unit = month_only_visit(visit.schedule_mode, visit.schedule_source)
             if (pmt_inactive_source(visit.schedule_source)
                     or normalize_schedule_status(visit.status) not in PMT_ACTIVE_STATUSES
                     or not unit and visit.schedule_date < today):
@@ -326,7 +325,7 @@ def visit_context(session, run, rows, today):
     for row in rows:
         day = row["schedule_date"][:10]
         row["prior_technician"] = origins.get(row["schedule_item_id"])
-        row["due"] = day[:7] <= today.isoformat()[:7] if monthly else day <= today.isoformat()
+        row["due"] = day[:7] <= today.isoformat()[:7] if row["month_only"] else day <= today.isoformat()
         row["earlier"] = day[:7] < today.isoformat()[:7]
         row["next_visit"] = next((v for v in future[row["store_id"]] if v["id"]!=row["schedule_item_id"]
                                   and v["date"]>=day[:len(v["date"])]),None)
@@ -346,14 +345,19 @@ def import_progress(session, snapshot_id):
     return {"active": snapshot_id, "stores": dict(counts), "previous": group[1]["id"] if len(group) > 1 else None}
 
 
+def visit_in_range(row, start, end, employee):
+    length = 7 if row["month_only"] else 10
+    day = row["schedule_date"][:length]
+    return ((not start or day >= start.isoformat()[:length])
+            and (not end or day <= end.isoformat()[:length])
+            and (not employee or str(row["employee_id"]) == employee))
+
+
 def manager_checklist(run, source, rows, unmatched, start, end, employee):
     import pandas as pd
 
     groups = defaultdict(list)
-    selected = [row for row in rows
-                if (not start or row["schedule_date"][:10] >= start.isoformat())
-                and (not end or row["schedule_date"][:10] <= end.isoformat())
-                and (not employee or str(row["employee_id"]) == employee)]
+    selected = [row for row in rows if visit_in_range(row, start, end, employee)]
     # Show each linked order once when both visits are selected. The original
     # still shows its coverage when the receiving visit is outside this view.
     covered = {(r["covered_visit"], item["release"], item["wo"])
@@ -372,7 +376,7 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                 last_seen=item["last_seen"], receiving_run=receiving.get("run"), receiving_visit=receiving.get("id"),
                 receiving_date=receiving.get("date"), receiving_technician=receiving.get("technician"),
                 reason="Outside selected visit scope. Review separately before dispatch."))
-        day = row["schedule_date"][:10]
+        day = row["schedule_date"][:7 if row["month_only"] else 10]
         if row["progress"] == "Complete":
             continue
         group = ("Review exceptions" if row["reason"] else "No applicable work" if not row["eligible"]
@@ -414,8 +418,6 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     """Filter only actionable PMT visits. No optimization, schedule writes or inferred completion."""
     import pandas as pd
 
-    mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"), {"run": run["id"]})
-    monthly = mode == "Monthly store list only"
     from src.territory_assignments import employee_role_matches
     assignments = session.execute(text("""
         select s.id, e.id, e.role from stores s join employees e on e.id=s.assigned_pmt_employee_id
@@ -424,11 +426,12 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     eligible = {(store, tech) for store, tech, role in assignments if employee_role_matches(role, "PMT")}
     year = int(source["cycle"][:4])
     first_half = source["cycle"].endswith("1")
-    from src.react_pmt_guards import bounds,draft_coverage,other_service_days
+    from src.react_pmt_guards import availability_check, bounds, draft_coverage
     cutoff = date(year, 6, 30) if first_half else date(year, 12, 31)
     latest = max((date.fromisoformat(r["schedule_date"][:10]) for r in rows if r.get("covered_visit")), default=cutoff)
     last = max(cutoff, bounds(latest)[1])
-    occupied = set() if monthly else other_service_days(session,run["cycle_start"],run["cycle_end"])
+    availability = availability_check(session, run["cycle_start"], run["cycle_end"],
+                                      effective=today, hold_pending_dates=True)
     drafts = draft_coverage(session)
     competing = defaultdict(list)
     for visit in session.execute(text("""
@@ -440,11 +443,6 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             "last": last}):
         if not pmt_inactive_source(visit.schedule_source) and normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
             competing[visit.store_id].append(visit)
-    absent = set(session.scalars(text("""
-        select distinct i.id from schedule_items i join calloff_pto c on c.employee_id=i.employee_id
-        where i.pmt_schedule_run_id=:run and i.schedule_date between c.event_date and coalesce(c.end_date,c.event_date)
-        and lower(trim(coalesce(c.status,''))) not in ('denied','cancelled','canceled')
-    """), {"run":run["id"]}))
     excluded = []
     visits = []
     records = []
@@ -453,7 +451,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
                      r["sequence_number"] or 0, r["schedule_date"], r["schedule_item_id"]))
     for row in ordered:
         day = date.fromisoformat(row["schedule_date"][:10])
-        if (start and day < start) or (end and day > end) or (employee and str(row["employee_id"]) != employee):
+        monthly = row["month_only"]
+        if not visit_in_range(row, start, end, employee):
             continue
         visit = row["schedule_item_id"]
         others = [item for item in competing[row["store_id"]] if item.id != visit and item.id != row.get("covered_visit")
@@ -476,10 +475,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
         if not reason and (row["store_id"], row["employee_id"]) not in eligible:
             reason = "Check active assignment and PMT eligibility"
-        if not reason and (row["employee_id"],day) in occupied:
-            reason = "Check the other service assignment on this date"
-        if not reason and not monthly and visit in absent:
-            reason = "Check technician availability"
+        if not reason:
+            reason = availability(row["employee_id"], day, monthly)
         if not reason and (not row["sequence_number"] or any(period > day.isoformat()[:7] for period in row["releases"])):
             reason = "Check stop order and release window"
         base = dict(visit=visit, store=row["store_number"], technician=row["technician"],

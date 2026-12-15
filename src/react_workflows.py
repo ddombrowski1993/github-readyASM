@@ -93,7 +93,7 @@ SCHEDULE_FIELDS = {
 def published_stops(session, run, start=None, end=None):
     from src.pmt_schedule_reader import distinguish_technicians, display_schedule_dates
     result = get_current_active_pmt_schedule_rows(
-        run["id"], start_date=start, end_date=end, include_completed=True, session=session,
+        run["id"], start_date=start, end_date=end, include_completed=True, session=session, month_overlap=True,
         include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
     )
     result = display_schedule_dates(result, run.get("schedule_mode"))
@@ -106,16 +106,23 @@ def saved_schedule_report(session, run, format_name, start=None, end=None, emplo
 
     if checked is None:
         stops = get_current_active_pmt_schedule_rows(
-            run["id"], employee_id=employee, start_date=start, end_date=end, include_completed=True,
+            run["id"], employee_id=employee, start_date=start, end_date=end, include_completed=True, month_overlap=True,
             session=session, deduplicate=False,
             include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
         )
     else:
         stops = checked
-        if start:
-            stops = stops[stops["schedule_date"] >= start]
-        if end:
-            stops = stops[stops["schedule_date"] <= end]
+        if start or end:
+            from src.pmt_schedule_reader import MONTH_ONLY_SUFFIX
+            monthly = stops["schedule_source"].fillna("").str.endswith(MONTH_ONLY_SUFFIX) | (
+                run.get("schedule_mode") == "Monthly store list only")
+            days = pd.to_datetime(stops["schedule_date"])
+            first = days.dt.to_period("M").dt.start_time
+            last = days.dt.to_period("M").dt.end_time
+            if start:
+                stops = stops[days.mask(monthly, last) >= pd.Timestamp(start)]
+            if end:
+                stops = stops.loc[days.mask(monthly, first) <= pd.Timestamp(end)]
         if employee:
             stops = stops[stops["employee_id"] == employee]
     if stops.empty:

@@ -15114,6 +15114,7 @@ def test_remaining_map_browser(api_environment, monkeypatch):
         conn.exec_driver_sql("""
             set local search_path = fp_member;
             update stores set latitude=40.1, longitude=-82.9;
+            update schedule_items set schedule_source='Imported · Month only' where id=1;
             insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
             select (100+i)::text,case when i=10 then null else 40.1 end,-82.9,1,true,now(),now()
             from generate_series(2,10) i;
@@ -15420,6 +15421,59 @@ def test_operations_scale(api_environment):
         assert len(work) == 501 and len({r[0] for r in work}) == 501
         assert {r[2] for r in work} == {f"fixture-{i}-2" for i in range(1,502)}
         assert all(r[4:6] == ("Accepted", "Closed Complete") for r in work)
+
+
+def test_mixed_month_remaining_route(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+    from openpyxl import load_workbook
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return date(2027, 1, 15)
+
+    monkeypatch.setattr(react_api,"date",Clock)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update equipment_reporting_work_orders set dispatched='January';
+            update schedule_items set schedule_source='Imported · Month only' where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-10',1,1,1,'Calibration','Scheduled',false,now(),now());
+        """)
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    origin = "https://field-planner.example.test"
+    with TestClient(react_api.create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        row, = client.get(path).json()["rows"]
+        assert row["due"] and not row["earlier"] and row["month_only"]
+        published = path.removesuffix("/progress")
+        for start, end in [("2027-01-15","2027-01-31"), ("2027-01-01","2027-01-03")]:
+            window = dict(start=start,end=end)
+            assert client.get(published,params=window).json()[0]["schedule_date"] == "2027-01"
+            report = client.get(published,params=dict(window,variant="route-report",format="xlsx"))
+            header, record = load_workbook(BytesIO(report.content))["Full Team"].values
+            assert record[header.index("Schedule Date")] == "2027-01"
+        assert not client.get(published,params=dict(start="2027-02-01")).json()
+        for kind in ("checklist","dispatch"):
+            params = {kind:1,"start":"2027-01-15","end":"2027-01-31","timing":"due"}
+            state = client.get(path,params=params).json()
+            if kind == "dispatch":
+                visit, = state["visits"]
+                assert visit["scheduled"] == "2027-01"
+            result = client.get(path,params=dict(params,format="xlsx",review=state["parts"]["review"]))
+            record = list(load_workbook(BytesIO(result.content)).active.values)[5]
+            assert "WO-open" in record and "2027-01" in record
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+                values (1,'2027-01-15','2027-01-31','PTO','Approved',now(),now())
+            """)
+        held = client.get(path,params=params).json()
+        assert not held["visits"] and "unavailable" in held["excluded"][0]["reason"]
+        assert client.get(path,params=dict(params,format="xlsx",review=state["parts"]["review"])).status_code == 409
 
 
 def test_filtered_dispatch(api_environment, monkeypatch):
@@ -15747,6 +15801,56 @@ def test_unmatched_release_categories(api_environment):
         for store in (6,7,8,9,10):
             assert client.post(path,json=dict(action="Return",store=store,reason="Test",
                                               revision=report["revision"],confirm=True)).status_code==400
+
+
+def test_final_review_month_cutoff_and_annual_recurrence(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set cycle_end='2027-12-31', months=12 where id=1;
+            update schedule_items set schedule_date='2027-02-01' where store_id=2;
+            update schedule_items set schedule_date='2027-02-10' where store_id=3;
+            update schedule_items set schedule_source='Imported · Month only' where store_id=2;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-02-01',2,3,2,1,'PMT','Scheduled','Imported · Month only',false,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-07-02',1,2,2,1,'PMT','Scheduled',false,now(),now());
+            update equipment_reporting_snapshots set as_of='2027-02-15' where id=3
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=3"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        state = client.get(path).json()
+        assert client.post(path,json=dict(action="Final",confirm=True,revision=state["revision"])).is_success
+        state = client.get(path).json()
+        monthly, = [r for r in state["rows"] if r["store_id"] == 2]
+        assert monthly["category"] == "Future visit" and monthly["orders"] == ["PM-2-12"]
+        dated, = [r for r in state["rows"] if r["store_id"] == 3]
+        assert dated["category"] == "Scheduled but unfinished"
+        other, = dated["visits"]
+        assert other["date"] == "2027-02" and not other["available"]
+        assert client.post(path,json=dict(action="Return",store=3,confirm=True,reason="Check other visit",
+                                         revision=state["revision"])).status_code == 409
+        for action in ("Deferred","Return","Combine"):
+            blocked = client.post(path,json=dict(action=action,confirm=True,store=2,reason="Review",
+                revision=state["revision"],responsible="Manager",review_date="2035-01-01"))
+            assert blocked.status_code == 400 and "confirmed unfinished" in blocked.text
+        visits = [r for r in client.get(progress).json()["rows"] if r["store_id"] == 2]
+        assert [r["progress"] for r in visits] == ["Partly complete","Check evidence"]
+        assert not visits[1]["outstanding"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set as_of='2027-02-28' where id=3")
+        monthly, = [r for r in client.get(path).json()["rows"] if r["store_id"] == 2]
+        assert monthly["category"] == "Scheduled but unfinished"
 
 
 def test_final_review(api_environment):

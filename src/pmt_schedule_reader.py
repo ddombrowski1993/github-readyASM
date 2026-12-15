@@ -271,7 +271,7 @@ def published_pmt_impacts(session, *, stores=None, period=None, employee=None):
 
 def get_current_active_pmt_schedule_rows(
     run_id, employee_id=None, start_date=None, end_date=None, include_completed=False, session=None, deduplicate=True,
-    include_snapshot=False, allowed_store_ids=None,
+    include_snapshot=False, allowed_store_ids=None, month_overlap=False,
 ):
     params = {
         "run_id": int(run_id),
@@ -282,10 +282,13 @@ def get_current_active_pmt_schedule_rows(
         optional_filters.append("and si.employee_id = :employee_id")
         params["employee_id"] = int(employee_id)
     if start_date is not None:
-        optional_filters.append("and date(si.schedule_date) >= date(:start_date)")
+        start = (f"case when {MONTH_ONLY_SQL} then date_trunc('month',date(:start_date)) else date(:start_date) end"
+                 if month_overlap else "date(:start_date)")
+        optional_filters.append(f"and date(si.schedule_date) >= {start}")
         params["start_date"] = start_date
     if end_date is not None:
-        optional_filters.append("and date(si.schedule_date) <= date(:end_date)")
+        day = f"case when {MONTH_ONLY_SQL} then date_trunc('month',si.schedule_date) else si.schedule_date end"
+        optional_filters.append(f"and ({day}) <= date(:end_date)" if month_overlap else "and date(si.schedule_date) <= date(:end_date)")
         params["end_date"] = end_date
     if allowed_store_ids is not None:
         optional_filters.append("and si.store_id = any(cast(:allowed_store_ids as integer[]))")
