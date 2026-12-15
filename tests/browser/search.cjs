@@ -79,7 +79,17 @@ const assert = require('node:assert/strict')
     await page.keyboard.press('Control+k')
     await search.fill('WO-open')
     await option(/Equipment order WO-open/).click()
+    await search.waitFor({state:'hidden'})
     await page.getByText('WO-open',{exact:true}).first().waitFor()
+    for(const [service,title,id] of [['BET','River route','2'],['BET','Valley stops','4'],['Calibration','River route','3']]){
+      await page.keyboard.press('Control+k')
+      await search.fill(title)
+      await option(new RegExp('^'+service+' schedule '+title)).tap()
+      await search.waitFor({state:'hidden'})
+      const run=page.getByLabel(service+' schedule run',{exact:true})
+      await run.waitFor()
+      assert.equal(await run.inputValue(),id)
+    }
     assert.deepEqual(errors,[])
   } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

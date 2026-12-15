@@ -55,6 +55,17 @@ def search(session, workspace, slug, enabled, query):
             select id,run_name as title,concat_ws(' · ', '#'||id,cycle_start,cycle_end) as subtitle
             from pmt_schedule_runs where lower(trim(status))='published'
         """)
+    if enabled[modules.BET]:
+        collect("BET schedule",modules.BET,"""
+            select s.id,s.schedule_name as title,concat_ws(' · ', '#'||s.id,s.status,s.start_date,s.end_date) as subtitle
+            from schedules s where s.status in ('Published','Draft','Paused')
+              and exists (select 1 from schedule_items i where i.schedule_id=s.id and i.work_type='Brand Enhancement')
+        """)
+    if enabled["Calibration"]:
+        collect("Calibration schedule","Calibration","""
+            select id,schedule_name as title,concat_ws(' · ', '#'||id,status,start_date,end_date) as subtitle
+            from schedules where schedule_type='Calibration Scheduler'
+        """)
     if enabled[modules.ORDERS] and "pm_work_order_snapshots" in tables:
         collect("Work order",modules.ORDERS,"""
             select id,work_order_id as title,store_number as subtitle
@@ -71,7 +82,12 @@ def search(session, workspace, slug, enabled, query):
     if enabled[modules.GPS] and "gps_batches" in tables:
         collect("Vehicle",modules.GPS,"""
             select distinct on(v) profile_id as id,v as title,'GPS' as subtitle
-            from gps_batches cross join lateral jsonb_array_elements_text(receipt->'vehicles') as vehicles(v)
-            where removed_at is null order by v,at desc
+            from gps_batches b cross join lateral (
+                select jsonb_array_elements_text(b.receipt->'vehicles') as v
+                union all
+                select btrim(value) from unnest(string_to_array(b.profile->>'vehicles',',')) as declared(value)
+                where nullif(b.profile->>'from','') is not null and nullif(b.profile->>'to','') is not null
+            ) vehicles
+            where b.removed_at is null and nullif(v,'') is not null order by v,b.at desc,b.id desc
         """)
     return sorted(results,key=lambda r:not r["exact"])

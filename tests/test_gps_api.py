@@ -734,6 +734,9 @@ def test_empty_daily_report_requires_explicit_confirmation(api_environment):
         assert not submit()["token"]
         preview = submit(confirm_empty=True)
         assert submit(confirm_empty=True, confirm=preview["token"])["id"]
+        matches = ok(client.get(BASE+"search",params={"q":"004"}))["rows"]
+        truck, = [r for r in matches if r["kind"] == "Vehicle"]
+        assert truck["title"] == "004" and truck["exact"]
         filters = dict(employee_id=1, start=day, end=day)
         rows = report(client, filters, "calendar", "gps.daily_activity", "gps.review_flags")
         assert rows["calendar"] == [dict(date=day, coverage="Declared coverage", activity=False)]
@@ -755,6 +758,11 @@ def test_empty_daily_report_requires_explicit_confirmation(api_environment):
         assert client.post(BASE + "section-export", json=dict(
             filters=filters, sections=["gps.daily_activity", "gps.coverage"], format="pdf"
         )).content.startswith(b"%PDF")
+
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"GPS Activity & Store Visits":false}'})
+        assert not any(r["kind"] == "Vehicle" for r in ok(client.get(BASE+"search",params={"q":"004"}))["rows"])
 
 
 def test_gps_map_and_timeline_pagination(api_environment, monkeypatch):

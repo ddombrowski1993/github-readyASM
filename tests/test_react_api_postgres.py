@@ -17739,6 +17739,48 @@ def test_support_browser(api_environment,monkeypatch):
     run_browser_workflow(monkeypatch,"support.cjs")
 
 
+def seed_search_schedules(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into schedules (schedule_name,schedule_type,status,start_date,end_date,notes,created_at,updated_at)
+            values ('River route','Brand Enhancement','Published','2027-01-01','2027-01-31','Private routing note',now(),now()),
+                   ('River route','Calibration Scheduler','Published','2027-02-01','2027-02-28','',now(),now()),
+                   ('Valley stops','Brand Enhancement','Published','2027-02-01','2027-02-28','',now(),now()),
+                   ('Retired river','Brand Enhancement','Archived','2027-01-01','2027-01-31','',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,team_id,work_type,status,rain_delay,created_at,updated_at)
+            select id,start_date,1,1,1,'Brand Enhancement','Scheduled',false,now(),now() from schedules where id in (2,4,5);
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
+            values (3,'2027-02-01',1,1,2,'Calibration','Scheduled',false,now(),now());
+        """)
+
+
+def test_service_schedule_search(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    seed_search_schedules(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/search"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def search(query):
+            return client.get(path,params={"q":query}).json()["rows"]
+        hits = search("river route")
+        assert [(r["kind"],r["id"],r["page"],r["exact"]) for r in hits] == [
+            ("BET schedule",2,"BET Scheduler",True),("Calibration schedule",3,"Calibration",True)]
+        assert [r["id"] for r in search("river")] == [2,3]
+        assert not search("Private routing note")
+        assert client.get(path.replace("/3/","/4/"),params={"q":"river"}).status_code == 403
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""update public.app_metadata set metadata_value='{"BET Scheduler":false}'
+                                   where metadata_key='hybrid.modules'""")
+        assert [r["id"] for r in search("river")] == [3]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""update public.app_metadata set metadata_value='{"Calibration":false}'
+                                   where metadata_key='hybrid.modules'""")
+        assert [r["id"] for r in search("river")] == [2]
+
+
 def test_field_search(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -17790,6 +17832,7 @@ def test_search_browser(api_environment,monkeypatch):
     with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
         assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
         assert client.post("/api/workspaces/3/support",json=dict(kind="Warehouse",name="Parts depot",number="101")).is_success
+    seed_search_schedules(api_environment)
     run_browser_workflow(monkeypatch,"search.cjs")
 
 

@@ -89,7 +89,7 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
         fail('This result is no longer available. Search again.');return
       }
       const context=row.title==='Support Contacts'&&row.kind==='Page'?{support:true}:destination(row)
-      if(navigate(row.page,row.kind==='PMT schedule'?String(row.id):'',{...context,searchId:Date.now()})) close()
+      if(navigate(row.page,['PMT schedule','BET schedule','Calibration schedule'].includes(row.kind)?String(row.id):'',{...context,searchId:Date.now()})) close()
     } catch(e){if(e.status===401)onExpired();else fail(e.message)}
     finally{wait(false)}
   }

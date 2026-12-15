@@ -562,10 +562,10 @@ function App() {
             initial={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
-          <CalibrationPlanning initialRun={initialRun} rememberRun={rememberRun} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <CalibrationPlanning initialRun={initialRun} rememberRun={rememberRun} key={context?.searchId || workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'BET Scheduler' && <Suspense fallback={<p role="status">Loading BET scheduler…</p>}>
-          <BetPlanning initialRun={initialRun} rememberRun={rememberRun} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <BetPlanning initialRun={initialRun} rememberRun={rememberRun} key={context?.searchId || workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule keepView={keepDirectory} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
