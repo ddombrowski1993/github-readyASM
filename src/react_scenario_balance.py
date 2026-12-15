@@ -78,6 +78,7 @@ def capacity_limits(session, layer, plan, roster, start, end):
 def pmt_capacity(session, config, roster, start, end):
     """Estimate store slots over the remaining workdays without scheduling visits."""
     from src.pmt_planning import workdays
+    from src.react_pmt_guards import other_service_days
 
     if end.year == 9999 and end.month == 12:
         raise ValueError("Choose a planning period before December 9999.")
@@ -87,6 +88,8 @@ def pmt_capacity(session, config, roster, start, end):
     # Fetch dates once for the roster. Do not return leave details or hire dates.
     hires = dict(session.execute(text("select id, hire_date from employees where active and hire_date is not null")).all())
     absent = defaultdict(set)
+    for person, day in other_service_days(session, start, end):
+        absent[person].add(day)
     for person, first, last in session.execute(text("""
         select employee_id, event_date, coalesce(end_date,event_date) from calloff_pto
         where event_date <= :last and coalesce(end_date,event_date) >= :first

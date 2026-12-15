@@ -280,9 +280,21 @@ def impacts(session, changes):
     ids = {row["id"] for row in changes}
     if not ids:
         return []
+    from src.models import PMTScheduleRun
+    from src.pmt_schedule_reader import month_only_visit
+
     query = select(ScheduleItem.id, ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.work_type,
-                   ScheduleItem.status).where(ScheduleItem.store_id.in_(ids)).order_by(ScheduleItem.id)
-    return [dict(row) for row in session.execute(query).mappings()]
+                   ScheduleItem.status, ScheduleItem.schedule_source, PMTScheduleRun.schedule_mode).outerjoin(
+        PMTScheduleRun, PMTScheduleRun.id == ScheduleItem.pmt_schedule_run_id
+    ).where(ScheduleItem.store_id.in_(ids)).order_by(ScheduleItem.id)
+    result = []
+    for row in session.execute(query).mappings():
+        item = dict(row)
+        monthly = month_only_visit(item.pop("schedule_mode"), item.pop("schedule_source"))
+        if monthly and item["work_type"] == "PMT" and item["schedule_date"]:
+            item["schedule_date"] = item["schedule_date"].isoformat()[:7]
+        result.append(item)
+    return result
 
 
 def rollback_links(session, layer, event, changes, blocked):
@@ -409,7 +421,7 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
     if action not in ("view","export","workload","review","rollback-review"):
         session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key":prefix})
     if action in ("publish","rollback"):
-        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items, pmt_schedule_runs, calloff_pto in share row exclusive mode"))
+        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items, pmt_schedule_runs, schedules, calloff_pto in share row exclusive mode"))
     stores = inventory(session)
     if action in ("rollback-review","rollback"):
         event = read(session, events, data.get("event"))

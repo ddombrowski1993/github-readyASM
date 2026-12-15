@@ -97,7 +97,7 @@ export default function ScenarioStaffing({data,layer,run}) {
       </div>
     </>}
     {tool==='balance' && <>
-      <p>{layer==='pmt' && 'Estimated PMT slots use each month’s share of available weekdays, excluding company holidays, approved leave and days before hire. A staffing limit replaces monthly targets and scales with available days in the selected period. Totals round down.'} Travel uses straight-line base distance.</p>
+      <p>{layer==='pmt' && 'Estimated PMT slots use each month’s share of available weekdays, excluding company holidays, approved leave, days before hire and dates booked for another service. A staffing limit replaces monthly targets and scales with available days in the selected period. Totals round down.'} Travel uses straight-line base distance.</p>
       <Select label="Balancing objective" value={criteria.objective} onChange={objective => update({objective})}
         options={layer==='pmt' && enabled('equipment') ? [...options,{value:'orders',label:'Balance open orders'}] : options} />
       <Locks title="Lock people or teams" items={names} value={criteria.people} change={people => update({people})} />

@@ -16698,6 +16698,69 @@ def test_scenario_schedule_handoff(api_environment):
         assert call("publish", plan, signature=call("review",plan)["signature"], confirm=True)["repair_options"] == []
 
 
+def test_staffing_mixed_month_and_service_bookings(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def change(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    change("""
+        update pmt_schedule_runs set cycle_end='2027-12-31',months=12 where id=1;
+        update schedule_items set schedule_source='Imported · Month only' where id=1;
+        insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+            pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+        values (1,'2027-01-12',2,1,1,1,'PMT','Scheduled',false,now(),now()),
+               (1,'2027-01-22',3,1,1,1,'PMT','Completed',false,now(),now()),
+               (1,'2027-07-06',1,1,1,1,'PMT','Scheduled',false,now(),now()),
+               (1,'2027-03-08',1,null,2,null,'Calibration','Cancelled',false,now(),now())
+    """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        def call(action, plan=None, status=200, **fields):
+            response = client.post("/api/workspaces/3/map/scenarios",json={**(plan or {}),**fields,"action":action})
+            assert response.status_code == status, response.text[:300]
+            return response.json()
+        plan = call("create",initial="live",name="January transition")
+        plan = call("staffing",plan,date="2027-01-15",person=1,limit=0)
+        plan = call("staffing",plan,date="2027-01-15",person=2,limit=1)
+        preview = call("balance",plan,objective="coverage")
+        move, = preview["moves"]
+        assert move["visits"] == 1
+        report = call("workload",plan)
+        def affected(result):
+            return sum(r["affected"] for r in result["rows"] if r["scope"]=="Before" and r["kind"]=="Technician")
+        assert affected(report) == 1
+        assert affected(call("workload",plan,date="2027-02-01")) == 0
+        assert affected(call("workload",plan,date="2027-07-01")) == 1
+        change("update schedule_items set schedule_source=null where id=1")
+        call("workload",plan,signature=report["signature"],status=409)
+        call("accept-balance",plan,signature=preview["signature"],objective="coverage",selected=[1],status=409)
+        change("update schedule_items set schedule_source='Imported · Month only' where id=1")
+        plan = call("accept-balance",plan,signature=preview["signature"],objective="coverage",selected=[1])
+        review = call("review",plan)
+        assert not review["blocked"]
+        assert next(r for r in review["schedules"] if r["id"]==1)["schedule_date"] == "2027-01"
+        assert next(r for r in review["schedules"] if r["id"]==2)["schedule_date"] == "2027-01-12"
+        change("update schedule_items set status='Scheduled' where work_type='Calibration'")
+        call("publish",plan,signature=review["signature"],confirm=True,status=409)
+        blocked = call("review",plan)
+        assert blocked["blocked"] and blocked["schedules"] == review["schedules"]
+        receiver = next(r for r in blocked["distribution"] if r["id"]==2)
+        assert receiver["period_capacity"] == 0 and receiver["workdays"] == receiver["period_days"] - 1
+        change("""
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+            values (2,'2027-03-08','2027-03-08','PTO','Approved',now(),now())
+        """)
+        overlap = call("review",plan)
+        assert overlap["distribution"] == blocked["distribution"]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5
+
+
 def test_staffing_balance(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -16847,6 +16910,7 @@ def test_staffing_browser(api_environment, monkeypatch):
         conn.exec_driver_sql("""
             update fp_member.employees set monthly_pmt_store_target=1;
             update fp_member.stores set assigned_pmt_employee_id=1;
+            update fp_member.schedule_items set schedule_source='Imported · Month only' where store_id=3;
             update fp_member.equipment_reporting_snapshots set status='Archived' where id=1;
         """)
     run_browser_workflow(monkeypatch, "scenario_staffing.cjs")

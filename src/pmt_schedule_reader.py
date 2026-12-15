@@ -247,25 +247,39 @@ def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True,
     return ensure_pmt_schedule_columns(scoped.drop(columns=["_status_rank", "_assigned_rank", "_updated_sort", "_created_sort", "_item_sort"], errors="ignore"))
 
 
+def schedule_window(start, end, *, month_overlap):
+    """Filter dated visits by day and optionally include any overlapping monthly visit."""
+    clauses, params = [], {}
+    if start is not None:
+        first = (f"case when {MONTH_ONLY_SQL} then date_trunc('month',date(:start_date)) else date(:start_date) end"
+                 if month_overlap else "date(:start_date)")
+        clauses.append(f"date(si.schedule_date) >= {first}")
+        params["start_date"] = start
+    if end is not None:
+        day = (f"case when {MONTH_ONLY_SQL} then date_trunc('month',si.schedule_date) else si.schedule_date end"
+               if month_overlap else "date(si.schedule_date)")
+        clauses.append(f"({day}) <= date(:end_date)")
+        params["end_date"] = end
+    return clauses, params
+
+
 def published_pmt_impacts(session, *, stores=None, period=None, employee=None):
     """Use the schedule reader's active visit rules for both comparison and handoff."""
-    clauses, params = [], {}
+    clauses, params = schedule_window(*(period or (None, None)), month_overlap=True)
     if stores is not None:
         if not stores:
             return []
-        clauses.append("i.store_id = any(:stores)")
+        clauses.append("si.store_id = any(:stores)")
         params["stores"] = sorted(stores)
     if employee is not None:
-        clauses.append("i.employee_id = :employee")
+        clauses.append("si.employee_id = :employee")
         params["employee"] = employee
-    if period:
-        clauses.append("i.schedule_date between :start and :end")
-        params["start"], params["end"] = period
     rows = read_query("""
-        select i.store_id, i.status, i.schedule_source, r.id as run, r.run_name, r.cycle_start, i.employee_id
-        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
-        where i.work_type='PMT' and lower(trim(r.status))='published'
-    """ + "".join(" and " + clause for clause in clauses) + " order by r.id, i.id", params, session=session)
+        select si.store_id, si.status, si.schedule_source, r.id as run, r.run_name, r.cycle_start, si.employee_id
+        from schedule_items si join pmt_schedule_runs r on r.id=si.pmt_schedule_run_id
+        where si.work_type='PMT' and lower(trim(r.status))='published'
+          and si.schedule_date between r.cycle_start and r.cycle_end
+    """ + "".join(" and " + clause for clause in clauses) + " order by r.id, si.id", params, session=session)
     return rows[pmt_active_item_mask(rows) & ~pmt_inactive_source_mask(rows)].to_dict("records")
 
 
@@ -281,15 +295,9 @@ def get_current_active_pmt_schedule_rows(
     if employee_id is not None:
         optional_filters.append("and si.employee_id = :employee_id")
         params["employee_id"] = int(employee_id)
-    if start_date is not None:
-        start = (f"case when {MONTH_ONLY_SQL} then date_trunc('month',date(:start_date)) else date(:start_date) end"
-                 if month_overlap else "date(:start_date)")
-        optional_filters.append(f"and date(si.schedule_date) >= {start}")
-        params["start_date"] = start_date
-    if end_date is not None:
-        day = f"case when {MONTH_ONLY_SQL} then date_trunc('month',si.schedule_date) else si.schedule_date end"
-        optional_filters.append(f"and ({day}) <= date(:end_date)" if month_overlap else "and date(si.schedule_date) <= date(:end_date)")
-        params["end_date"] = end_date
+    dates, values = schedule_window(start_date, end_date, month_overlap=month_overlap)
+    optional_filters.extend("and " + clause for clause in dates)
+    params.update(values)
     if allowed_store_ids is not None:
         optional_filters.append("and si.store_id = any(cast(:allowed_store_ids as integer[]))")
         params["allowed_store_ids"] = list(allowed_store_ids)

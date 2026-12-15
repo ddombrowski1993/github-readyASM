@@ -167,7 +167,7 @@ function WorkloadComparison({data,run,compare}) {
       'pmt-workload-'+kind.toLowerCase()+'.csv')
   }
   return <details><summary>Compare PMT workload and capacity</summary>
-    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates and approved leave. This comparison does not publish changes.">
+    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates, approved leave and other service bookings. This comparison does not publish changes.">
       <div className="filterbar">
         <label>Workload start <input type="date" value={start} onChange={e=>{change(e.target.value);show(null)}}/></label>
         <Select label="Group workload by" options={['Technician','Team']} value={kind} onChange={v=>{group(v);turn(1)}}/>
@@ -177,10 +177,10 @@ function WorkloadComparison({data,run,compare}) {
         }}>Compare workload</Button>
       </div>
       {result && <>
-        <p>{result.start} through {result.end} · Comparing {result.scenario} with {result.baseline}. Estimated capacity starts on the selected day and excludes weekends and company holidays. Shortfall sums individual overloads.</p>
+        <p>{result.start} through {result.end} · Comparing {result.scenario} with {result.baseline}. Estimated capacity starts on the selected day and excludes weekends, company holidays, approved leave, pre-hire dates and dates booked for another service. Shortfall sums individual overloads.</p>
         {enabled('equipment') && <p>{result.source?result.source.file+' · '+result.source.label+' · '+result.source.date+
           '. Open counts include only stores with reliable evidence.':'Open orders unavailable. Choose a period with one reliable reporting scope.'}</p>}
-        {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. They remain on the original schedule.</p>}
+        {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. Month-only visits count whenever their month overlaps the period. Visits remain on the original schedule.</p>}
         <p>Before shows stores lost. Proposed shows stores gained. Team totals exclude internal transfers from gains and losses. Mileage sums one-way straight-line distances from each base to stores with coordinates. Road travel and return trips are excluded.</p>
         <Button onClick={exportWorkload}>Download {kind.toLowerCase()} workload CSV</Button>
         <Grid rows={rows.slice((page-1)*24,page*24)} columns={columns}/>
@@ -227,7 +227,7 @@ function Review({review, submit, close}) {
     <Comparison data={review}/>
     <p>{review.schedules.length} visible schedule records reference these stores. All saved schedules will be preserved.</p>
     {!!review.schedules.length && <details><summary>Related schedule records</summary>
-      <Grid id="id" rows={review.schedules} columns={{id:'Item',store_id:'Store ID',work_type:'Service',schedule_date:'Date',status:'Status'}}/>
+      <Grid id="id" rows={review.schedules} columns={{id:'Item',store_id:'Store ID',work_type:'Service',schedule_date:'Date or month',status:'Status'}}/>
     </details>}
     {review.blocked.map(issue=><p key={issue} role="alert">{issue}</p>)}
     {!review.blocked.length && <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/>
