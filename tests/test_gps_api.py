@@ -692,6 +692,12 @@ def test_scoped_calendar_and_vehicle_attribution(api_environment):
             return ok(client.post(GPS + "calendar", json={"filters": {**day, **filters}}))
 
         assert preview(employee_id=1)[0]["activity"] is True
+        # Both uploads support the same trip, but only one declared the preceding zero-trip day.
+        evidence = report(client,dict(day,employee_id=1),"gps.coverage","timeline")
+        assert [r["scope"] for r in evidence["gps.coverage"][1:]] == ["Import #2","Import #1"]
+        assert len(evidence["timeline"]) == 2
+        zero = report(client,dict(start="2026-11-19",end="2026-11-19",employee_id=1),"gps.coverage")
+        assert [r["scope"] for r in zero["gps.coverage"][1:]] == ["Import #1"]
         assert preview(employee_id=2)[0] == dict(
             date=day["start"], activity=False, coverage="Partial or uncertain"
         )
@@ -737,6 +743,9 @@ def test_empty_daily_report_requires_explicit_confirmation(api_environment):
         fleet = report(client, dict(start=day, end=day), "gps.overview", "comparison", "gps.coverage",
                        "gps.missing_dates", "gps.review_flags")
         assert fleet["gps.coverage"][0]["covered_days"] == fleet["gps.overview"][0]["covered_days"] == 1
+        summary, zero = report(client,filters,"gps.coverage")["gps.coverage"]
+        assert summary["last_import"] == zero["imported_at"] and summary["last_import"]
+        assert summary["unknown_intervals"] == 0
         assert fleet["gps.overview"][0]["visits"] == 0
         for table in ("comparison", "gps.missing_dates"):
             by_person = {r["employee_id"]: r for r in fleet[table]}
@@ -961,6 +970,68 @@ def seed_drive_minutes(client):
     upload(client,"minutes.csv",(HEAD+TRIP+gap).encode(),
            **{"from":"2026-11-20","to":"2026-11-21","vehicles":"004","coverage":"complete"})
     ok(client.post(GPS+"mapping",json=dict(kind="vehicle",value="004",employee_id=1,**{"from":"2026-11-01"})))
+
+
+def seed_coverage_sources(client, engine):
+    seed_drive_minutes(client)
+    other = TRIP.replace("004,Field Technician","005,Second PMT")
+    upload(client,"other.csv",(HEAD+other).encode(),
+           **{"from":"2026-11-20","to":"2026-11-21","vehicles":"005","coverage":"complete"})
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.gps_batches set at = case when filename='minutes.csv'
+            then timestamptz '2026-11-22 16:20:00+00' else timestamptz '2026-11-23 20:30:00+00' end
+        """)
+
+
+def test_coverage_sources(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_coverage_sources(client,api_environment)
+        dates = dict(start="2026-11-18",end="2026-11-22")
+        def screen(**filters):
+            return ok(client.post(GPS+"report",json=dict(filters={**dates,**filters},tables={"gps.coverage":1})))
+        fleet = screen()
+        assert fleet["coverage_detail"]["last_import"] == "2026-11-23T15:30:00-05:00"
+        for selection in (dict(vehicle="004"),dict(employee_id=1)):
+            data = screen(**selection)
+            detail = data["coverage_detail"]
+            assert detail["last_import"] == "2026-11-22T11:20:00-05:00"
+            assert detail["unknown_intervals"] == 1
+            assert detail["gaps"] == ["2026-11-18 – 2026-11-19","2026-11-22"]
+            assert detail["unknown_dates"] == ["2026-11-21"]
+            summary, source = data["tables"]["gps.coverage"]["rows"]
+            assert summary["unknown_intervals"] == 1
+            assert source["imported_at"] == summary["last_import"] == detail["last_import"]
+            assert source["scope"] == "Import #1"
+        assert screen(vehicle="005")["coverage_detail"]["unknown_intervals"] == 0
+        empty = screen(employee_id=1,vehicle="005")["coverage_detail"]
+        assert empty["last_import"] is None
+        assert screen(employee_id=1,end="2026-11-20")["coverage_detail"]["unknown_intervals"] == 0
+        filters = dict(dates,employee_id=1)
+        response = client.post(BASE+"section-export",json=dict(sections=["gps.coverage"],filters=filters,format="xlsx"))
+        assert response.is_success
+        book = load_workbook(BytesIO(response.content))
+        header, selected, source = book.worksheets[1].values
+        assert selected[header.index("Unknown intervals")] == 1
+        assert selected[header.index("Last import")].strftime("%Y-%m-%d %H:%M") == "2026-11-22 11:20"
+        assert source[header.index("Scope")] == "Import #1"
+        revision = screen(employee_id=1)["revision"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.gps_batches set at=at+interval '1 hour' where id=1")
+        assert client.post(BASE+"section-export",json=dict(sections=["gps.coverage"],
+                           filters=dict(filters,revision=revision),format="xlsx")).status_code == 409
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_coverage_sources_browser(api_environment,monkeypatch):
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_coverage_sources(client,api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_COVERAGE_SOURCES","1")
+    run_browser_workflow(monkeypatch,"gps.cjs")
 
 
 def test_drive_day_pages(api_environment):

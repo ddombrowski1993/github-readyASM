@@ -302,9 +302,24 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
   const scoped={...filters,revision:data.revision}
   const visible=tab===7?config.titles:Object.fromEntries(ids.filter(k=>config.titles[k]).map(k=>[k,config.titles[k]]))
   const summary=data.tables['gps.overview']?.rows[0]
+  const coverage=data.coverage_detail
   return <>
-    <div className="gps-warning"><strong>Data coverage</strong> · {data.warning}
-      <details><summary>Report settings and sources</summary><small>{data.version}</small><Button onClick={()=>{refresh();repeat(retry+1)}}>Refresh report</Button></details></div>
+    <div className="gps-warning">
+      <strong>Data coverage</strong> · {coverage.outside_days} dates outside coverage · {coverage.uncertain_days} partial or uncertain
+      <div>Last import in scope · {localTime(coverage.last_import)||'Unavailable'}</div>
+      {!coverage.observed_days && <div>No recorded activity for the selected filters.</div>}
+      <div className="gps-flex">
+        <span>{coverage.unknown_intervals} {coverage.unknown_intervals===1?'interval':'intervals'} with unknown duration</span>
+        {coverage.unknown_intervals>0 && <Button onClick={()=>go(1,{store:'',location_type:'',match_quality:'',duration_band:'Unknown'})}>Review all unknown durations</Button>}
+      </div>
+      <details><summary>Report settings and sources</summary>
+        {coverage.gaps.length>0 && <div>Outside coverage · {coverage.gaps.join(', ')}</div>}
+        {coverage.uncertain.length>0 && <div>Partial or uncertain · {coverage.uncertain.join(', ')}</div>}
+        {coverage.unknown_dates.length>0 && <div>Unknown duration · {coverage.unknown_dates.join(', ')}</div>}
+        <small>{data.warning}</small><small>{data.version}</small>
+        <Button onClick={()=>{refresh();repeat(retry+1)}}>Refresh report</Button>
+      </details>
+    </div>
     {[2,4].includes(tab) && filters.schedule && <TaskPanel title="Scheduled visit evidence"
       help="Choose a published schedule, then select No qualifying evidence to find stops without a qualifying session during covered dates. Dated visits use the scheduled day. Month-only PMT visits and older PMT schedules with no recorded mode use the full month. A shorter date selection, a gap for the assignee or an unknown visit duration can leave insufficient coverage. For example, 20 of 30 days cannot rule out a visit on the other ten. GPS does not certify service or attendance.">
       <p>{data.version.split(' · ')[0]} · Review ambiguous matches. A visit must meet the minimum duration in one session. GPS alone cannot establish service, attendance or misconduct.</p>

@@ -408,6 +408,46 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject, fi
             row["coverage"] = "Declared coverage" if complete else "Partial or uncertain"
 
 
+def scoped_imports(batches, events, days, left, right, vehicle, subject):
+    """Keep sources for actual intervals and dated vehicle windows, including empty reports."""
+    if not vehicle and not subject:
+        return batches
+    linked = {batch for event in events
+              if left <= event["start"] < right or event["start"] < left < (event["end"] or event["start"])
+              for batch in event["batch_ids"]}
+    assigned = {}
+    if subject:
+        for row in days:
+            if row["vehicle"]:
+                assigned.setdefault(norm(row["vehicle"]), set()).add(row["date"])
+    else:
+        assigned[norm(vehicle)] = {str(left.date()+DAY*i) for i in range((right.date()-left.date()).days)}
+
+    def applies(window):
+        if not window["from"] or not window["to"]:
+            return False
+        for truck in window["vehicles"].split(","):
+            for day in assigned.get(norm(truck), ()):
+                if window["from"] <= day <= window["to"] and (
+                    not window.get("weekdays") or date.fromisoformat(day).strftime("%A") in window["weekdays"]
+                ):
+                    return True
+        return False
+
+    return [b for b in batches if b["id"] in linked or applies(b["profile"])]
+
+
+def date_ranges(dates):
+    ranges = []
+    for value in sorted(set(dates)):
+        day = date.fromisoformat(value)
+        if ranges and ranges[-1][1] == day - DAY:
+            ranges[-1][1] = day
+        else:
+            ranges.append([day, day])
+    return [str(first) if first == last else f"{first} – {last}" for first, last in ranges]
+
+
 def calculate(session, actor, filters, enabled, *, calendar_only=False):
     if not enabled.get(hybrid_modules.GPS):
         raise ApiError(403, "GPS is currently disabled.")
@@ -526,9 +566,11 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
             ):
                 notes.append(dict(n, reviewer=r["actor"], updated_at=r["at"]))
         hours = [r["data"] for r in db.records(session, "hours") if r["data"]["employee_id"] in population]
+    batches = scoped_imports(batches, events, days, left, right, vehicle, employee or team)
     coverage = [
         dict(
             scope=f'Import #{b["id"]}',
+            imported_at=datetime.fromisoformat(b["at"]).astimezone(zone).isoformat(),
             parser=b["parser"],
             declared_from=b["profile"]["from"] or "Unknown",
             declared_to=b["profile"]["to"] or "Unknown",
@@ -627,6 +669,17 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
     results["gps.coverage"][0].update(
         {k: overall[k] for k in ("covered_days", "uncertain_days", "outside_days", "coverage")}
     )
+    unknown = [r["date"] for r in results["timeline"] if r["minutes"] is None]
+    last_import = max((datetime.fromisoformat(b["at"]) for b in batches), default=None)
+    facts = dict(last_import=last_import.astimezone(zone).isoformat() if last_import else None,
+                 unknown_intervals=len(unknown))
+    results["gps.coverage"][0].update(facts)
+    results["coverage_detail"] = dict(
+        **facts, unknown_dates=date_ranges(unknown), observed_days=overall["observed_days"],
+        outside_days=overall["outside_days"], uncertain_days=overall["uncertain_days"],
+        gaps=date_ranges(r["date"] for r in calendar_rows if r["coverage"] == "Outside coverage"),
+        uncertain=date_ranges(r["date"] for r in calendar_rows if r["coverage"] == "Partial or uncertain"),
+    )
     results["areas"] = (
         area_comparison(session, actor, filters, enabled, key) if filters.get("compare_areas") is True else []
     )
@@ -645,11 +698,11 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
             enabled,
         )
         results["periods"] = [*results["gps.overview"], *previous["gps.overview"]]
-    missing = sum(r["coverage"] == "Outside coverage" for r in calendar_rows)
-    uncertain = sum(r["coverage"] == "Partial or uncertain" for r in calendar_rows)
+    missing, uncertain = overall["outside_days"], overall["uncertain_days"]
+    suppression = batches[0]["profile"].get("suppression") if batches else None
     warning = (
         f"{missing} dates outside coverage · {uncertain} partial or uncertain. "
-        f'Short-stop suppression {batches[0]["profile"].get("suppression") or "unknown"}. '
+        f'Short-stop suppression {suppression or "unknown"}. '
         "Idle may overlap travel or stops. Vehicle evidence cannot establish work hours or service completion. "
         "Expected days use saved workdays or the dashboard weekday default. Team membership uses current records unless mapped."
     )
@@ -671,7 +724,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
     version = (
         f'Store search {radius} m · '
 
-        f'{metrics.VERSION} · {profile["timezone"]} · profile {key[:12]} · imports {", ".join(str(b["id"]) for b in batches)}'
+        f'{metrics.VERSION} · {profile["timezone"]} · profile {key[:12]} · imports {", ".join(str(b["id"]) for b in batches) or "none in scope"}'
         f' · mapping {mappings[-1]["id"] if mappings else 0} · rules {settings.get("id",0)} · gap {gap} min'
         f' · {service} · {schedule["name"] if schedule else "No schedule selected"}'
     )
@@ -681,6 +734,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         [
             version,
             results["gps.overview"],
+            results["gps.coverage"],
             results["gps.history"],
             results["gps.schedule_comparison"],
             results["gps.review_flags"],
@@ -841,6 +895,7 @@ def screen(session, actor, body, enabled):
                 tables[key]["points"].sort(key=lambda point: (point["date"], point["number"]))
     return dict(
         tables=tables,
+        coverage_detail=results["coverage_detail"],
         revision=results["revision"],
         **results["metadata"],
         rules=sorted({r["rule"] for r in results["gps.review_flags"]}),

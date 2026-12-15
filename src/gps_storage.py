@@ -342,6 +342,10 @@ def events(session, start, end, profile_id=None):
             result[row.id]["source"] += ", " + ref
         else:
             result[row.id] = directory.event(row.evidence, row.id, ref, row.profile_id, row.profile)
+            result[row.id]["batch_ids"] = []
+        support = result[row.id]["batch_ids"]
+        if not support or support[-1] != row.batch_id:
+            support.append(row.batch_id)
     return list(result.values())
 
 
