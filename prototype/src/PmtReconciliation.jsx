@@ -319,6 +319,10 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
     </SectionActions>
     {result && <div role="status">{result}</div>}
     {error || !data ? <Pending error={error} /> : <>
+      {run && enabled('equipment') && enabled('Published schedules') && <div className="filterbar">
+        <Button onClick={()=>navigate('Published schedules',run,{route:{progress:true}})}>Review completion evidence</Button>
+        <span>Choose a technician and reporting snapshot. Missing evidence does not prove a missed visit.</span>
+      </div>}
       <Panel title="Reconciliation workbook" subtitle="Download conflicts, schedule gaps, affected technicians, and the original color legend.">
         <div className="filterbar">
           <label className="select-control">Report reason <input maxLength={250} value={reason} disabled={busy}
@@ -333,7 +337,8 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
         <Stat label="Affected technicians" value={data.affected.length} icon={ClipboardList} tone="red" />
         <Stat label="Protected technicians" value={data.protected.length} icon={Shield} tone="green" />
       </div>
-      {!!run && <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
+      {!!run && <details className="extra-tools"><summary>Schedule history, snapshots and exports</summary>
+        <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
         {!!data.snapshots.length && <p>{data.linked_snapshots ? 'Only snapshots linked to this plan are listed.' :
           'No snapshot records a link to this plan. Check the cycle and name before comparing older versions.'}</p>}
         <div className="filterbar">
@@ -347,7 +352,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
           {enabled('Published schedules') && <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>}
         </div>
         <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
-      </Panel>}
+      </Panel></details>}
       <Panel title="Schedule conflicts" action={reports.action('conflicts')}>
         <details><summary>Protect technicians during repair · {protectedIds.length} selected</summary>
           <p>Selected people keep their dates, stops and route order. Changing protection clears this transfer preview. Reassign remaining work has separate protections.</p>

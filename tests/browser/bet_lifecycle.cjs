@@ -25,6 +25,7 @@ const origin = 'http://127.0.0.1:' + port
  if(user!=='member') await label('Brand Enhancement team').selectOption({label:user})
  if(user==='member'){
    await label('Brand Enhancement team').selectOption({label:'manager'})
+   await require('./open_tools.cjs')(p,'Advanced BET options')
    await label('Build a manual map route').check()
    await button('Load eligible stores').click()
    await button('Clear manual route').waitFor()
@@ -53,6 +54,7 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByText(/Published 2 Brand Enhancement/).waitFor()
  if(user==='member'){
    await label('Brand Enhancement team').selectOption({label:'manager'})
+   await require('./open_tools.cjs')(p,'Advanced BET options')
    await label('Build a manual map route').check()
    await button('Clear manual route').waitFor()
    assert.ok(await button('Clear manual route').isEnabled())

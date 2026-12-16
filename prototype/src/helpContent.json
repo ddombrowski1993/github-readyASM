@@ -31,7 +31,7 @@
           "text": "Confirm the workspace above. The guide is optional and uses the same forms as normal navigation."
         },
         {
-          "text": "Choose one service or choose later. Open a task, save on that page and use **Return to Setup**. You can skip a step or save your place and exit."
+          "text": "Choose one service. Add stores, add employees, assign stores, then create a schedule. Use **Return to Setup** after saving. **Show setup** reopens completed steps. The detailed guide remembers your place."
         },
         {
           "text": "Guide choices are personal to this browser. Only saved records count. Changing your guide service leaves assignments and availability unchanged."
@@ -63,7 +63,7 @@
           "text": "Check your area and prepare a store workbook. Use the directory first to avoid duplicates."
         },
         {
-          "text": "Open **Review store workbook**, choose the file, scan it and check the sheet. Verify detected columns, mapping, duplicates and affected rows. Use fill missing for gaps. Overwrite, blank clearing and replacement have different consequences."
+          "text": "Choose **Import Stores** and select the file. The preview opens automatically. Check the sheet. Verify detected columns, mapping, duplicates and affected rows. Use fill missing for gaps. Open **Advanced import tools** only for saved mappings or list replacement. Overwrite, blank clearing and replacement have different consequences."
         },
         {
           "text": "**Import stores** commits the reviewed records. Check results and correct rejected rows. If interrupted, use **Check import result** before retrying. Changing the directory scope leaves ownership unchanged."
@@ -80,7 +80,7 @@
           "text": "Employees perform the work. Adding an employee creates no website login."
         },
         {
-          "text": "Use **Employee list** to add or edit an active worker. Check role, team where relevant, contact details and route origin. For imports, scan and confirm the employee mapping before saving."
+          "text": "Use **Employee list** to add or edit an active worker. Choose a role and check the home location. Use **Additional information** for contact and equipment. For bulk entry, select **Import Employees** and verify the preview before saving."
         },
         {
           "text": "Check the saved directory entry. Use **Inactive employees** for reactivation. Deactivation retains history. Permanent deletion has separate restrictions."
@@ -95,7 +95,7 @@
           "text": "Select an individual editable workspace and the correct service. PMT and Calibration use technicians. BET uses teams."
         },
         {
-          "text": "Choose the assignment layer. Select stores on the map or list, choose a recipient, check the proposed changes and confirm. For a rebalance, preview the source and receiving technicians, including any with no stores. Download the proposed moves before applying them."
+          "text": "Choose the assignment layer. Select stores on the map or list, choose a recipient, check the proposed changes and confirm. Open **Advanced territory tools** for boundaries, assignment history and workbooks. For a rebalance, preview the source and receiving technicians, including any with no stores. Download the proposed moves before applying them."
         },
         {
           "text": "Live assignment changes affect that service only. A marker size change affects display only. Check the selected store IDs when locations overlap."
@@ -143,7 +143,7 @@
           "text": "Start with active technician assignments. Choose the cycle, technicians, individual targets and released stores. Released means included for planning."
         },
         {
-          "text": "Choose routing and workday rules, then **Generate draft**. Home-Based uses distance from home. Next-Closest continues from the previous stop. Review the full cycle, individual months, map gaps, capacity and unscheduled work."
+          "text": "Check the displayed targets. Editing the default switches off saved targets for this draft. Select **Generate draft**. Open **Advanced scheduling options** to change workdays or routing. Home-Based uses distance from home. Next-Closest continues from the previous stop. Review the full cycle, individual months, map gaps, capacity and unscheduled work."
         },
         {
           "text": "A draft changes no published stops. Review the publication option, overlaps, protected work and any proposed assignment changes before confirming. Check the saved run number."
@@ -155,7 +155,7 @@
       "title": "Reverse or customize a route",
       "items": [
         {
-          "text": "Generate a draft or resume a saved route. Select one technician and check the first and final stops."
+          "text": "Generate a draft or resume a saved route. Select one technician, check the first and final stops, then expand **Advanced route editing**."
         },
         {
           "text": "Choose Recommended, Reverse or Custom. Use map selection or the ordered list and arrows. Removing a stop returns it to remaining work. Check straight-line mileage and monthly capacity."
@@ -171,7 +171,7 @@
       "title": "Published schedules and revisions",
       "items": [
         {
-          "text": "Choose a PMT run by number, status and period. Historical snapshots preserve earlier results."
+          "text": "Choose a PMT run by number, status and period. Use **Manage schedule** for edits and assignment review. Historical snapshots preserve earlier results."
         },
         {
           "text": "Filter by technician and dates. Use **Schedule history and revisions** to compare versions. Check active stops separately from completed visits."
@@ -202,13 +202,13 @@
       "title": "Review Schedule Changes",
       "items": [
         {
-          "text": "Schedule reconciliation compares current assignments with saved PMT stops."
+          "text": "Schedule reconciliation compares current assignments with saved PMT stops. Select **Review completion evidence** to check a technician and equipment snapshot. Missing data alone does not establish incomplete work."
         },
         {
           "text": "Choose a published schedule and effective date, then select Scan for conflicts. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
         },
         {
-          "text": "Only the confirmed repair changes the schedule. Completed work stays protected. Rescan if assignments changed. Keep the comparison package for reference."
+          "text": "Only the confirmed repair changes the schedule. Completed work stays protected. Rescan if assignments changed. Open **Schedule history, snapshots and exports** to keep a comparison package."
         }
       ]
     },
@@ -235,7 +235,7 @@
           "text": "Use BET Scheduler for planned team visits, daily capacity and weather or absence adjustments."
         },
         {
-          "text": "Generate a draft with dates, workdays and routing. Review daily workload and unscheduled stops before publishing. For changes choose a saved run, reason, affected dates and team. Review which following visits move in a cascade."
+          "text": "Choose the team, dates and stores per day. Use **Advanced BET options** to change workdays or routing. Generate the draft. Review daily workload and unscheduled stops before publishing. For changes choose a saved run, reason, affected dates and team. Review which following visits move in a cascade."
         },
         {
           "text": "Confirm only the reviewed changes. Check the revision and export. Pause, resume and pull-forward affect planned work. Service completion requires its own record."
@@ -251,7 +251,7 @@
           "text": "Choose an eligible Calibration technician and check assigned stores with coordinates."
         },
         {
-          "text": "Choose dates, maximum stores per day, workdays and home, base or custom origin. Review fallback warnings, the draft and daily stops before publication."
+          "text": "Choose dates and maximum stores per day. **Advanced Calibration options** holds workdays and the routing origin. Review fallback warnings, the draft and daily stops before publication."
         },
         {
           "text": "Confirm publication to save. Select the saved run for edits and downloads. Preview downstream date changes before applying them."

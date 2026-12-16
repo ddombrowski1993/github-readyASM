@@ -159,19 +159,20 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     <p>Published run #{run} · {review.saved} saved stops including completed visits · {review.export_rows} active stops</p>
     {!review.valid && <p role="alert">Resolve duplicate or conflicting stops before exporting the full team.</p>}
     {!review.saved && <p role="status">There are no saved stops to export.</p>}
-    {reconcile && <>
-      <h3>Reconciliation Schedule Exports</h3>
+    {reconcile && <details className="extra-tools">
+      <summary>Reconciliation Schedule Exports</summary>
       <Select label="Compare with old snapshot" value={snapshot} disabled={!!busy} onChange={setSnapshot}
         options={[{value:'',label:'No snapshot'},...review.snapshots.map(row=>({value:String(row.id),label:'#'+row.id+' · '+row.run_name}))]}/>
       {!review.snapshots.length ? <p>No older snapshots are available.</p> :
         !review.linked_snapshots && <p>Check the cycle and name. No snapshots link directly to this plan.</p>}
       {comparison.data ? <PackagePreview data={comparison.data}/> : <Pending error={comparison.error}/>}
-    </>}
+      {reconcile && <Button icon={FileSpreadsheet} disabled={!!busy || !comparison.data?.new} onClick={()=>build('package')}>Export Reconciliation Schedule Package</Button>}
+    </details>}
     <div className="team-exports">
       <Button icon={FileSpreadsheet} variant="primary" disabled={blocked} onClick={()=>{ fail(''); configure(true) }}>Download Full Team Excel</Button>
       <Button icon={FileText} disabled={blocked} onClick={()=>build('pdf')}>{busy==='pdf'?'Building PDF…':'Build Full Team PDF'}</Button>
       {pdf && <Button icon={Download} disabled={blocked} onClick={()=>build('download')}>Download Full Team PDF</Button>}
-      {reconcile && <Button icon={FileSpreadsheet} disabled={!!busy || !comparison.data?.new} onClick={()=>build('package')}>Export Reconciliation Schedule Package</Button>}
+
     </div>
     {busy && <p role="status">Preparing export for run #{run}…</p>}
     {failure && !options && <p role="alert">{failure} <Button onClick={reload}>Reload export center</Button></p>}

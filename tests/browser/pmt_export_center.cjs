@@ -22,6 +22,7 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
       await page.locator('[name=identifier]').fill(user)
       await page.locator('[name=password]').fill('test-password')
       await button('Sign in').click()
+      await button('Download Schedule').click()
       await run.selectOption('1')
     }
     const logout=async()=>{
@@ -46,6 +47,7 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
     await logout()
     await login('member')
     await page.reload()
+    await button('Download Schedule').click()
     await run.selectOption('1')
     await button('Download Full Team Excel').click()
     await page.getByText('3 of 15 columns selected').waitFor()
@@ -70,6 +72,7 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
     const fs=require('node:fs')
     const bytes=name=>fs.readFileSync(process.env.TEAM_TEST_OUTPUT+'/'+name+'.pdf')
     assert(bytes('team').equals(bytes('retained')))
+    await require('./open_tools.cjs')(page,'Reconciliation Schedule Exports')
     await save('Export Reconciliation Schedule Package','package.xlsx')
     const intercept = '**/published-schedules/1?variant=route-report&format=pdf*'
     let release

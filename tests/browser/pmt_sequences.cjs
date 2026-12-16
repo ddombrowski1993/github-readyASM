@@ -9,7 +9,11 @@ const assert=require('node:assert/strict')
  p.setDefaultTimeout(35000)
  const button=name=>p.getByRole('button',{name,exact:true})
  const label=name=>p.getByLabel(name,{exact:true})
- const select=()=>label('Preview technician').selectOption('1')
+ const select=async()=>{
+   await label('Preview technician').selectOption('1')
+   const panel=p.locator('summary').filter({hasText:'Advanced route editing'})
+   if(!await panel.evaluate(el=>el.parentElement.open)) await panel.click()
+ }
  async function operation(name,action){
    const [r]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/pmt-planning/'+name)),button(action).click()])
    const data=await r.json()

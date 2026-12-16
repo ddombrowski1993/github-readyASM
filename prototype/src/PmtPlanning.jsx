@@ -54,7 +54,7 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [exportRevision, refreshExports] = useState(0)
-  const [manage, setManage] = useState(Boolean(initialRun))
+  const [manage, setManage] = useState(Boolean(initialRun) && intent!=='download')
   const [rotation, setRotation] = useState(false)
   const [importing, setImporting] = useState(null)
   const [schedulePending, setSchedulePending] = useState(false)
@@ -63,6 +63,9 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
   const [scheduleFile, setScheduleFile] = useState(null)
   const [temporary, setTemporary] = useState(null)
   const [published, setPublished] = useState('')
+  const [priority,setPriority]=useState(false)
+  const [downloads,setDownloads]=useState(intent==='download')
+  React.useEffect(()=>{ if(published) focusSection('published-result') },[published])
   function savedPlan(id) {
     const run = String(id)
     setPublished(run)
@@ -73,20 +76,23 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
   return <><h1>PMT Scheduler</h1>
     <nav className="directory-tabs" aria-label="PMT schedule sections">
       <Button onClick={()=>focusSection('create')}>Create Schedule</Button>
+      {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Schedule Changes</Button>}
       {enabled('Published schedules') && <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button>}
       {enabled('Carryover & Backlog') && <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>}
-      {enabled('Published schedules') && <Button onClick={()=>focusSection('pmt-downloads')}>Download Schedule</Button>}
+      {enabled('Published schedules') && <Button onClick={()=>downloads?focusSection('pmt-downloads'):setDownloads(true)}>Download Schedule</Button>}
     </nav>
-    <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
-      action={<div className="help-actions"><Button variant="primary" onClick={() => {
+    <details className="extra-tools" open={manage || !!assigning || !!importing || rotation}>
+      <summary>Advanced tools · imports, published route editing and rotation</summary>
+      <div className="help-actions"><Button onClick={() => {
         if (manage) rememberRun('')
         setManage(!manage)
       }}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
         {enabled('PMT assignment import') && <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>}
         {enabled('PMT schedule import') && <Button onClick={() => setImporting(!importing)}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>}
         {enabled('Carryover & Backlog') && <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>}
-        {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Schedule Changes</Button>}</div>} />
-    {published && <div className="filterbar">
+      </div>
+    </details>
+    {published && <div id="published-result" role="status" className="filterbar">
       <strong>Saved plan #{published}</strong>
       {enabled('Published schedules') && <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>}
       {enabled('Published schedules') && enabled('equipment') &&
@@ -108,6 +114,10 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
     {manage && <Suspense fallback={<Pending />}><PmtManage onPlanChanged={()=>refreshExports(value=>value+1)} key={revision} workspace={workspace} navigate={navigate}
       layers={data?.technicians || []} receivers={data?.receivers || []} initialRun={initialRun} route={route}
       rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
+    {downloads && enabled('Published schedules') && <Suspense fallback={<Pending/>}>
+      <PmtExportCenter focus key={[workspace,initialRun,revision,exportRevision,manage].join(':')} workspace={workspace}
+        managing={manage} initialRun={initialRun} onExpired={onExpired}/>
+    </Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {enabled('PMT assignment import') && temporary ? <>
       <Panel title="Temporary assignment draft" subtitle="The workbook is used only while you stay on this page. Reloading clears the temporary draft.">
@@ -119,13 +129,10 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder workspace={workspace} area={area} resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
-      {enabled('Carryover & Backlog') && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
-        refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}
-    </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
-    {enabled('Published schedules') && <Suspense fallback={<Pending/>}>
-      <PmtExportCenter focus={intent==='download'} key={[workspace,initialRun,revision,exportRevision,manage].join(':')} workspace={workspace}
-        managing={manage} initialRun={initialRun} onExpired={onExpired}/>
-    </Suspense>}
+      {enabled('Carryover & Backlog') && <details className="extra-tools" onToggle={event=>{if(event.currentTarget.open)setPriority(true)}}><summary>Carryover priority route</summary>{priority && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
+        refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}</details>}
+    </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p>
+      <Button destination="Areas & Maps" onClick={()=>navigate('Areas & Maps','',{layer:'pmt'})}>Assign PMT stores</Button></Panel>}
   </>
 }
 
@@ -208,7 +215,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   const [publication, setPublication] = useState('new-cycle')
   const choice = publications[publication]
   const [target, setTarget] = useState(10)
-  const [useSaved, setUseSaved] = useState(false)
+  const [useSaved, setUseSaved] = useState(()=>data.technicians.some(row=>row.saved_target!=null) && data.technicians.every(row=>row.saved_target==null || validTarget(row.saved_target)))
   const [disabled, setDisabled] = useState([])
   const [receiverIds, setReceiverIds] = useState([])
   const [stores, setStores] = useState({})
@@ -216,6 +223,12 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
   const [draft, setDraft] = useState(null)
   const reviewAnchor = React.useRef(null)
+  React.useEffect(()=>{
+    if(draft && reviewAnchor.current) {
+      reviewAnchor.current.focus({preventScroll:true})
+      reviewAnchor.current.scrollIntoView({block:'start'})
+    }
+  },[!!draft])
   const [generating, setGenerating] = useState(false)
   const [review, setReview] = useState(null)
   const [edits, setEdits] = useState([])
@@ -487,10 +500,10 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     recipe:draft && {...draftParameters(),...ordering,edits}, version:draft?.draft_version,start,end
   },['targets','draft','months','routes',draft?.unscheduled.length && 'unscheduled',draft?.owner_changes.length && 'owner_changes'],
   !!draft && !busy && !pendingRoute && !editorOpen && !editorDirty && !changedStore, temporary ? request : null)
-  return <Panel id="create" title="Build draft" help="Select the planning period and technicians, generate stops and review overflow. For example, reverse one route and compare estimated miles. A saved draft can flag competing work. Only confirmed publication changes the schedule." action={draft && <Button variant="primary" onClick={() => {
+  return <Panel id="create" title="1. Configure your PMT schedule" help="Select the planning period and technicians, generate stops and review overflow. For example, reverse one route and compare estimated miles. A saved draft can flag competing work. Only confirmed publication changes the schedule." action={draft && <Button variant="primary" onClick={() => {
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
-  }}>Review draft schedule</Button>} subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
+  }}>Review draft schedule</Button>} subtitle="Choose months and check the included technicians. All assigned stores start released. Changes clear the preview.">
     {resumeRequested && !savedRoute && !draft && <p role="status">No saved route draft is available. Check current assignments before generating.</p>}
     {savedRoute && <div className="filterbar">
       <strong>Saved route draft · {savedRoute.inputs.start} – {savedRoute.inputs.end}</strong>
@@ -506,23 +519,32 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     <form onSubmit={submit}>
       <fieldset disabled={busy || !!pendingRoute || editorDirty} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="inline-edit">
-        <label>Start month<input type="month" value={start} required onChange={event => { setStart(event.target.value); invalidate() }} /></label>
+        <label>Start month<input type="month" value={start} required onChange={event => { setStart(event.target.value); if(event.target.value>end) setEnd(event.target.value); invalidate() }} /></label>
         <label>End month<input type="month" value={end} required onChange={event => { setEnd(event.target.value); invalidate() }} /></label>
         <label>Default monthly target<input type="number" min="1" max="60" value={target} required
-          onChange={event => { setTarget(event.target.value); invalidate() }} /></label>
+          onChange={event => { setTarget(event.target.value); setUseSaved(false); invalidate() }} /></label>
+        <label className="checkbox-row"><input type="checkbox" checked={useSaved}
+          onChange={event => { setUseSaved(event.target.checked); invalidate() }} />Use saved technician targets</label>
+        <small>Editing the default switches off saved targets for this draft. Individual overrides still apply.</small>
+      </div>
+      <details className="extra-tools">
+        <summary>Advanced scheduling options · {direction} · {mode}
+          {mode==='Workdays with a stop limit' && ' · '+dailyLimit+' per day'}
+          {' · Skip '+(['weekends','holidays','PTO / call-off'].filter((_,i)=>[options.avoid_weekends,options.avoid_holidays,options.avoid_pto][i]).join(', ') || 'no dates')}
+        </summary>
+      <div className="inline-edit">
         <Select label="Default route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
         <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />
         {mode === 'Workdays with a stop limit' && <label>Stores per workday<input type="number" min="1" max="60"
           required value={dailyLimit} onChange={event => { setDailyLimit(event.target.value); invalidate() }} /></label>}
       </div>
       <div className="inline-edit">
-        <label className="checkbox-row"><input type="checkbox" checked={useSaved}
-          onChange={event => { setUseSaved(event.target.checked); invalidate() }} />Use saved technician targets</label>
         {Object.entries({ avoid_weekends: 'Avoid weekends', avoid_holidays: 'Avoid holidays', avoid_pto: 'Avoid PTO / call-off' }).map(([key, label]) =>
           <label className="checkbox-row" key={key}><input type="checkbox" checked={options[key]}
             onChange={event => { setOptions({ ...options, [key]: event.target.checked }); invalidate() }} />{label}</label>)}
       </div>
       {!!homeBased.length && <p className="thresholds">Home-Based orders each month by distance from home for single-store days. Next-Closest starts from home and continues from the last store. Farthest release fills earlier months with distant stores first. Imported carryover keeps priority.</p>}
+      </details>
       {!!missingHome.length && <p role="alert">Missing starting coordinates for {missingHome.map(row => row.name).join(', ')}. {temporary ? 'Check the workbook home sheet' : 'Open Missing home locations'} or choose a different route.</p>}
       <h3>Technicians and released stores · {selected.length} of {data.technicians.length} selected</h3>
       <p>Expand a technician to change who is included, override a monthly target or choose which assignments to release.
@@ -575,10 +597,11 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       <CycleCapacity months={months} rows={capacity} missingRelease={missingRelease} />
       <div className="inline-edit">
         <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>{generating ? 'Generating draft…' : 'Generate draft'}</Button>
-        {!temporary && <>
+        {!temporary && <details className="extra-tools">
+          <summary>Update employee targets</summary>
           <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
           <Button type="button" disabled={busy || !targetsValid || !confirm} onClick={saveTargets}>Save monthly targets</Button>
-        </>}
+        </details>}
       </div>
       </fieldset>
     </form>
@@ -586,7 +609,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     {notice && <p role="status">{notice}</p>}
     {draft && <>
       <div ref={reviewAnchor} tabIndex={-1} className="filterbar" aria-label="Generated draft summary">
-        <b>Draft · {start} – {end}</b>{reports.action('draft')}
+        <b>2. Review draft · {start} – {end}</b>{reports.action('draft')}
         <span>{capacity.length} technicians</span>
         <span>{capacity.reduce((sum,row) => sum + row.assigned_stores,0)} released</span>
         <span>{draft.draft.length} scheduled</span><span>{draft.unscheduled.length} unscheduled</span>
@@ -671,13 +694,14 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         discard={()=>{setEditorDirty(false);setEditorOpen(false)}} /></div>}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
       {!!draft.draft.length && !editorOpen && !editorDirty && !temporary?.changed && <><div className="inline-edit">
+        <h3>3. Publish schedule</h3>
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
         }} /></label>
         <Select label="How do you want to publish?" disabled={busy || !!draft.owner_changes.length} value={publication}
           options={Object.entries(publications).map(([value, item]) => ({ value, label: item.label }))}
           onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
-        <Button onClick={() => publish(false)} disabled={busy || !!changedStore}>{choice.review}</Button>
+        <Button variant={review?"secondary":"primary"} onClick={() => publish(false)} disabled={busy || !!changedStore}>{choice.review}</Button>
       </div><p className="thresholds">{choice.description}</p></>}
       {review && <Panel title={choice.review} help="Compare the overlap actions before confirming. Add Missing Stops preserves existing work. Replace Unfinished Stops also supersedes omitted visits for the selected technicians and period. Start a New Cycle checks assignments and archives reviewed unfinished overlaps. For example, cancel and rescan if another technician already covers a proposed visit. Completed visits stay protected." subtitle={effectiveName + ' · ' + start + ' to ' + end}>
         {!!review.coverage.length && <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />}
@@ -987,6 +1011,7 @@ function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], 
   const owner = row => String(row.employee_id ?? row[technicianField])
   const names = new Map(rows.map(row => [owner(row), row[technicianField]]))
   const selectedOwner = sequence?.pending ? String(sequence.pending.employee_id) : names.has(technician) ? technician : ''
+  const [routeTools,setRouteTools]=useState(!!sequence?.pending)
   function chooseOwner(id) {
     setTechnician(id); setFirst(''); setLast(''); setHidden([]); setHighlight(null)
     if (!sequence?.pending) return
@@ -1075,9 +1100,10 @@ function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], 
       </>}
       {!sequence?.pending && <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>}
     </div>
-    {sequence && selectedOwner && <PmtSequence monthly={monthly} key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
+    {sequence && selectedOwner && <details className="extra-tools" open={routeTools || !!sequence.pending} onToggle={event=>setRouteTools(event.currentTarget.open)}><summary>Advanced route editing · reverse, restore or customize</summary>
+      <PmtSequence monthly={monthly} key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
       target={sequence.targets.find(row=>String(row.employee_id)===selectedOwner)?.monthly_target}
-      choice={sequence.choices.find(row=>String(row.employee_id)===selectedOwner)}/>}
+      choice={sequence.choices.find(row=>String(row.employee_id)===selectedOwner)}/></details>}
     {sequence && !selectedOwner && <p>Choose a technician to review the full cycle, reverse the route or set a custom order.</p>}
     {!sequence?.pending && <>
     {months && <>

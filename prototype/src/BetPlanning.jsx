@@ -447,6 +447,12 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
             onChange={e => setCrew(e.target.value)} /></label>
           <label className="select-control">Stores per day <input required type="number" min={1} max={40} value={settings.capacity}
             onChange={e => setting('capacity', e.target.value)} /></label>
+        </div>
+        <details className="extra-tools">
+          <summary>Advanced BET options · {manual?'Manual route':directionName(settings.direction)} · {settings.weekdays.join(', ')||'Select work days'}
+            {!manual && settings.include_unassigned?' · Include unassigned':''}{settings.exclude_completed?' · Skip completed':' · Include completed'}
+          </summary>
+        <div className="filterbar">
           <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
             options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />
         </div>
@@ -464,6 +470,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
               setOrders({}); setting('exclude_completed', e.target.checked)
             } }} /> Exclude stores marked completed</label>
         </div>
+        </details>
         <p>{area?.city || teamName} · Crew of {crew}. Stores per day sets the capacity for the entire crew.</p>
         <BetCapacity path={path} settings={settings} team={selectedTeam} revision={revision} onExpired={onExpired} />
         {editing && <p role="status">Apply or discard the pending stop edits before generating your draft.</p>}

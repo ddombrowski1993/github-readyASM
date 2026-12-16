@@ -14,6 +14,7 @@ const assert=require('node:assert/strict')
  await p.locator('[name=identifier]').fill(user)
  await p.locator('[name=password]').fill('test-password')
  await button('Sign in').click()
+ await require('./open_tools.cjs')(p,'Advanced tools ·')
  await button('Manage published routes').click()
  if(user==='member'){
  await button('Show active route').click()

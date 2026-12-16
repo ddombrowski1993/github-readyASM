@@ -13,6 +13,9 @@ export default function ScheduleSteps({service, draft, initialRun, navigate}) {
   React.useEffect(()=>{
     if(initialRun) focusSection('published')
   },[])
+  React.useEffect(()=>{
+    if(draft) focusSection('review')
+  },[!!draft])
   return <>
     <h1>{service} Scheduler</h1>
     <nav className="directory-tabs" aria-label={service+' schedule sections'}>

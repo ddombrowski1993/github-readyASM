@@ -26,7 +26,7 @@ Dashboard already supports dismissal. Keep it and simplify the next action. Atte
 - [x] Checkpoint, production system inventory and baseline review
 - [x] Setup, directories, maps
 - [x] Scheduling, publication, exports, reconciliation and backlog
-- [ ] Empty workspace, over 400 stores, advanced journeys and regressions
+- [x] Empty workspace, over 400 stores, advanced journeys and regressions
 - [ ] Written guidance and scripts
 - [ ] Compare narration samples before capture
 - [ ] Verify and register replacements individually, retain existing assets until verified
@@ -42,3 +42,9 @@ On the same Chromium viewport the clean store preview fell from 34 inputs/select
 - [x] PMT, BET, Calibration, publication, on-demand PMT exports, history and evidence guidance. Auto-focus saves the review jump (7 to 6 actions). Import drops from 4 actions to 3. Employee entry, map confirmation, service publication and PDF checks keep their safety steps. PMT uses valid saved targets by default and shows effective values. Uncheck to use the common target. No scheduling algorithm or schema changes.
 - [x] Disposable empty and 426-store journeys passed through export. The first added Maya Reed and assigned mapped stores. The second scanned an existing six-store list, saved an employee edit, reassigned one store and published. Neither opened advanced tools.
 - [x] All ten revised browser replays passed, including bulk boundaries, planning isolation, rollback, reverse and custom routes, edits, specialist exports, reporting imports, repair and carryover. A route disclosure initially closed after applying a reversal. Fixed and replayed. Reran the detached scenario control with a stable locator and repeated reconciliation against a fixed build.
+
+### Verification checkpoint
+
+The targeted data and permissions suite passed 91 tests. Sixteen selected browser cases passed across runs after updating disclosure navigation and fixing roster visibility on return and the default target interaction. They covered setup, store and employee imports, employee lifecycle, navigation, global and hybrid controls, all disabled, scenarios, carryover review, PMT lifecycle and route sequences, BET, Calibration, full-team exports and reconciliation. The route sequence test exercises March and April with two stops per month, draft persistence and marker filtering. The initial run revealed that saved targets could override an explicit change to the default. Editing that field now visibly switches off saved targets in this draft. The production build passed with Vite's existing chunk size advisory.
+
+Audio audition used the same brief script across Piper Lessac and Kokoro af_heart, af_bella and am_michael. The original took 11.6 seconds, Heart 12.3, Bella 12.2 and Michael 13.1 at the comparison settings. Local speech recognition recovered Field Planner, PMT, BET and CODO on Heart. The abbreviation ASM was ambiguous on the new voices, so say area service manager. Use Heart at 0.93 speed with short sentences and level matching. These measurements and recognition checks do not replace listener feedback on voice preference.

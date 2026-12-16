@@ -467,7 +467,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
     path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
     rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
-  <details className="extra-tools">
+  <details className="extra-tools" open={rosterOpen || !!editor || showHistory || showRebalance || showAuto}>
     <summary>Advanced territory tools · boundaries, teams, history and workbooks</summary>
     <div className="map-selection">
       <Button disabled={Boolean(editor)||teamDrawing} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>

@@ -410,6 +410,11 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
             : <p>End date <strong>{end || '—'}</strong></p>}
           <Field label="Stores per day" type="number" required min={1} max={10} value={settings.capacity} onChange={e => set('capacity', e.target.value)} />
         </div>
+        <details className="extra-tools">
+          <summary>Advanced Calibration options · {settings.basis} · {settings.direction} · {settings.weekdays.join(', ')||'Select work days'}
+            {settings.basis===manual && ' · '+[settings.location,settings.latitude,settings.longitude].filter(Boolean).join(' ')}
+            {settings.basis===base && ' · '+[settings.base_city,settings.base_state].filter(Boolean).join(' ')}
+          </summary>
         <div className="filterbar">
           <Select label="Routing start" options={options.data.bases} value={settings.basis} onChange={value => set('basis', value)} />
           <Select label="Route direction" options={options.data.directions} value={settings.direction} onChange={value => set('direction', value)} />
@@ -430,6 +435,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
             checked={settings.weekdays.includes(day)} onChange={e => set('weekdays', e.target.checked
               ? [...settings.weekdays, day] : settings.weekdays.filter(value => value !== day))} /> {day}</label>)}
         </div></fieldset>
+        </details>
         <Button type="submit" variant="primary" disabled={busy || !settings.weekdays.length || !end}>Generate Calibration draft</Button>
         </fieldset>
       </form>}

@@ -27,6 +27,7 @@ const origin = 'http://127.0.0.1:' + port
  await label('Schedule period').selectOption('custom')
  await label('End date').fill('2027-01-15')
  await label('Stores per day').fill('2')
+ await require('./open_tools.cjs')(p,'Advanced Calibration options')
  await label('Routing start').selectOption('Assigned Base City')
  await label('Route direction').selectOption('closest to start')
  await button('Generate Calibration draft').click()

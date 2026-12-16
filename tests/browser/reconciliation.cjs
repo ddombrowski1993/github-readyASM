@@ -17,6 +17,7 @@ const origin = 'http://127.0.0.1:' + port
  await p.locator('[name=identifier]').fill(user)
  await p.locator('[name=password]').fill('test-password')
  await button('Sign in').click()
+ await require('./open_tools.cjs')(p,'Advanced tools ·')
  await button('Manage published routes').waitFor()
 
  const comparison = p.locator('a[href^="/legacy/PMT_Monthly_Scheduler?"]').last()
@@ -96,8 +97,10 @@ const origin = 'http://127.0.0.1:' + port
  await button('Apply selected changes').click()
  await p.getByText(/1 stops transferred/).waitFor()
  await loaded()
+ await require('./open_tools.cjs')(p,'Schedule history, snapshots')
  await label('Old schedule snapshot').selectOption({index:1})
  }
+ await require('./open_tools.cjs')(p,'Schedule history, snapshots')
  await download('Export updated schedule')
  await download('Reconciled schedule package')
  if(user==='admin')await button('Switch to dark mode').click()
@@ -109,6 +112,7 @@ const origin = 'http://127.0.0.1:' + port
  await button('Schedule health').waitFor()
  assert.equal(await label('Published PMT plan').inputValue(),'1')
  await button('Reconcile assignments').click()
+ await require('./open_tools.cjs')(p,'Schedule history, snapshots')
  await button('Full schedule exports').click()
  await label('Schedule run').waitFor()
  assert.equal(await label('Schedule run').inputValue(),'1')
