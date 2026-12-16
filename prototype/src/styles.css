@@ -544,3 +544,11 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
   .store-scope{width:100%}
   .store-scope .select-control{display:grid;grid-template-columns:minmax(0,1fr)}
 }
+
+.extra-tools { margin-block: .65rem; min-width: 0; max-width: 100% }
+.extra-tools > summary { cursor: pointer; font-size: .91rem; color: var(--text, inherit); font-weight: 650; padding: .65rem .8rem; background: #768ba51a; border-radius: 6px; overflow-wrap: anywhere }
+.extra-tools[open] > summary { margin-bottom: .75rem }
+.setup-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: .75rem }
+.setup-shortcuts > div { display: grid; grid-template-rows: auto 1fr auto; gap: .65rem; padding: .85rem; border: 1px solid #8595ad66; border-radius: 8px }
+.setup-shortcuts [aria-current] { border-color: #149971 }
+.setup-shortcuts span { font-size: .87rem }

@@ -261,12 +261,12 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
-  async function scan(sheet = '', columns = {}, format, apply = false, page = null) {
-    if (!file || busy || pending || (apply && (receipt || result))) return
+  async function scan(sheet = '', columns = {}, format, apply = false, page = null, source = file) {
+    if (!source || busy || pending || (apply && (receipt || result))) return
     if (!format && !page) {setResult(null);setReceipt(null)}
     setBusy(true)
     setError('')
-    const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
+    const params = new URLSearchParams({ name: source.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
     if (page) params.set('page', page)
     if ((apply || format === 'replacement') && replace && preview.replacement) {
       params.set('replacement_version', preview.replacement.version)
@@ -284,7 +284,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       }
     }
     const path = base + (apply ? '/apply?' : '/preview?') + params
-    const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: source }
     try {
       if (format) {
         const response = await fetch('/api/' + path, options)
@@ -334,13 +334,14 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   return <Panel title={title + ' workbook review'} help="Map the columns and review matched records first. Fill missing fields only preserves existing values. Use uploaded values when correcting a field such as a ZIP code. Review any proposed removals separately before confirming replacement. Preview leaves live records unchanged." action={<Button onClick={()=>{
     if(!file || result || receipt || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
   }} disabled={busy}>Close workbook review</Button>}>
-    <p>Choose a file → Scan and select a sheet → Review column mapping and proposed changes → Confirm import → Check results</p>
+    <p>Choose a CSV or Excel file. {employees?'Include employee names.':'Include a store number for each location. Add an address or coordinates for mapping.'} Review the preview before importing.</p>
     {pending && <div role="status">{busy?'Checking import…':'Import outcome unknown. Check before retrying.'}
       <Button disabled={busy} onClick={reconcile}>Check import result</Button></div>}
     {receipt && <p role="status">Import confirmed · {receipt.created} created · {receipt.updated} updated · {receipt.skipped} skipped · {receipt.errors} errors · {receipt.review} review notes. Check the directory before another import.</p>}
     {preview && !result && !receipt && !pending && <p>Preview only. Import {record}s saves the reviewed changes in this workspace.</p>}
     {patternError && <p role="alert">{patternError}</p>}
     {recoveryNotice && <p role="status">{recoveryNotice}</p>}
+    <details className="extra-tools"><summary>Advanced import tools{replace?' · Replacement selected':''}</summary>
     {library?.storage === 'database' && <RecoverLibrary base={base} busy={busy} setBusy={setBusy} setMessage={setRecoveryNotice}
       onExpired={onExpired} refresh={() => setPatternRevision(value => value + 1)} />}
     {library?.storage === 'temporary' && <p role="status">Saved mappings are temporary. Back them up before a server restart.</p>}
@@ -355,16 +356,26 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <p>Leave replacement off to add or update stores. For a complete new territory list, select replacement and scan the workbook to review removals before saving.</p>
       <label><input type="checkbox" checked={replace} disabled={busy || !!pending || !!result || !!receipt} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>
     </div>}
+    </details>
     <div className="filterbar">
       <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy || !!pending}
-        onChange={event => selectFile(event.target.files[0] || null)} /></label>
+        onChange={event => {
+          const source=event.target.files[0] || null
+          selectFile(source)
+          if(source) scan('',{},undefined,false,null,source)
+        }} /></label>
       {!employees && <Button disabled={busy || !!pending} onClick={loadBundled}>Load bundled store list</Button>}
-      <Button variant="primary" disabled={!file || busy || !!pending} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
+      {busy && <span role="status">Processing workbook…</span>}
+      {file && !busy && !result && !receipt && <Button disabled={!!pending} onClick={() => scan()}>Scan workbook</Button>}
       <a className="button secondary" href={'/api/' + base + '/template'}>Download {record} template</a>
     </div>
     {file && <p>Selected file <strong>{file.name}</strong></p>}
     {error && <p role="alert">{error}</p>}
-    {preview && <>
+    {result && <>
+      <ImportResults result={result} employees={employees} />
+      <Button onClick={onClose}>Return to directory</Button>
+    </>}
+    {preview && !result && !receipt && <>
       <div className="filterbar"><Select label={'Detected ' + record + ' sheet'} value={preview.sheet} disabled={busy}
         options={preview.sheets.filter(sheet => sheet.usable).map(sheet => sheet.name)} onChange={sheet => scan(sheet)} />
         <span>Header row {preview.header_row}</span></div>
@@ -372,11 +383,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <details open={preview.uncertain.length > 0 || !preview.identity_mapped}>
         <summary>Column detection · {preview.columns.length} columns</summary>
         <p>These are the original suggestions. Advanced mapping and protected assignment headers determine the final preview.</p>
-        {preview.uncertain.length > 0 && <p role="alert">Check ambiguous or low-confidence matches for {preview.uncertain.map(label).join(', ')}.</p>}
+        {preview.uncertain.length > 0 && <p role="alert">Verify {preview.uncertain.map(label).join(', ')}. Use Advanced column mapping to correct uncertain matches.</p>}
         <PreviewTable rows={preview.detection} />
       </details>
-      <details key={preview.sheet} open={!preview.identity_mapped || preview.uncertain.length > 0 ||
-        (!employees && ['assigned_pmt', 'assigned_brand', 'assigned_calibration'].some(field => !preview.mapping[field]))}>
+      <details key={preview.sheet} open={!preview.identity_mapped}>
         <summary>Advanced column mapping</summary>
         <div className="filterbar">
           <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
@@ -444,7 +454,8 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           onClick={() => scan(preview.sheet, mapping, format)}>Download review {format === 'xlsx' ? 'Excel' : 'CSV'}</Button>)}</div>
         <PreviewTable rows={preview.review} />
       </>}
-      <h3>Import settings</h3>
+      <h3>Confirm import</h3>
+      <p>{mode==='fill_missing'?'Fill blanks and preserve existing values.':'Uploaded values will update existing fields.'} {replace && 'Replacement also deactivates absent stores.'}</p>
       {geocode && <p role="status">Missing locations may require external address lookups. Large uploads can take longer.</p>}
       {!employees && preview.locked.length > 0 && <p>Assignment columns · {preview.locked.map(label).join(', ')}</p>}
       <div className="filterbar">
@@ -477,7 +488,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <Button variant="primary" disabled={busy || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
-      {result && <ImportResults result={result} employees={employees} />}
+
     </>}
   </Panel>
 }

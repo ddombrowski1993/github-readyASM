@@ -63,6 +63,7 @@ const origin = 'http://127.0.0.1:' + port
  await button('Save employee').click()
  await edit()
  assert.equal(await label('Monthly PMT store target').inputValue(),'8')
+ await require('./open_tools.cjs')(p,'Additional information ·')
  await label('Truck number').fill('T'+width)
  await button('Save employee').click()
  await button('Save employee').waitFor({state:'hidden'})

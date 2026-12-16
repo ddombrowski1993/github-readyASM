@@ -25,9 +25,11 @@ const origin = 'http://127.0.0.1:' + port
  const number={member:'3001',manager:'3002',admin:'3003'}[user]
  const row=number+',Sample '+user+',Dallas,TX,32.9,-96.8\n'
  async function scan(header='Store Number'){
-   await button('Review store workbook').click()
+   await button('Import Stores').click()
    await label('Store workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from(header+',Store Name,City,State,Latitude,Longitude\n'+row+row)})
-   await button('Scan workbook').click()
+   const advanced=p.getByText('Advanced column mapping',{exact:true})
+   await advanced.waitFor()
+   if(!await label('Mapping name').isVisible()) await advanced.click()
    await label('Mapping name').waitFor()
  }
  await button('ASM Ownership').click()
@@ -53,7 +55,7 @@ const origin = 'http://127.0.0.1:' + port
    await button('Import stores').click()
    await p.getByRole('region',{name:'Import results'}).waitFor()
    await p.reload()
-   await button('Review store workbook').waitFor()
+   await button('Import Stores').waitFor()
    assert.deepEqual(errors,[])
    await p.close()
    continue
@@ -100,7 +102,7 @@ const origin = 'http://127.0.0.1:' + port
    const report=p.getByRole('region',{name:'Import results'})
    await report.getByText('Import details').click()
    await report.getByText('Duplicates').waitFor()
-   assert(await button('Import stores').isDisabled())
+   assert.equal(await button('Import stores').count(),0)
  }
  await p.reload()
  await p.getByRole('row').filter({hasText:'Sample '+user}).getByRole('button',{name:'Edit'}).click()
@@ -110,6 +112,7 @@ const origin = 'http://127.0.0.1:' + port
  await cell.waitFor()
  await p.reload()
  await cell.waitFor()
+ await require('./open_tools.cjs')(p,'More filters')
  await label('City').selectOption('Dallas')
  await label('Search stores…').fill(number)
  await p.getByText('1 results',{exact:true}).waitFor()

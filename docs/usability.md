@@ -1,0 +1,44 @@
+# Simplification and training checklist
+
+## Baseline before implementation
+
+Clean branch field-planner-2.0 and origin at 8850b60867859068e420f1caccc0137503c29d02, verified local checkpoint checkpoint/usability-8850b60. Preserve this version of scripts/training and all eleven masters. Use the existing disposable Postgres browser fixture only. The original studio uses Playwright, a Chromium compositor stream, Piper, timed PCM, H.264/AAC, WebVTT and a metadata-driven player. Pause capture until verification.
+
+Replayed Lake District browser actions without capture at 1280 × 640. Counts below include controls throughout main, even below the fold. They measure visible DOM controls at a specific point, not how many clicks are required. Action comparisons count a click, field entry, file selection or dropdown choice once, excluding scrolling, waits, checks and authentication. The examples start on the specified page and use valid defaults unless noted.
+
+| Workflow | Before | Finding and planned change |
+|---|---|---|
+| Setup | Eight steps plus service choice | Service choice and guide position compete with actual readiness. Lead with four direct actions using selected-service data. Retain detailed help, exit and resume. |
+| Stores | 4 actions to open, choose, scan, import. Clean preview with 34 inputs/selects, 2706 px page | Two upload entrances, mapping opens for absent optional ownership fields, replacement before file. Scan on file choice, show exceptions and keep confirmation. |
+| Employees | 4 actions for add, first, last, save with default role. New form 22 inputs/selects | Truck and contact fields compete with routing. Keep role-dependent fields, collapse optional data. Existing folding and cancellation protect edits. |
+| Assignments | 5 actions for marker, selection, recipient, preview, confirm. PMT map 37 buttons, 1940 px | Workbooks and boundary tools separate selection from recipient. Move review beside selection. Keep preview and confirmation. Scenario copy replay encountered a transient detached element, check independently. |
+| PMT | Change two months, generate, jump to review, review new cycle, confirm, publish. 7 actions. Setup with 16 buttons and 13 inputs/selects | The lesson also cycles through five route choices and a manual rebuild. Those choices are optional. Isolate scheduling rules, move focus on generation and expose monthly targets. |
+| BET | Team, first and last dates, generate, confirm, publish with defaults. 18 inputs/selects after choosing team | Keep daily limit and weather risks. Separate manual routing and exclusions. |
+| Calibration | Technician, start, custom period, end, generate, confirm and publish | Keep technician and dates first. Summarize routing and workdays. |
+| Published schedules | PMT scheduler to published runs in one transition. Full team PDF takes build then download | Stacked exports, route edits and comparisons. Put standard downloads first. Keep version checks. |
+| Reconciliation | Select run, scope and scan before selecting repairs | Distinguish reporting evidence from assignment conflict repair. Keep explicit review before applying. |
+| Carryover | Choose technician and evidence, review priority, then preview future route | Separate work orders from stores and avoid automatic rescheduling. |
+
+Dashboard already supports dismissal. Keep it and simplify the next action. Attendance exports compete with availability. Weather already explains missing forecasts. Equipment, work order analytics and GPS have interdependent scopes and diagnostics. Preserve evidence and defer redesign of those filters. Reports already separates findings and details. Manager scope, account controls and destructive settings should retain explicit selection and safeguards. Help needs level separation and refreshed task links.
+
+## Resume in order
+
+- [x] Checkpoint, production system inventory and baseline review
+- [x] Setup, directories, maps
+- [x] Scheduling, publication, exports, reconciliation and backlog
+- [ ] Empty workspace, over 400 stores, advanced journeys and regressions
+- [ ] Written guidance and scripts
+- [ ] Compare narration samples before capture
+- [ ] Verify and register replacements individually, retain existing assets until verified
+- [ ] Production build, desktop and mobile playback, regression results, parity and branch sync
+
+The empty setup and scenario regression tests both passed on the baseline. The calibration date form had 14 inputs/selects, the carryover priority apply view 25 and the conflict comparison 17. The measured paths include advanced tools exercised for regression coverage.
+
+### Revised journeys
+
+On the same Chromium viewport the clean store preview fell from 34 inputs/selects to 6, employee creation from 22 to 17, the PMT assignment map from 37 buttons to 27, PMT generation from 13 inputs/selects to 4, BET from 18 to 7 and Calibration from 14 to 5. The store detector actually flags some optional assignment columns and coordinates as uncertain even with literal headers. Preserve that warning and show detection results, with manual overrides one disclosure away. These are screen counts, not speed claims.
+
+- [x] Four-step setup, one import entrance, automatic preview, optional employee details, selected-store review before territory controls.
+- [x] PMT, BET, Calibration, publication, on-demand PMT exports, history and evidence guidance. Auto-focus saves the review jump (7 to 6 actions). Import drops from 4 actions to 3. Employee entry, map confirmation, service publication and PDF checks keep their safety steps. PMT uses valid saved targets by default and shows effective values. Uncheck to use the common target. No scheduling algorithm or schema changes.
+- [x] Disposable empty and 426-store journeys passed through export. The first added Maya Reed and assigned mapped stores. The second scanned an existing six-store list, saved an employee edit, reassigned one store and published. Neither opened advanced tools.
+- [x] All ten revised browser replays passed, including bulk boundaries, planning isolation, rollback, reverse and custom routes, edits, specialist exports, reporting imports, repair and carryover. A route disclosure initially closed after applying a reversal. Fixed and replayed. Reran the detached scenario control with a stable locator and repeated reconciliation against a fixed build.

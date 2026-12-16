@@ -145,6 +145,7 @@ const pages = [
         ['PMT Monthly Scheduler','Carryover & Backlog','Carryover & Backlog'],
       ]){
         await page.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?workspace=3&page='+encodeURIComponent(source))
+        if(source==='Published schedules') await require('./open_tools.cjs')(page,'Manage schedule ·')
         await page.locator('main').getByRole('button',{name:action,exact:true}).first().click()
         await page.waitForURL(url=>url.searchParams.get('page')===id)
         await page.locator('main h1,main h2').first().waitFor()

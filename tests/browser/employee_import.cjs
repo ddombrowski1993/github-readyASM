@@ -24,10 +24,9 @@ const origin = 'http://127.0.0.1:' + port
  }
  const name='Imported '+user
  async function scan(header='Employee Name'){
-   await button('Review employee workbook').click()
+   await button('Import Employees').click()
    await label('Employee workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',
      buffer:Buffer.from(header+',Employee Number,Phone\n'+name+',E'+width+',555-0141\n')})
-   await button('Scan workbook').click()
    const mapping=p.locator('details').filter({has:p.locator('summary',{hasText:'Advanced column mapping'})})
    await mapping.waitFor()
    if(!await mapping.evaluate(d=>d.open))await mapping.locator(':scope > summary').click()

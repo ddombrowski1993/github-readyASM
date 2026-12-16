@@ -4,6 +4,7 @@ const fs = require('node:fs/promises')
 module.exports = async function checkMappingBackup(page, user, record) {
   const button = name => page.getByRole('button',{name,exact:true})
   const label = name => page.getByLabel(name,{exact:true})
+  await page.getByText('Advanced import tools',{exact:true}).click()
   const [download] = await Promise.all([page.waitForEvent('download'),button('Back up saved mappings').click()])
   const bytes = await fs.readFile(await download.path())
   const saved = JSON.parse(bytes)

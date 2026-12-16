@@ -213,13 +213,6 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
         defaultValue={row?.monthly_pmt_store_target ?? 10} disabled={role!=='PMT'} required /></label>
       {role!=='PMT' && <input type="hidden" name="monthly_pmt_store_target" value={row?.monthly_pmt_store_target ?? 10}/>}
     </div>
-    <h3>Contact and equipment</h3>
-    <div className="filterbar">
-      <Inputs fields={contact} row={row} />
-      <label className="select-control">Hire date<input name="hire_date" type="date" defaultValue={row?.hire_date || ''} /></label>
-      <Select label="Drop ship store" value={store} onChange={setStore}
-        options={[{ label: 'No drop ship store', value: '' }, ...data.stores]} />
-    </div>
     {role === 'Calibration' && <>
       <h3>Calibration routing base</h3>
       <div className="filterbar">
@@ -237,12 +230,24 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
       <Button type="submit" value="locate" formNoValidate disabled={busy}>Find home coordinates</Button>
       <label><input type="checkbox" name="geocode" defaultChecked={!row} /> Look up missing coordinates on save</label>
     </div>
-    <h3>Additional information</h3>
+
     <div className="filterbar">
       {!row && <label><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active employee</label>}
       {!active && <label className="select-control">Inactive reason<input name="inactive_reason" defaultValue={row?.inactive_reason ?? ''} /></label>}
+    </div>
+    <details className="extra-tools">
+      <summary>Additional information · contact, equipment and notes</summary>
+    <h3>Contact and equipment</h3>
+    <div className="filterbar">
+      <Inputs fields={contact} row={row} />
+      <label className="select-control">Hire date<input name="hire_date" type="date" defaultValue={row?.hire_date || ''} /></label>
+      <Select label="Drop ship store" value={store} onChange={setStore}
+        options={[{ label: 'No drop ship store', value: '' }, ...data.stores]} />
+    </div>
+    <div className="filterbar">
       <label className="select-control">Employee notes<textarea name="notes" defaultValue={row?.notes ?? ''} /></label>
     </div>
+    </details>
     <div className="download-row">
       <Button type="button" disabled={busy} onClick={onClose}>Cancel</Button>
       <Button type="submit" variant="primary" data-saving={busy || undefined} disabled={busy}>{busy ? 'Working…' : 'Save employee'}</Button>

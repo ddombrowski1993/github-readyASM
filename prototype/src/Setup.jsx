@@ -56,7 +56,9 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
     ? <><p role="alert">Could not check setup for {name}. {error || 'Incomplete response.'}</p><Button onClick={()=>refresh(revision+1)}>Retry</Button></>
     : <p role="status">Checking your setup.</p>}</div>
   const options=serviceList(data)
-  const key=options.includes(choices.service)?choices.service:''
+  const key=options.includes(choices.service) ? choices.service :
+    options.find(id=>data.services[id].draft || data.services[id].published) ||
+    options.find(id=>data.services[id].coverage?.assigned) || options.find(id=>data.services[id].people) || options[0] || ''
   const service=services[key]
   const facts=data.services[key]
   const draft=data.services.pmt?.draft
@@ -178,9 +180,17 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
   ]
   return <>
     <div className="page-title"><div><h1>Getting Started</h1><p>{heading} · {service?.name || 'No service selected'}</p></div>
-      <Select label="Guide service" value={key} options={[{value:'',label:'Choose later'},...options.map(id=>({value:id,label:services[id].name}))]} onChange={choose}/></div>
+      {!!options.length && <Select label="Guide service" value={key} options={options.map(id=>({value:id,label:services[id].name}))} onChange={choose}/>}</div>
     {unavailable}
     {importNotice}
+    <QuickStart {...{data,service,facts,coverage,run,currentDraft,open,openRun,enabled}} layer={key}
+      collapsed={choices.collapsed ?? Boolean(run && !currentDraft)}
+      toggle={()=>save({...choices,collapsed:!(choices.collapsed ?? Boolean(run && !currentDraft))})}/>
+    {alert}
+    <details className="extra-tools" open={!!choices.detailed} onToggle={event=>{
+      if(event.currentTarget.open!==!!choices.detailed) save({...choices,detailed:event.currentTarget.open})
+    }}>
+      <summary>Detailed setup guide and saved progress</summary>
     <div className="setup-grid">
       <nav className="setup-list" aria-label="Setup steps">{titles.map((title,i)=>
         <button key={title} aria-current={step===i?'step':undefined} onClick={()=>go(i)}>
@@ -198,7 +208,6 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
           ? service.name+' planning from your area needs eligible assignments. The scheduler checks your selection.'
           : 'Choose a service to check assignment and scheduling requirements.'}</p>}
         <p>Only guide choices are saved here, for this account and area in this browser. Save records in their own workflow.</p>
-        {alert}
         {failure && <p>Exiting without a successful save loses the latest guide choices.</p>}
         <div className="help-actions"><Button onClick={()=>{
           if(save({...choices,started:true,dismissed:step===7,[key]:{...journey,step}})) navigate(home)
@@ -207,5 +216,38 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
         <Button onClick={()=>refresh(revision+1)}>Recheck setup</Button></div>
       </Panel>
     </div>
+  </details>
   </>
+}
+
+function QuickStart({data,service,facts,coverage,run,currentDraft,open,openRun,enabled,layer,collapsed,toggle}) {
+  const steps=[
+    ['Add your stores',data.stores && data.stores.active+' active of '+data.stores.total,
+      data.stores?.active,'Stores','Import stores','import'],
+    ['Add your employees',facts?.people!=null && facts.people+(layer==='bet'?' eligible teams':' eligible technicians'),
+      facts?.people,'Employees','Open employees'],
+    ['Assign your stores',coverage && coverage.assigned+' assigned · '+coverage.unassigned+' eligible unassigned',
+      coverage?.assigned,maps,'Open assignments',layer],
+    ['Create your first schedule',currentDraft?'Saved draft #'+currentDraft.id:run?'Published #'+run.id:'Generate, review and publish',
+      run,service?.page,currentDraft?'Resume draft':run?'New schedule':'Create schedule',currentDraft?'resume':undefined]
+  ]
+  const next=steps.findIndex(([, ,done])=>!done)
+  return <section className="panel">
+    <div className="filterbar">
+      <h2>{next<0?'First schedule published':'Next · '+steps[next][0]}</h2>
+      {run && (layer!=='pmt'||enabled('Published schedules')) &&
+        <Button onClick={()=>openRun(layer)}>View published schedule</Button>}
+      <Button aria-expanded={!collapsed} onClick={toggle}>{collapsed?'Show setup':'Hide setup'}</Button>
+    </div>
+    {!collapsed && <>
+      <p>Work on one service at a time. You can schedule a subset of assigned stores without drawing boundaries.</p>
+      <div className="setup-shortcuts">{steps.map(([title,count,done,id,action,view],i)=>
+        <div key={title} aria-current={i===next?'step':undefined}>
+          <strong>{i+1}. {title}</strong>
+          <span>{done?'✓ ':''}{count || 'Check access'}</span>
+          {id && enabled(id) && <Button variant={i===next?'primary':'secondary'} onClick={()=>open(id,view)}>{action}</Button>}
+        </div>)}</div>
+      {coverage && !!(coverage.review || coverage.missing) && <p role="status">{attention(coverage)}</p>}
+    </>}
+  </section>
 }

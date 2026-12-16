@@ -453,6 +453,23 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
       </Button>
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
+    </div>
+    {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
+      <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
+      <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
+  </Panel>
+  {enabled && completionNotice && <p role="status">{completionNotice}</p>}
+  {completion.data && selectedStores.length===1 && statuses.has(selectedStores[0].id) &&
+    <Suspense fallback={<Pending />}><BetMapCompletion key={selectedStores[0].id+':'+completion.data.year}
+      data={completion.data} base={betBase} selectedStore={selectedStores[0].id} onExpired={onExpired}
+      onSaved={message=>{setCompletionNotice('Store '+selectedStores[0].store_number+' · '+message);refresh()}} /></Suspense>}
+  {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
+    path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
+  {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
+    rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
+  <details className="extra-tools">
+    <summary>Advanced territory tools · boundaries, teams, history and workbooks</summary>
+    <div className="map-selection">
       <Button disabled={Boolean(editor)||teamDrawing} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
       {editor && <small>Save or close the territory editor before changing layers.</small>}
       {service === 'bet' && <Button aria-expanded={rosterOpen} onClick={toggleRoster}>
@@ -479,15 +496,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         {showAuto ? 'Close bulk auto assignment' : 'Bulk auto assignment'}
       </Button>
     </div>
-    {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
-      <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
-      <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
-  </Panel>
-  {enabled && completionNotice && <p role="status">{completionNotice}</p>}
-  {completion.data && selectedStores.length===1 && statuses.has(selectedStores[0].id) &&
-    <Suspense fallback={<Pending />}><BetMapCompletion key={selectedStores[0].id+':'+completion.data.year}
-      data={completion.data} base={betBase} selectedStore={selectedStores[0].id} onExpired={onExpired}
-      onSaved={message=>{setCompletionNotice('Store '+selectedStores[0].store_number+' · '+message);refresh()}} /></Suspense>}
   <div ref={attachRoster} hidden={!rosterOpen} />
   {showReplacement && service !== 'bet' && <Suspense fallback={<Pending />}>
     <TechnicianReplacement key={service} layer={service} group={serviceLabels[service]} path={path}
@@ -506,8 +514,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   </Suspense>}
   {showRefresh && service !== 'bet' && <AreaRefresh key={service} path={path} layer={service}
     onSaved={() => { setEditor(null); setEmployee(''); refresh() }} onExpired={onExpired} />}
-  {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
-    path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
   <Panel action={<ToolAction name="layer"/>} title="Assignment workbooks" subtitle="Assignment lists include active stores without coordinates. Geographic coverage uses mapped stores.">
     <div className="download-row">
       <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
@@ -527,11 +533,10 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       stores={data.stores.filter(store => store.service_type === 'Standard')} technicianColor={technicianColor} bases={bases}
       sourceTechnicians={technicians.filter(option => !option.value.startsWith('team:'))} />
   </Suspense>}
-  {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
-    rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
   {editor && <TerritoryEditor key={editor.id ?? 'new'} area={editor} path={path} stores={visible}
     onExpired={onExpired} onClose={() => setEditor(null)} onSave={() => { setEditor(null); refresh() }} />}
   {showHistory && <TerritoryHistory path={path + '/history?rev=' + revision} onExpired={onExpired} />}
+  </details>
   </ToolPage>
   </TerritoryScenarios></Suspense></>
 }
@@ -877,14 +882,16 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
   const reports = scheduleReports(workspace,'published',{run:run.id,...range,employee:technician,search:query,sort},
     null, !!data && valid && canExport)
   return <Panel title={run.run_name} action={reports.action('stops')} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
-    {published && <div className="help-actions">
+    {published && enabled('PMT Monthly Scheduler') && <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{view:'download'})}>Download Schedule</Button>}
+    {published && <details className="extra-tools"><summary>Manage schedule · edits, reconciliation and carryover</summary>
+    <div className="help-actions">
       {enabled('PMT Monthly Scheduler') && <>
         <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{route:{employee:technician,month:range.start?.slice(0,7)}})}>Edit scheduled dates and stop order</Button>
-        <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{view:'download'})}>Download Schedule</Button>
+
       </>}
       {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',run.id)}>Review Schedule Changes</Button>}
       <Button destination="Carryover & Backlog" navigate={navigate}>Carryover &amp; Backlog</Button>
-    </div>}
+    </div></details>}
     {published && (review.data ? <Suspense fallback={<Pending />}>
       <PmtExportReview review={review.data} path={path} manage={() => navigate('PMT Monthly Scheduler', String(run.id))} />
     </Suspense> : <Pending error={review.error} />)}
@@ -4098,6 +4105,7 @@ export function PmtCarryover({ navigate, workspace, onExpired, initialTechnician
     ['summary','details',!!data?.unresolved.length && 'unresolved'], !!data && !changing && !missing && !error)
   return <>
     <h1>Carryover &amp; Backlog</h1>
+    <p>Choose a technician to check unfinished stores. A store can have several cancelled work orders. Verify later visits before giving a return trip priority.</p>
     {enabled('Published schedules') && enabled('equipment') && <Suspense fallback={<Pending />}>
       <FinalEquipmentReview navigate={navigate} workspace={workspace} onExpired={onExpired} />
     </Suspense>}

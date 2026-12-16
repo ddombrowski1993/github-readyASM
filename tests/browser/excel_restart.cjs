@@ -23,9 +23,8 @@ const saving = process.env.FIELD_PLANNER_MAPPING_PHASE === 'save'
         await p.locator('[name=password]').fill('test-password')
         await button('Sign in').click()
       }
-      await button('Review ' + kind.toLowerCase() + ' workbook').click()
+      await button('Import ' + kind + 's').click()
       await label(kind + ' workbook').setInputFiles(path.join(process.env.FIELD_PLANNER_MAPPING_FILES, kind + '.xlsx'))
-      await button('Scan workbook').click()
       const advanced = p.locator('details').filter({ has: p.locator('summary', { hasText: 'Advanced column mapping' }) })
       await advanced.waitFor()
       if (!await advanced.evaluate(node => node.open)) await advanced.locator(':scope > summary').click()

@@ -561,18 +561,18 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   return <><div className="page-title"><h1>{title}</h1></div>
     {employees ? <div>
       <Suspense fallback={<Pending/>}><SupportContacts workspace={workspace} onExpired={onExpired} initial={initial?.support}/></Suspense>
-      <p>Employees are the people who perform the work. Website accounts control who can sign in.</p>
+      <p>Add the people who service your stores. Select their role and home location for routing. Website accounts control who can sign in.</p>
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
     </div> : <>
+      {browsing && <p>Import your stores, then check missing coordinates before assigning work.</p>}
       <div className="filterbar">
-        {enabled('Areas & Maps') && <Button variant="primary" icon={MapPin} aria-expanded={planning} onClick={() => {
+        {enabled('Areas & Maps') && <Button icon={MapPin} aria-expanded={planning} onClick={() => {
           setTerritoryView('own'); setPlanning(!planning); setMapOpen(false); setManaged(false); setArea('')
         }}>{planning ? 'Close territory planner' : ownWorkspace ? 'My stores map' : 'Workspace store map'}</Button>}
         {enabled('Areas & Maps') && (['Manager', 'Admin'].includes(role)
-          ? <Button variant="primary" icon={MapPin} aria-expanded={mapOpen} onClick={() => {setPlanning(false); setMapOpen(!mapOpen)}}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
+          ? <Button icon={MapPin} aria-expanded={mapOpen} onClick={() => {setPlanning(false); setMapOpen(!mapOpen)}}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
           : <Button icon={MapPin} onClick={() => navigate('Areas & Maps', '', { view: 'overview' })}>Map all stores</Button>)}
         {!planning && switcher}
-        {!showImport && browsing && <Button onClick={() => { setPlanning(false); setMapOpen(false); setImportMounted(true); setShowImport(true) }}>Upload new store list</Button>}
         {ownWorkspace && !planning && enabled('Areas & Maps') && <Button onClick={() => {
           setTerritoryView('pending'); setPlanning(true); setMapOpen(false); setManaged(false); setArea('')
         }}>Pending Transfers</Button>}
@@ -604,14 +604,14 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
       <Suspense fallback={<Pending />}><EmployeeTeams initialTeamId={initial?.teamId} initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>
     </div>}
     {browsing && <div className="filterbar">
-      {!inactiveEmployees && <Button variant="primary" aria-expanded={formVisible && !edit?.id}
+      {!inactiveEmployees && <Button variant={employees && !formVisible ? "primary":"secondary"} aria-expanded={formVisible && !edit?.id}
         onClick={() => changeEdit({ id: null })}>
         {formVisible && !edit?.id ? (employees ? '− Collapse Employee Form' : '− Collapse Store Form')
           : (employees ? '+ Add Employee' : '+ Add Store')}</Button>}
       {edit?.id && Boolean(edit.inactive) === inactiveEmployees && <Button aria-expanded={formVisible} onClick={() => setFolded(!folded)}>
         {formVisible ? '− Collapse' : '+ Resume'} edit · {edit.full_name || edit.store_number || '#' + edit.id}</Button>}
-      <Button aria-expanded={showImport} onClick={() => { setImportMounted(true); setShowImport(!showImport) }}>
-        {showImport ? '− Collapse workbook review' : 'Review ' + (employees ? 'employee' : 'store') + ' workbook'}</Button>
+      <Button aria-expanded={showImport} variant={!employees && !showImport && !formVisible?'primary':'secondary'} onClick={() => { setMapOpen(false); setImportMounted(true); setShowImport(!showImport) }}>
+        {showImport ? '− Collapse workbook review' : employees ? 'Import Employees' : 'Import Stores'}</Button>
       {canReviewAddresses && <Button aria-expanded={addressReview} onClick={()=>showAddresses(!addressReview)}>Find missing store addresses</Button>}
       {employees && !inactiveEmployees && <Button aria-expanded={!!showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
     </div>}
@@ -653,6 +653,12 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
       </div>}
       {!employees && data?.options && !error && !pending && <p>{name} · {data.options.active_count} active · {data.options.inactive_count} inactive · {data.options.missing_count} active stores missing coordinates</p>}
       {!employees && data?.options && <div className="filterbar">
+        <Select label="Active status" value={filters.activity} onChange={changeFilter('activity')} options={[
+          { label: 'Active stores', value: 'active' }, { label: 'Inactive stores', value: 'inactive' },
+          { label: 'All stores', value: 'all' },
+        ]} />
+        <details className="extra-tools"><summary>More filters {Object.values({city:filters.city,status:filters.status,service:filters.service}).filter(Boolean).join(' · ')}</summary>
+          <div className="filterbar">
         <Select label="City" value={filters.city} onChange={changeFilter('city')} options={[
           { label: 'All cities', value: '' }, { label: 'Missing city', value: '__missing__' }, ...data.options.cities,
         ]} />
@@ -662,10 +668,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         <Select label="Service type" value={filters.service} onChange={changeFilter('service')} options={[
           { label: 'All service types', value: '' }, ...data.options.services,
         ]} />
-        <Select label="Active status" value={filters.activity} onChange={changeFilter('activity')} options={[
-          { label: 'Active stores', value: 'active' }, { label: 'Inactive stores', value: 'inactive' },
-          { label: 'All stores', value: 'all' },
-        ]} />
+          </div>
+        </details>
         <Button onClick={resetFilters}>Reset directory filters</Button>
         {canDownload && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
           <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}

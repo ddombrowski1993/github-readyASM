@@ -29,7 +29,7 @@ async function exercise(browser, user, view, modern, legacy) {
   await compare('Employees',view)
   assert.equal(await button(modern).getAttribute('aria-pressed'),'true')
   await page.goto(origin + '/?page=Stores&workspace=3')
-  await button('Review store workbook').click()
+  await button('Import Stores').click()
   await page.getByText(/Workbook mappings are temporary/).waitFor()
   await compare('Stores','import')
   await page.getByLabel('Store workbook',{exact:true}).waitFor({state:'attached'})
