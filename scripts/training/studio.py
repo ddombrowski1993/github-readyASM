@@ -19,5 +19,8 @@ def test_studio(api_environment, monkeypatch, private_postgres):
                 values ('Lakeside', 'Brand Enhancement', true, now(), now());
         """)
         conn.exec_driver_sql("update public.app_users set first_name='Lake', last_name='District' where id=4")
+        if int(os.getenv("LESSON", "1")) >= 3:
+            from seed import prepare
+            prepare(conn, int(os.environ["LESSON"]))
     script = 'playback.cjs' if os.environ.get('FILM_VERIFY') else 'record.cjs'
     run_browser_workflow(monkeypatch, str(Path(__file__).with_name(script).resolve()), timeout=2400)

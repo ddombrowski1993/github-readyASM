@@ -1,0 +1,26 @@
+Creating & Managing Calibration Schedules
+Check technician coverage, build a dated route, revise a stop, publish the schedule and find it again in history.
+# Check assignments
+intro|Field Planner gives Calibration coordinators a separate schedule for each technician. Start with current assignments and verified locations.
+roster|Under Set Up and Maintain, open Employees and Teams. Filter for active Calibration employees. Check the technician's starting location before planning.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|>l:Directory status=>Active employees|>l:Role=>Calibration|?t:Eli Park
+areas|Open Areas and Assignments. Select Calibration, then Eli. Check the assigned pins. Excluded locations and assignments on other service layers do not supply Calibration work.|+b:Areas & Assignments|>l:Assignment layer=>Calibration|=l:Technician=>Eli Park|map
+# Choose dates and a route
+open|Open Schedule Planning and choose Calibration Scheduler. Select the technician whose assignments you checked. Confirm the workspace before making changes.|+b:Schedule Planning|+b:Calibration Scheduler|=l:Calibration technician=>Eli Park
+range|Enter the start date. You can plan a number of months or through year end. Choose Custom end date for one week and set Friday as the last day.|%l:Start date=>2027-01-11|>l:Schedule period=>Custom end date|%l:End date=>2027-01-15
+limit|Set two stores per day. Check allowed work days against actual availability. Clear a weekday to exclude it from this run. We'll restore it for the full week.|#l:Stores per day=>2|?t:Allowed work days|+c:fieldset:has(legend:text-is("Allowed work days")) input|~450|+c:fieldset:has(legend:text-is("Allowed work days")) input
+origin|Routing start can use a base city or a manual starting point. For Eli we'll use verified home coordinates. Choose closest to start to begin near that location.|>l:Routing start=>Assigned Base City|>l:Routing start=>Technician Home Address|>l:Route direction=>closest to start
+# Inspect the draft
+build|Generate the Calibration draft. Compare assigned stores with coordinates against proposed stops. If any are missing, check eligibility, ownership and locations before expanding the date range.|+b:Generate Calibration draft|?t:Assigned stores with coordinates|?t:Draft stops
+miles|Read estimated route miles alongside the first leg and between stop distances. Use them for comparison and allow for actual road conditions.|?t:Estimated route miles|?t:Start to first store miles|?t:Between-stop miles
+capacity|Check available workdays against days needed and the estimated finish. If the route extends past the end date, revisit availability and realistic daily limits.|?t:Workdays in range|?t:Workdays needed|?t:Estimated finish
+map|Show the Calibration map. Follow numbered stops and inspect a marker. Dashed lines indicate the sequence. Verify dates in the stop list before sending directions.|+b:Show Calibration map|map|+m:4101
+# Adjust and export
+edit|Choose Edit Calibration draft. Locate Harbor Market by store number. Review its date, order and status. Check for another booking before moving the visit.|+b:Edit Calibration draft|?l:Date for store 4101|?l:Order for store 4101
+move|Move that visit to Thursday within the selected week. Mark it Rescheduled and apply the edits. Check the changed row. Resolve any conflicts before confirming publication.|%l:Date for store 4101=>2027-01-14|>l:Status for store 4101=>Rescheduled|+b:Apply Calibration draft edits|?t:Rescheduled
+export|Download the draft in Excel or PDF for review. Export the route map and CSV to check the travel sequence separately. These files still represent a draft.|$b:Draft Excel|$b:Draft PDF|$b:Export Calibration route map|$b:Export Calibration route CSV
+# Publish and manage
+name|Give the schedule a name that identifies the technician and period. Confirm only after reviewing every stop. Publish the schedule and check the saved run number.|#l:Calibration schedule name=>Eli Lake January|+l:Confirm publishing the reviewed Calibration draft|+b:Publish Calibration schedule|?r:Published Calibration schedule #
+history|Expand Calibration schedule history. Search by name and choose Review run to reopen a saved schedule. Verify the selected run before making corrections.|+c:summary:has-text("Calibration schedule history")|#l:Search Calibration history=>Eli Lake|+r:Review run #|?l:Calibration schedule run
+adjust|With editing access, choose the published stop by store number. Review date, sequence and status. Add a note and save. Look for confirmation before leaving.|=l:Edit published Calibration stop=>4101|?l:Published stop date|#l:Published stop notes=>Access verified|+b:Save published Calibration stop|?r:Published Calibration stop saved
+push|For a weather interruption or call off, open pushback. Check affected and resume dates, daily capacity and selected stops before approving any change.|+t:Weather or call-off pushback|?l:Affected date|?l:Resume date
+next|Download the published Excel and PDF copies. Open All Schedules to review Calibration alongside PMT and Brand Enhancement.|$a:Published Excel|$a:Published PDF|+b:All Schedules

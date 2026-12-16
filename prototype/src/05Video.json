@@ -1,0 +1,28 @@
+{
+  "id": "05",
+  "title": "Field Planner — Planning Future Territories & Assignments",
+  "description": "Model a future hire, compare coverage and workload, resolve a placeholder, and review publication and rollback.",
+  "duration": 219.083,
+  "chapters": [
+    {
+      "title": "Start from live assignments",
+      "start": 0.0
+    },
+    {
+      "title": "Model staffing",
+      "start": 42.208
+    },
+    {
+      "title": "Change proposed coverage",
+      "start": 69.875
+    },
+    {
+      "title": "Preserve an alternative",
+      "start": 118.25
+    },
+    {
+      "title": "Publish and review history",
+      "start": 166.833
+    }
+  ]
+}

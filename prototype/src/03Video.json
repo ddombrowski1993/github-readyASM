@@ -1,0 +1,28 @@
+{
+  "id": "03",
+  "title": "Field Planner — Employee & Team Management",
+  "description": "Add a technician, set a monthly target, import a roster, build a BET team and review a departure.",
+  "duration": 209.417,
+  "chapters": [
+    {
+      "title": "Directory and access",
+      "start": 0.0
+    },
+    {
+      "title": "Profile and monthly target",
+      "start": 34.75
+    },
+    {
+      "title": "Import and organize a crew",
+      "start": 109.958
+    },
+    {
+      "title": "Status and reassignment",
+      "start": 149.0
+    },
+    {
+      "title": "Verify and export",
+      "start": 189.833
+    }
+  ]
+}

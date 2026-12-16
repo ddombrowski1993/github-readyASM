@@ -1,0 +1,38 @@
+Areas, Maps & Territory Assignments
+Read service layers, select stores by shape, save live PMT assignments and boundaries, and review changes and import options.
+# Choose a live layer
+intro|In Field Planner, area managers connect eligible stores to the people who will service them. Start with active staff and mapped stores.
+open|Open Set Up and Maintain, then Areas and Assignments. Check that Assignment map says Live before changing operational work.|reveal|~400|+b:Set Up & Maintain|+b:Areas & Assignments|?l:Assignment map
+layer|Choose an assignment layer. PMT uses individual technicians. Switch to Brand Enhancement to see team coverage. Solid colors correspond to the owners in the legend.|>l:Assignment layer=>Brand Enhancement|~850|map|?c:.map-legend
+filter|Choose Lakeside in the Technician filter. Here the recipient is a team. Clear filters and selection before moving to another service.|=l:Technician=>Lakeside|+b:Clear filters and selection
+cal|Calibration has its own technicians. Switch back to PMT. A store assigned on one layer can still need an owner on another.|>l:Assignment layer=>Calibration|~600|map|>l:Assignment layer=>PMT
+# Read and navigate the map
+legend|On this layer black targets need an assignment. Gray targets are excluded from service. The diamond marks a CODO store. Check the legend whenever you switch layers.|map|?m:4101|?m:4106|?r:Black targets
+home|Show technician bases to compare coverage with starting locations. Fit stores and bases brings both into view. Turn bases off before sharing a map with anyone who should not see those locations.|+l:Show technician home bases and include in map downloads|+b:Fit stores and bases|map|+l:Show technician home bases and include in map downloads
+pan|Drag the map to pan. Use zoom to change the geographic scale. Fit stores brings the visible inventory back into view.|map|pan|+b:Zoom out|~450|+b:Fit stores|~600
+size|Increase marker size to make pins easier to see, or reduce it to separate close locations. Reset marker size restores the default. These controls leave coordinates and assignments alone.|+b:Increase marker size|map|+b:Decrease marker size|+b:Decrease marker size|+b:Reset marker size
+light|Use full screen for detailed work. Select the same control again to return to the assignment panel.|+b:Full screen|~900|+b:Full screen|~800|+b:Fit stores
+search|Search by store number to isolate a crowded location. Where pins share coordinates, expand the shared location list and choose by number.|#l:Search store or address…=>4104|~700|map
+# Assign one store
+pick|Click Lake Market. Read the store number, service and current owner in the popup. Add it to the selection. Orange marks the selection.|+m:4104|+b:Add to selection
+preview|Choose Maya Reed under New assignment. Preview the change and verify the previous and proposed recipients before saving.|>l:New assignment=>Maya Reed|+b:Preview assignment changes|?b:Confirm and save assignments
+save|Confirm and save. Clear the filters and check the solid marker against Maya's legend color. Selection alone never transfers a store.|+b:Confirm and save assignments|~700|+b:Clear filters and selection|~700|map|?m:4104
+undo|To release just this assignment, select the same store again. Choose Unassigned and preview. This leaves the store in inventory.|+m:4104|+b:Add to selection|>l:New assignment=>Unassigned|+b:Preview assignment changes
+release|Confirm the change, then clear the selection. Verify the store has returned to an unassigned target.|+b:Confirm and save assignments|~600|+b:Clear selection|map|?m:4104
+# Draw precise selections
+polygon|Choose Draw selection for an irregular group. Precision mode shrinks markers while drawing. Click around the stores to place at least three points.|+b:Fit stores|~800|+b:Draw selection|?l:Precision mode|map|draw:lt,rt,rb,lb
+review|Drag a handle to refine the shape or remove the last point. Choose Select stores and check the count. Export the selection for review before any bulk update.|?b:Remove last point|+b:Select stores|$b:Export selected stores
+circle|Clear the selection to try a circle. Click once for the center and again at the edge. Check the radius and select stores to inspect the result.|+b:Clear selection|+b:Draw circle|map|draw:lt,rb|+b:Select stores
+rect|Clear again. For a rectangle, choose opposite corners and select stores. Review the four western locations before assigning them together.|+b:Clear selection|+b:Draw rectangle|map|draw:lt,rb|+b:Select stores|?t:4 stores selected
+# Save territories and verify coverage
+bulk|Choose Maya for the group. Check Rebuild technician boundaries to generate a territory from assignments. A boundary shows geographic coverage. The assignment on each store determines its owner.|>l:New assignment=>Maya Reed|+l:Rebuild technician boundaries with this assignment
+territory|Preview both the store count and territory changes. Verify the service layer and recipient before confirming assignments and rebuilding boundaries together.|+b:Preview assignment changes|?t:Territory changes|+b:Confirm assignments and rebuild boundaries|~900
+inspect|Clear the selection. Fit territories to inspect the outline. Linked boundaries use the owner's color. Use Edit saved territory to review an existing area.|+b:Clear selection|+b:Fit territories|~600|map|?l:Edit saved territory
+coverage|Filter by Maya. Include unassigned stores to see nearby gaps. Clear filters before reviewing overall coverage.|=l:Technician=>Maya Reed|+l:Include unassigned stores|map|+b:Clear filters and selection
+history|Open Territory and assignment history. Read recent actions and details, or search for a prior change. Check the affected stores before making another correction.|+b:Territory and assignment history|?l:Search map actions and details…
+# Exchange assignment records
+export|Select visible stores and export the current layer as a CSV. Use this as a review list. For a PMT import, prepare store numbers and an Assigned PMT column.|+b:Select visible stores|$b:Export selected stores|+b:Clear selection
+streets|Light streets reduces background contrast. Switch back to standard streets when you need the original colors.|+b:Light streets|~550|+b:Standard streets
+workbook|Open Schedule Planning, then PMT Scheduler. Choose Import PMT assignments and select your assignment workbook.|+b:Schedule Planning|+b:PMT Scheduler|+b:Import PMT assignments|@l:Assignment workbook=>Assignments.xlsx
+verify|Preview assignments and verify the sheet. Check matched stores, technician names and missing locations. Resolve warnings and confirm only approved ownership changes.|+b:Preview assignments|?l:Assigned store sheet|?r:Matched stores
+next|We'll leave this preview unapplied. Operational schedules use current assignments. To explore a future staffing change safely, use Planning Scenarios.|?b:Save PMT assignments

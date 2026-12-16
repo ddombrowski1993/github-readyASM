@@ -1,0 +1,32 @@
+{
+  "id": "04",
+  "title": "Field Planner — Areas, Maps & Territory Assignments",
+  "description": "Read service layers, select stores by shape, save live PMT assignments and boundaries, and review changes and import options.",
+  "duration": 283.917,
+  "chapters": [
+    {
+      "title": "Choose a live layer",
+      "start": 0.0
+    },
+    {
+      "title": "Read and navigate the map",
+      "start": 44.417
+    },
+    {
+      "title": "Assign one store",
+      "start": 103.833
+    },
+    {
+      "title": "Draw precise selections",
+      "start": 144.583
+    },
+    {
+      "title": "Save territories and verify coverage",
+      "start": 185.292
+    },
+    {
+      "title": "Exchange assignment records",
+      "start": 235.083
+    }
+  ]
+}

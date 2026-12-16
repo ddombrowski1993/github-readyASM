@@ -1,0 +1,53 @@
+Building, Reviewing & Publishing PMT Schedules
+Release stores against capacity, compare route methods, reverse and customize stops, edit a draft and publish a PMT cycle.
+# Prepare a preventive maintenance cycle
+intro|In Field Planner, preventive maintenance planners build a PMT cycle from store assignments. We'll take five locations from release through publication.
+open|Open Schedule Planning and choose PMT Scheduler. Before starting, check your active PMT staff, eligible stores and live assignments in this workspace.|reveal|~450|+b:Schedule Planning|+b:PMT Scheduler
+period|Set start and end months. We're planning January and February of twenty twenty seven. Both months count toward capacity.|#l:Start month=>2027-01|#l:End month=>2027-02
+mode|Choose a schedule mode. Workdays with a stop limit lets you set stores per day. A monthly list is useful before dates are firm. We'll use a monthly schedule with dates.|>l:Schedule mode=>Workdays with a stop limit|#l:Stores per workday=>2|>l:Schedule mode=>Monthly schedule with dates
+days|Keep the weekend, holiday and time off exclusions checked. Review call offs and approved leave first. The generator depends on the availability recorded in your workspace.|?l:Avoid weekends|?l:Avoid holidays|?l:Avoid PTO / call-off
+target|Set the default monthly target to three. Use saved technician targets draws from employee profiles. A monthly override takes precedence. Changing setup clears your current preview.|#l:Default monthly target=>3|?l:Use saved technician targets
+# Choose how routes progress
+home|For separate trips from a technician's base, choose Home Based Route. It orders work within a month by distance from home. Verify home and store coordinates before relying on that order.|>l:Default route direction=>Home-Based Route|?r:Home-Based orders
+next|Next Closest starts at home, then looks for the next store from the previous stop. Choose this when the technician travels between stores.|>l:Default route direction=>Next-Closest Store Route
+far|A farthest release option fills earlier months with more distant stores. Imported carryover retains priority. A directional sweep such as north to south can also suit a long territory.|=l:Default route direction=>Farthest|>l:Default route direction=>North to South
+recommend|Choose Recommended Route for our baseline. A recommendation proposes an operational sequence. Compare it with local knowledge and travel constraints before accepting it.|>l:Default route direction=>Recommended Route
+# Release stores and test capacity
+tech|Expand Maya's row. The summary separates stores assigned to her from those released for this draft. Clear Include to leave a technician out, then check it again to bring her back.|+c:.planning-technicians summary|+l:Include Maya Reed|~500|+l:Include Maya Reed
+release|Clear a store to hold it back without changing its owner. Release all assigned stores restores the complete list. The route control here overrides the default for Maya alone.|+c:.planning-store-list input|~400|+b:Release all assigned stores|?l:Route for Maya Reed
+limit|Try an override of two. Two months times two stores gives four slots. Compare this with five released stores. One exceeds capacity.|#l:Monthly override=>2|?c:[aria-label="Cycle capacity"]
+overflow|Generate a draft and review the summary. Scheduled stores have a proposed slot. Unscheduled stores still need a decision. Download the unscheduled list to examine the reason and rotation priority.|+b:Generate draft|?c:[aria-label="Generated draft summary"]|$b:Unscheduled stores Excel
+correct|Return to the override and raise it to three. Check the updated capacity. To make a target permanent you must separately confirm saving targets to employee profiles.|#l:Monthly override=>3|?c:[aria-label="Cycle capacity"]|?l:Confirm saving targets to employee profiles
+receive|Avery has no current stores. Expand Receive draft stops and allow transfers to Avery if you want that option during review. This alone moves no stores.|+c:summary:has-text("Receive draft stops")|+l:Allow transfers to Avery Bell
+# Generate and inspect a draft
+generate|Generate again. Use Review draft schedule to return to the results. Check that all five released locations now have proposed stops.|+b:Generate draft|+b:Review draft schedule|?c:[aria-label="Generated draft summary"]
+summary|Review technician totals against monthly targets. Check remaining work before publishing. A conflict warning needs separate review, especially when another draft or a saved visit already covers a store.|?c:[aria-label="Technician cycle review"] h3
+distance|Route comparison shows estimated miles between stops. Full route miles include connections between months. This table excludes travel from home.|?t:Route comparison|?t:Full route miles
+person|Select Maya under Preview technician. Open monthly routes and store order to see the sequence and mileage for each month.|=l:Preview technician=>Maya Reed|+t:Monthly routes and store order|?r:Store order
+month|Choose January for a closer look at the first three stops. Switch to February for the remaining two. Full range restores the complete cycle.|+b:2027-01|~600|+b:2027-02|~600|+b:Full range
+map|Show the draft map. Compare the mapped count with scheduled stops. If coordinates are missing, correct the location before trusting the mileage.|+b:Show draft map|?r:without usable coordinates|map
+marker|Choose a stop number in the table and find its highlighted marker. Follow increasing numbers and dashed connections from start to finish. These lines indicate sequence, not street directions.|+b:Highlight store 4101|map|?c:[title="Store 4101"] .is-selected
+download|Download the route map for the selected technician or a CSV stop list. Hide the map before trying a different order.|$b:Route map HTML|$b:Selected route CSV|+b:Hide draft map
+# Reverse and restore a recommendation
+reverse|Choose Reverse Route for Maya. Review the proposed first and final stores. The new sequence redistributes work across the existing monthly slots.|+b:Reverse Route|?r:Preview starts at store
+compare|Compare original and preview mileage. This estimate includes one departure and return where home coordinates are available. Reversing the sequence can leave the total unchanged.|?t:From home|?r:Straight-line estimates for a single cycle
+reverseSave|Apply and save the route. Check the monthly order again. A saved reversal changes this draft only. Live assignments and previous publications stay intact.|+b:Apply and save route|~800|?b:Restore Original Route|?t:Monthly routes and store order
+restore|Choose Restore Original Route. Review the proposed start and finish, then apply and save to return to the original recommendation.|+b:Restore Original Route|?r:Preview starts at store|+b:Apply and save route
+# Build a custom route
+custom|Choose Custom Route. Modify Recommended Route loads the suggested order for small adjustments. Choose Start From Scratch to pick a completely new sequence.|+b:Custom Route|+b:Start From Scratch
+pick|Click a store directly on the proposed map to make it first. Select another location from the remaining list. Watch the numbered sequence grow.|map|+c:[aria-label="Proposed PMT route"] [title="Store 4101"]|+r:Add store 4102 ·
+move|Use the arrows to move the second store up. Remove it to send it back to remaining work, then add it again. Undo and Redo let you test changes.|+b:Move 4102 up|+b:Remove 4102 from sequence|+r:Add store 4102 ·
+finish|Automatically complete the remaining route. Check the sequence count and final stop. You need a complete route without blocking conflicts before applying.|+b:Automatically Complete Remaining Route|?r:5 sequenced|?r:Preview starts at store
+lock|Review the proposed dates and monthly slots. Lock original position protects a fixed stop. Respect existing restrictions and targets when placing the other stores.|?c:ol.route-order li
+mileage|Compare custom mileage with the original. Save work in progress keeps an unfinished proposal for later. Apply and save route accepts this complete order for the draft.|?t:Between stores|?b:Save work in progress|+b:Apply and save route
+original|Custom and reversed routes are protected from manual editing. Restore the recommendation before changing dates or owners. Clear any position locks first.|+b:Restore Original Route|+b:Apply and save route
+# Adjust stops and resolve exceptions
+editor|Open Reassign draft stops. Select Avery for one location to test the transfer. Watch the receiving technician's target and verify the month.|+b:Reassign draft stops|=l:Technician for store 4101=>Avery Bell
+return|Return this stop to Maya. Publishing a new cycle with actual transfers would update PMT ownership immediately. Keep the current assignments for this demonstration.|=l:Technician for store 4101=>Maya Reed
+order|Move a stop earlier within its month. Check the proposed date for weekends, holidays and leave. If a month exceeds capacity, move a stop to an available month before applying.|+c:button[aria-label$="earlier"]:enabled|?l:Date for store 4101
+apply|Record a note and apply draft edits. Verify the confirmation. Download the full draft for a final check against the approved store list.|#l:Notes for store 4101=>Access verified|+b:Apply draft edits|?r:Draft changes applied|$b:Full draft Excel
+# Review and publish
+name|Give the cycle a recognizable name. Add Missing Stops preserves existing visits. Replace Unfinished Stops can supersede omitted work for the selected people and period.|#l:Schedule name=>Lake PMT Winter|>l:How do you want to publish?=>Add Missing Stops|>l:How do you want to publish?=>Replace Unfinished Stops
+review|Choose Start a New Cycle and review. Check assignment coverage, conflicts and any unfinished overlaps marked for archiving. Completed visits stay protected. Correct unexpected changes before confirming.|>l:How do you want to publish?=>Start a New Cycle|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
+publish|Confirm the reviewed cycle and publish. Wait for the published run number. This is the operational schedule your team will use.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
+nextAction|Open Review and export saved plan. Check the published schedule before distributing it. This becomes the reference for completion review, reconciliation and the next cycle.|+b:Review and export saved plan|?l:Schedule run

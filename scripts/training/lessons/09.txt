@@ -1,0 +1,30 @@
+Published Schedules, History & Exports
+Search service agendas, inspect PMT routes, correct a published stop, compare saved versions and prepare team or technician downloads.
+# Find a service agenda
+intro|Field Planner gives supervisors a central place to review published work. Have the service, run name, technician and reporting dates ready.
+open|Open Schedule Planning and All Schedules. Check the workspace. Managers with assigned areas should verify whose schedule they are reviewing before exporting or editing.|reveal|~450|+b:Schedule Planning|+b:All Schedules|?l:Schedule group
+service|Use Schedule group to switch between Brand Enhancement, Calibration and PMT. Keep dates across services preserves the period when comparing crews. We'll review PMT.|+l:Keep dates across services|>l:Schedule group=>Brand Enhancement|~500|>l:Schedule group=>Calibration|~500|>l:Schedule group=>PMT
+dates|Set the end date first, then the start date to cover January. Compare the agenda with expected visits. Use status to narrow the results.|%l:End date=>2027-01-31|%l:Start date=>2027-01-01|?l:Status
+filter|Select Maya. Enter a store number and press Search agenda. Read the date, store and technician together to distinguish repeat visits.|=l:Technician=>Maya Reed|#l:Search agenda=>4101|+b:Search agenda
+map|Show the schedule map to locate the filtered visit. Broaden the search again before judging the whole route.|+b:Show schedule map|map|%l:Search agenda=>|+b:Search agenda
+# Review a saved run
+run|For PMT run details, open PMT Scheduler and Published schedules. Select Lake PMT Winter by name and verify its dates and active store count.|+b:PMT Scheduler|+b:Published schedules|=l:Schedule run=>Lake PMT Winter
+full|Download Full team Excel for the entire saved cycle, including completed work. Active reports elsewhere on this page focus on unfinished stops, so totals may differ.|$a:Full team Excel · Run #1|?r:Saved stops including completed visits
+person|Choose Maya in Technician and limit the end date to January. Show the route map and follow the numbered sequence. Check each stop against the visit table.|=l:Technician=>Maya Reed|%l:End date=>2027-01-31|+b:Show route map|map
+month|Extend the range through February to see how the route progresses. Search saved stops for Harbor Market by number. Clear that search before exporting the whole period.|%l:End date=>2027-02-28|#l:Search saved stops…=>4101|~500|%l:Search saved stops…=>
+files|Download Technician table Excel and PDF for the selected employee and period. Check the file before sharing it with that technician.|$a:Technician table Excel|$a:Technician table PDF
+# Correct published work
+manage|For an authorized correction, return to PMT Scheduler and choose Manage published routes. Select the plan and the scheduled technician. You're editing operational work here.|+b:PMT Scheduler|+b:Manage published routes|=l:Published PMT plan=>Lake PMT Winter|=l:Scheduled PMT=>Maya Reed
+move|Filter by month to check available stops. Use Move store and Place after to propose a change in sequence. Preview the move before saving.|=l:Scheduled month=>2027-01|=l:Move store=>4102|=l:Place after=>4103|+b:Preview move
+correct|Update the appointment date and add a note. Review schedule changes. Check for duplicate visits, conflicts and unintended removals before confirming.|%l:Published date for store 4101=>2027-01-14|#l:Published notes for store 4101=>Appointment confirmed|+b:Review schedule changes
+save|Confirm the edits and read only snapshot. Save published changes and check the previous plan message. Creating a separate draft would leave this run untouched until publication.|+l:Confirm these edits and any listed removals. Save a read-only snapshot first.|+b:Save published changes|?r:previous plan is available
+# History and individual exports
+history|Return to Published schedules and open Schedule history and revisions. Choose the earlier Fall run. Verify the period before treating an old assignment as current.|+b:Published schedules|+b:Schedule history and revisions|=l:Saved schedule=>Lake PMT Fall
+return|Now choose Winter and select Maya under History technician. Show the saved route map. Use the saved route month to focus on one part of the cycle.|=l:Saved schedule=>Lake PMT Winter|=l:History technician=>Maya Reed|+b:Show saved route map|?l:Saved route month
+route|Download saved route Excel, PDF or CSV for this technician. Check the selected run and file scope. For a downloadable HTML route map, use Route map HTML during PMT draft review.|$a:Saved route Excel|$a:Saved route PDF|$a:Saved route CSV
+# Customize team downloads
+center|Open PMT Scheduler and Download Schedule. Choose the new or updated schedule. Check the name, cycle and available snapshot before building team files.|+b:PMT Scheduler|+b:Download Schedule|=l:New or updated schedule=>Lake PMT Winter
+excel|Open Download Full Team Excel. Basic Schedule selects a shorter set of columns. Full Schedule selects all available fields. Choose Basic again and adjust individual fields as needed.|+b:Download Full Team Excel|+b:Basic Schedule|+b:Full Schedule|+b:Basic Schedule
+remember|Use Remember My Selection to retain column choices. Download Excel. Changing columns affects the workbook only. Dates and assignments stay the same.|?l:Remember My Selection|$b:Download Excel
+pdf|Choose Build Full Team PDF. Wait for Download Full Team PDF and save the finished document. Rebuild after changing the selected schedule.|+b:Build Full Team PDF|$b:Download Full Team PDF
+package|The reconciliation package compares an earlier snapshot with updated rows. Verify the baseline before using it to explain revisions. Distribute the current schedule and keep a copy for reconciliation.|?l:Compare with old snapshot|?b:Export Reconciliation Schedule Package

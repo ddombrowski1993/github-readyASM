@@ -14,6 +14,7 @@ from PIL import Image
 
 work = Path(os.environ['FILM'])
 app = Path(sys.argv[1]).resolve()
+slug = os.getenv('LESSON','setup')
 out = app / 'public/training'
 out.mkdir(exist_ok=True, parents=True)
 raw = json.loads((work/'shot.json').read_text())
@@ -61,7 +62,9 @@ for shot in raw['timeline']:
     first = bisect.bisect_left(frames, begin)
     last = bisect.bisect_left(frames, end)
     lead = .20
-    if key in ('sheet','number','rows','dupes','results','active','recipient','multi','capacity','period','dashboard','directory','base','betsave','zoom','rebuild','released','tech','target','next'):
+    if slug != 'setup' and key != 'intro':
+        lead = .75
+    elif key in ('sheet','number','rows','dupes','results','active','recipient','multi','capacity','period','dashboard','directory','base','betsave','zoom','rebuild','released','tech','target','next'):
         lead = .86
     duration = max(round((lead-.20)*fps)+round(cue['seconds']*fps), math.ceil((end-begin)*fps/1120))
     if key == 'intro':
@@ -86,11 +89,13 @@ for shot in raw['timeline']:
 
 audio.extend(bytes(round(time*rate/fps)*2-len(audio)))
 (work/'mix.pcm').write_bytes(audio)
-(out/'setup.vtt').write_text('WEBVTT\n\n'+'\n\n'.join(track)+'\n')
-metadata = dict(id='setup',title='Getting Started with Field Planner 2.0 — Initial Workspace Setup',
+(out/f'{slug}.vtt').write_text('WEBVTT\n\n'+'\n\n'.join(track)+'\n')
+metadata = dict(id='setup',title='Getting Started with Field Planner — Initial Workspace Setup',
                 description='Import stores, add employees and assign a territory in a sample workspace. Check your PMT schedule settings before generating a draft.',
                 duration=round(time/fps,3), chapters=chapters)
-(app/'src/setupVideo.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+'\n')
+if slug != 'setup':
+    metadata.update(json.loads((work/'lesson.json').read_text()))
+(app/f'src/{slug}Video.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+'\n')
 marks = [';FFMETADATA1','title='+metadata['title']]
 filters = ['pad=1920:1080:0:0:color=0x101b2e','setsar=1']
 font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
@@ -100,7 +105,7 @@ for n,ch in enumerate(chapters):
     marks.extend(['[CHAPTER]','TIMEBASE=1/1000',f'START={round(start*1000)}',
                   f'END={round(end*1000)}','title='+ch['title']])
     when = f":enable='gte(t,{start-.001})*lt(t,{end-.001})'"
-    filters.extend([f"drawtext=fontfile={font}:text='0{n+1}   /   06':x=42:y=984:fontsize=23:fontcolor=0x68e3b4"+when,
+    filters.extend([f"drawtext=fontfile={font}:text='{n+1:02}   /   {len(chapters):02}':x=42:y=984:fontsize=23:fontcolor=0x68e3b4"+when,
                     f"drawtext=fontfile={font}:text='{ch['title']}':x=42:y=1023:fontsize=28:fontcolor=white"+when])
 (work/'marks.txt').write_text('\n'.join(marks)+'\n')
 # Chromium can send a stale dashboard frame before the first painted title.
@@ -118,5 +123,5 @@ subprocess.run(ff+['-f','concat','-safe','0','-i','take.txt','-ar',str(rate),'-f
                '-i','marks.txt','-map_metadata','2','-map_chapters','2','-vf',','.join(filters),
                '-fps_mode','vfr','-c:v','libx264','-preset','medium','-crf','26','-pix_fmt','yuv420p',
                '-force_key_frames','expr:gte(t,n_forced*10)','-c:a','aac','-b:a','72k','-ar','44100',
-               '-movflags','+faststart',out/'setup.mp4'],cwd=work,check=True)
-subprocess.run(ff+['-i',out/'setup.mp4','-frames:v','1','-vf','scale=960:540','-q:v','2',out/'setup.jpg'],check=True)
+               '-movflags','+faststart',out/f'{slug}.mp4'],cwd=work,check=True)
+subprocess.run(ff+['-i',out/f'{slug}.mp4','-frames:v','1','-vf','scale=960:540','-q:v','2',out/f'{slug}.jpg'],check=True)

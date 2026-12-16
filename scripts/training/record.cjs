@@ -20,7 +20,8 @@ async function record(p){
   await q('[name=password]').fill('test-password')
   await b('Sign in').click()
   await b('Explore Getting Started').waitFor()
-  await p.evaluate(()=>{
+  const lesson=process.env.LESSON && require(path.join(dir,"lesson.json"))
+  await p.evaluate(lesson=>{
     const add=(id,css,html='')=>{
       const el=document.createElement('div')
       el.id=id
@@ -34,12 +35,22 @@ async function record(p){
         '<svg width="27" height="34"><path d="M4 3 L5 27 L11 21 L16 31 L21 28 L16 18 L25 18 Z" fill="#0b1b32" stroke="white" stroke-width="2"/></svg>')
     add('pulse','opacity:0;border:4px solid #ff9500;border-radius:50%;width:46px;height:46px')
     add('slate','inset:0;background:radial-gradient(ellipse at 100% 0%,#164954,transparent 70%),#101b2e;display:flex;justify-content:center;flex-direction:column;padding:0 104px;color:white;transition:opacity .36s',
-      '<div style="font-size:24px;font-weight:760">Field<span style="color:#60e5ae">Planner</span> &nbsp; <span style="font-weight:400;color:#b2c2d7">Operations Suite</span></div><div style="margin:50px 0 16px;height:5px;width:72px;background:#50dfaa"></div><div style="font-size:44px;letter-spacing:-1px">Getting Started with Field Planner 2.0</div><div style="font-size:68px;font-weight:750;letter-spacing:-3px">Initial Workspace Setup</div><div style="margin-top:38px;letter-spacing:3px;color:#9ce7cf;font-weight:700">TRAINING &nbsp; / &nbsp; 01 &nbsp; &nbsp; · &nbsp; &nbsp; LAKE DISTRICT</div>')
+      '<div style="font-size:24px;font-weight:760">Field<span style="color:#60e5ae">Planner</span> &nbsp; <span style="font-weight:400;color:#b2c2d7">Operations Suite</span></div><div style="margin:50px 0 16px;height:5px;width:72px;background:#50dfaa"></div><div style="font-size:44px;letter-spacing:-1px">Getting Started with Field Planner</div><div style="font-size:68px;font-weight:750;letter-spacing:-3px">Initial Workspace Setup</div><div style="margin-top:38px;letter-spacing:3px;color:#9ce7cf;font-weight:700">TRAINING &nbsp; / &nbsp; 01 &nbsp; &nbsp; · &nbsp; &nbsp; LAKE DISTRICT</div>')
+    slate.children[2].textContent=lesson?'Field Planner':'Getting Started with Field Planner'
+    if(lesson){
+      slate.children[3].textContent=lesson.title.split(' — ')[1]
+      slate.children[3].style.cssText='font-size:54px;font-weight:750;letter-spacing:-1.5px;line-height:1.15'
+      slate.lastChild.textContent='TRAINING  /  '+lesson.id+'    ·    LAKE DISTRICT'
+    }
+    document.addEventListener('fullscreenchange',()=>{
+      const host=document.fullscreenElement||document.body
+      host.append(focusRing,pointerTip,pulse)
+    })
     document.addEventListener('mousedown',e=>{
       Object.assign(pulse.style,{left:e.clientX-23+'px',top:e.clientY-23+'px'})
       pulse.animate([{opacity:1,transform:'scale(.35)'},{opacity:1,offset:.45},{opacity:0,transform:'scale(1.6)'}],480)
     },true)
-  })
+  },lesson)
   const cdp=await p.context().newCDPSession(p)
   const frames=[], timeline=[]
   const folder=path.join(dir,'frames')
@@ -91,7 +102,7 @@ async function record(p){
     await p.mouse.move(x,y)
   }
   const aim=(locator,action,center=false)=>async()=>{
-    await locator.waitFor()
+    await locator.waitFor({timeout:11000})
     if(fast){
       if(action){
         await locator.scrollIntoViewIfNeeded()
@@ -118,12 +129,12 @@ async function record(p){
     await sleep(290)
     if(action)await action(locator,X,Y)
   }
-  const click=(el,center)=>aim(el,async el=>{await el.click();await sleep(260)},center)
+  const click=(el,center)=>aim(el,async el=>{await el.click();await sleep(fast?90:260)},center)
   const press=s=>click(b(s))
   const fill=(el,value)=>aim(el,async el=>{
     await el.click()
     if(await el.getAttribute('type')==='month')await el.fill(value)
-    else {await el.press('Control+a');await el.pressSequentially(value,{delay:74})}
+    else {await el.press('Control+a');await el.pressSequentially(value,{delay:fast?4:74})}
   })
   const choose=(el,label)=>aim(el,async (el,x,y)=>{
     // Native select popups are outside the compositor. Commit via the native control.
@@ -141,10 +152,15 @@ async function record(p){
     await sleep(350)
   }
   const pause=ms=>()=>sleep(ms)
-  const map=q('.leaflet-container').first()
+  const map=q('.leaflet-viewport:visible').first()
   const showMap=async()=>{
     await map.evaluate(el=>el.scrollIntoView({block:'center',behavior:'smooth'}))
-    await sleep(800)
+    await sleep(fast?650:800)
+  }
+  if(lesson){
+    await require('./direct.cjs')({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,roll,cues,showMap})
+    await cdp.send('Page.stopScreencast')
+    return
   }
   const recipient=choose(l('New assignment'),'Maya Reed')
   await roll('intro')

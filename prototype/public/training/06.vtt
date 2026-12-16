@@ -1,0 +1,546 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.978 position:66% size:66%
+In Field Planner, preventive maintenance
+planners
+
+00:00:02.978 --> 00:00:05.368 position:66% size:66%
+build a PMT cycle from store
+assignments.
+
+00:00:05.608 --> 00:00:08.659 position:66% size:66%
+We'll take five locations from release
+through publication.
+
+00:00:09.917 --> 00:00:12.745 position:66% size:66%
+Open Schedule Planning and choose PMT
+Scheduler.
+
+00:00:12.985 --> 00:00:16.161 position:66% size:66%
+Before starting, check your active PMT
+staff, eligible
+
+00:00:16.161 --> 00:00:18.984 position:66% size:66%
+stores and live assignments in this
+workspace.
+
+00:00:20.250 --> 00:00:21.887 position:66% size:66%
+Set start and end months.
+
+00:00:22.127 --> 00:00:25.266 position:66% size:66%
+We're planning January and February of
+twenty twenty seven.
+
+00:00:25.506 --> 00:00:27.444 position:66% size:66%
+Both months count toward capacity.
+
+00:00:28.708 --> 00:00:29.893 position:66% size:66%
+Choose a schedule mode.
+
+00:00:30.133 --> 00:00:33.165 position:66% size:66%
+Workdays with a stop limit lets you set
+stores per day.
+
+00:00:33.405 --> 00:00:35.994 position:66% size:66%
+A monthly list is useful before dates
+are firm.
+
+00:00:36.234 --> 00:00:38.317 position:66% size:66%
+We'll use a monthly schedule with dates.
+
+00:00:39.583 --> 00:00:42.798 position:66% size:66%
+Keep the weekend, holiday and time off
+exclusions checked.
+
+00:00:43.038 --> 00:00:45.355 position:66% size:66%
+Review call offs and approved leave
+first.
+
+00:00:45.595 --> 00:00:49.112 position:66% size:66%
+The generator depends on the
+availability recorded in your workspace.
+
+00:00:50.375 --> 00:00:52.462 position:66% size:66%
+Set the default monthly target to three.
+
+00:00:52.702 --> 00:00:56.137 position:66% size:66%
+Use saved technician targets draws from
+employee profiles.
+
+00:00:56.377 --> 00:00:58.511 position:66% size:66%
+A monthly override takes precedence.
+
+00:00:58.751 --> 00:01:00.973 position:66% size:66%
+Changing setup clears your current
+preview.
+
+00:01:02.250 --> 00:01:06.012 position:66% size:66%
+For separate trips from a technician's
+base, choose Home Based Route.
+
+00:01:06.252 --> 00:01:08.740 position:66% size:66%
+It orders work within a month by
+distance from home.
+
+00:01:08.980 --> 00:01:12.050 position:66% size:66%
+Verify home and store coordinates before
+relying on that order.
+
+00:01:13.292 --> 00:01:15.778 position:66% size:66%
+Next Closest starts at home, then looks
+for
+
+00:01:15.778 --> 00:01:17.799 position:66% size:66%
+the next store from the previous stop.
+
+00:01:18.039 --> 00:01:20.903 position:66% size:66%
+Choose this when the technician travels
+between stores.
+
+00:01:22.167 --> 00:01:24.317 position:66% size:66%
+A farthest release option fills earlier
+
+00:01:24.317 --> 00:01:25.776 position:66% size:66%
+months with more distant stores.
+
+00:01:26.016 --> 00:01:28.448 position:66% size:66%
+Imported carryover retains priority.
+
+00:01:28.688 --> 00:01:30.787 position:66% size:66%
+A directional sweep such as north to
+
+00:01:30.787 --> 00:01:32.658 position:66% size:66%
+south can also suit a long territory.
+
+00:01:33.917 --> 00:01:36.145 position:66% size:66%
+Choose Recommended Route for our
+baseline.
+
+00:01:36.385 --> 00:01:39.150 position:66% size:66%
+A recommendation proposes an operational
+sequence.
+
+00:01:39.390 --> 00:01:40.921 position:66% size:66%
+Compare it with local knowledge and
+
+00:01:40.921 --> 00:01:42.815 position:66% size:66%
+travel constraints before accepting it.
+
+00:01:44.083 --> 00:01:45.365 position:66% size:66%
+Expand Maya's row.
+
+00:01:45.605 --> 00:01:47.419 position:66% size:66%
+The summary separates stores assigned to
+
+00:01:47.419 --> 00:01:49.404 position:66% size:66%
+her from those released for this draft.
+
+00:01:49.644 --> 00:01:51.853 position:66% size:66%
+Clear Include to leave a technician out,
+then
+
+00:01:51.853 --> 00:01:53.545 position:66% size:66%
+check it again to bring her back.
+
+00:01:54.792 --> 00:01:57.508 position:66% size:66%
+Clear a store to hold it back without
+changing its owner.
+
+00:01:57.748 --> 00:02:00.574 position:66% size:66%
+Release all assigned stores restores the
+complete list.
+
+00:02:00.814 --> 00:02:03.941 position:66% size:66%
+The route control here overrides the
+default for Maya alone.
+
+00:02:05.208 --> 00:02:06.602 position:66% size:66%
+Try an override of two.
+
+00:02:06.842 --> 00:02:09.384 position:66% size:66%
+Two months times two stores gives four
+slots.
+
+00:02:09.624 --> 00:02:11.780 position:66% size:66%
+Compare this with five released stores.
+
+00:02:12.020 --> 00:02:13.404 position:66% size:66%
+One exceeds capacity.
+
+00:02:14.667 --> 00:02:16.779 position:66% size:66%
+Generate a draft and review the summary.
+
+00:02:17.019 --> 00:02:19.250 position:66% size:66%
+Scheduled stores have a proposed slot.
+
+00:02:19.490 --> 00:02:21.774 position:66% size:66%
+Unscheduled stores still need a
+decision.
+
+00:02:22.014 --> 00:02:24.090 position:66% size:66%
+Download the unscheduled list to examine
+
+00:02:24.090 --> 00:02:25.931 position:66% size:66%
+the reason and rotation priority.
+
+00:02:27.208 --> 00:02:29.554 position:66% size:66%
+Return to the override and raise it to
+three.
+
+00:02:29.794 --> 00:02:31.521 position:66% size:66%
+Check the updated capacity.
+
+00:02:31.761 --> 00:02:33.485 position:66% size:66%
+To make a target permanent you must
+
+00:02:33.485 --> 00:02:36.514 position:66% size:66%
+separately confirm saving targets to
+employee profiles.
+
+00:02:37.792 --> 00:02:39.494 position:66% size:66%
+Avery has no current stores.
+
+00:02:39.734 --> 00:02:42.438 position:66% size:66%
+Expand Receive draft stops and allow
+transfers to
+
+00:02:42.438 --> 00:02:44.687 position:66% size:66%
+Avery if you want that option during
+review.
+
+00:02:44.927 --> 00:02:46.570 position:66% size:66%
+This alone moves no stores.
+
+00:02:47.833 --> 00:02:48.797 position:66% size:66%
+Generate again.
+
+00:02:49.037 --> 00:02:52.049 position:66% size:66%
+Use Review draft schedule to return to
+the results.
+
+00:02:52.289 --> 00:02:55.659 position:66% size:66%
+Check that all five released locations
+now have proposed stops.
+
+00:02:56.917 --> 00:02:59.654 position:66% size:66%
+Review technician totals against monthly
+targets.
+
+00:02:59.894 --> 00:03:01.860 position:66% size:66%
+Check remaining work before publishing.
+
+00:03:02.100 --> 00:03:05.618 position:66% size:66%
+A conflict warning needs separate
+review, especially when another
+
+00:03:05.618 --> 00:03:08.108 position:66% size:66%
+draft or a saved visit already covers a
+store.
+
+00:03:09.375 --> 00:03:12.640 position:66% size:66%
+Route comparison shows estimated miles
+between stops.
+
+00:03:12.880 --> 00:03:15.655 position:66% size:66%
+Full route miles include connections
+between months.
+
+00:03:15.895 --> 00:03:18.020 position:66% size:66%
+This table excludes travel from home.
+
+00:03:19.292 --> 00:03:21.283 position:66% size:66%
+Select Maya under Preview technician.
+
+00:03:21.523 --> 00:03:23.339 position:66% size:66%
+Open monthly routes and store order to
+see
+
+00:03:23.339 --> 00:03:25.301 position:66% size:66%
+the sequence and mileage for each month.
+
+00:03:26.583 --> 00:03:29.648 position:66% size:66%
+Choose January for a closer look at the
+first three stops.
+
+00:03:29.888 --> 00:03:31.988 position:66% size:66%
+Switch to February for the remaining
+two.
+
+00:03:32.228 --> 00:03:34.382 position:66% size:66%
+Full range restores the complete cycle.
+
+00:03:35.625 --> 00:03:36.678 position:66% size:66%
+Show the draft map.
+
+00:03:36.918 --> 00:03:39.242 position:66% size:66%
+Compare the mapped count with scheduled
+stops.
+
+00:03:39.482 --> 00:03:41.547 position:66% size:66%
+If coordinates are missing, correct the
+
+00:03:41.547 --> 00:03:43.371 position:66% size:66%
+location before trusting the mileage.
+
+00:03:44.625 --> 00:03:47.656 position:66% size:66%
+Choose a stop number in the table and
+find its highlighted marker.
+
+00:03:47.896 --> 00:03:51.532 position:66% size:66%
+Follow increasing numbers and dashed
+connections from start to finish.
+
+00:03:51.772 --> 00:03:54.717 position:66% size:66%
+These lines indicate sequence, not
+street directions.
+
+00:03:55.958 --> 00:03:59.940 position:66% size:66%
+Download the route map for the selected
+technician or a CSV stop list.
+
+00:04:00.180 --> 00:04:02.199 position:66% size:66%
+Hide the map before trying a different
+order.
+
+00:04:04.583 --> 00:04:06.281 position:66% size:66%
+Choose Reverse Route for Maya.
+
+00:04:06.521 --> 00:04:09.001 position:66% size:66%
+Review the proposed first and final
+stores.
+
+00:04:09.241 --> 00:04:13.120 position:66% size:66%
+The new sequence redistributes work
+across the existing monthly slots.
+
+00:04:14.375 --> 00:04:16.338 position:66% size:66%
+Compare original and preview mileage.
+
+00:04:16.578 --> 00:04:18.823 position:66% size:66%
+This estimate includes one departure and
+
+00:04:18.823 --> 00:04:20.896 position:66% size:66%
+return where home coordinates are
+available.
+
+00:04:21.136 --> 00:04:23.769 position:66% size:66%
+Reversing the sequence can leave the
+total unchanged.
+
+00:04:25.042 --> 00:04:26.383 position:66% size:66%
+Apply and save the route.
+
+00:04:26.623 --> 00:04:28.099 position:66% size:66%
+Check the monthly order again.
+
+00:04:28.339 --> 00:04:30.860 position:66% size:66%
+A saved reversal changes this draft
+only.
+
+00:04:31.100 --> 00:04:34.071 position:66% size:66%
+Live assignments and previous
+publications stay intact.
+
+00:04:35.333 --> 00:04:36.938 position:66% size:66%
+Choose Restore Original Route.
+
+00:04:37.178 --> 00:04:39.713 position:66% size:66%
+Review the proposed start and finish,
+then apply
+
+00:04:39.713 --> 00:04:42.622 position:66% size:66%
+and save to return to the original
+recommendation.
+
+00:04:43.875 --> 00:04:44.998 position:66% size:66%
+Choose Custom Route.
+
+00:04:45.238 --> 00:04:47.011 position:66% size:66%
+Modify Recommended Route loads the
+
+00:04:47.011 --> 00:04:49.210 position:66% size:66%
+suggested order for small adjustments.
+
+00:04:49.450 --> 00:04:52.517 position:66% size:66%
+Choose Start From Scratch to pick a
+completely new sequence.
+
+00:04:53.792 --> 00:04:56.882 position:66% size:66%
+Click a store directly on the proposed
+map to make it first.
+
+00:04:57.122 --> 00:04:59.552 position:66% size:66%
+Select another location from the
+remaining list.
+
+00:04:59.792 --> 00:05:01.454 position:66% size:66%
+Watch the numbered sequence grow.
+
+00:05:02.708 --> 00:05:04.970 position:66% size:66%
+Use the arrows to move the second store
+up.
+
+00:05:05.210 --> 00:05:08.422 position:66% size:66%
+Remove it to send it back to remaining
+work, then add it again.
+
+00:05:08.662 --> 00:05:10.799 position:66% size:66%
+Undo and Redo let you test changes.
+
+00:05:12.042 --> 00:05:14.108 position:66% size:66%
+Automatically complete the remaining
+route.
+
+00:05:14.348 --> 00:05:16.417 position:66% size:66%
+Check the sequence count and final stop.
+
+00:05:16.657 --> 00:05:20.152 position:66% size:66%
+You need a complete route without
+blocking conflicts before applying.
+
+00:05:21.417 --> 00:05:23.887 position:66% size:66%
+Review the proposed dates and monthly
+slots.
+
+00:05:24.127 --> 00:05:26.548 position:66% size:66%
+Lock original position protects a fixed
+stop.
+
+00:05:26.788 --> 00:05:28.865 position:66% size:66%
+Respect existing restrictions and
+targets
+
+00:05:28.865 --> 00:05:30.587 position:66% size:66%
+when placing the other stores.
+
+00:05:31.833 --> 00:05:33.848 position:66% size:66%
+Compare custom mileage with the
+original.
+
+00:05:34.088 --> 00:05:37.424 position:66% size:66%
+Save work in progress keeps an
+unfinished proposal for later.
+
+00:05:37.664 --> 00:05:41.044 position:66% size:66%
+Apply and save route accepts this
+complete order for the draft.
+
+00:05:42.292 --> 00:05:45.404 position:66% size:66%
+Custom and reversed routes are protected
+from manual editing.
+
+00:05:45.644 --> 00:05:48.682 position:66% size:66%
+Restore the recommendation before
+changing dates or owners.
+
+00:05:48.922 --> 00:05:50.596 position:66% size:66%
+Clear any position locks first.
+
+00:05:51.875 --> 00:05:53.878 position:66% size:66%
+Open Reassign draft stops.
+
+00:05:54.118 --> 00:05:56.885 position:66% size:66%
+Select Avery for one location to test
+the transfer.
+
+00:05:57.125 --> 00:06:00.181 position:66% size:66%
+Watch the receiving technician's target
+and verify the month.
+
+00:06:01.458 --> 00:06:02.832 position:66% size:66%
+Return this stop to Maya.
+
+00:06:03.072 --> 00:06:05.133 position:66% size:66%
+Publishing a new cycle with actual
+
+00:06:05.133 --> 00:06:07.906 position:66% size:66%
+transfers would update PMT ownership
+immediately.
+
+00:06:08.146 --> 00:06:10.426 position:66% size:66%
+Keep the current assignments for this
+demonstration.
+
+00:06:11.708 --> 00:06:13.816 position:66% size:66%
+Move a stop earlier within its month.
+
+00:06:14.056 --> 00:06:17.280 position:66% size:66%
+Check the proposed date for weekends,
+holidays and leave.
+
+00:06:17.520 --> 00:06:19.348 position:66% size:66%
+If a month exceeds capacity, move a
+
+00:06:19.348 --> 00:06:21.880 position:66% size:66%
+stop to an available month before
+applying.
+
+00:06:23.125 --> 00:06:25.392 position:66% size:66%
+Record a note and apply draft edits.
+
+00:06:25.632 --> 00:06:27.123 position:66% size:66%
+Verify the confirmation.
+
+00:06:27.363 --> 00:06:28.763 position:66% size:66%
+Download the full draft for a
+
+00:06:28.763 --> 00:06:31.038 position:66% size:66%
+final check against the approved store
+list.
+
+00:06:32.292 --> 00:06:34.313 position:66% size:66%
+Give the cycle a recognizable name.
+
+00:06:34.553 --> 00:06:37.278 position:66% size:66%
+Add Missing Stops preserves existing
+visits.
+
+00:06:37.518 --> 00:06:40.149 position:66% size:66%
+Replace Unfinished Stops can supersede
+omitted
+
+00:06:40.149 --> 00:06:42.229 position:66% size:66%
+work for the selected people and period.
+
+00:06:43.500 --> 00:06:45.436 position:66% size:66%
+Choose Start a New Cycle and review.
+
+00:06:45.676 --> 00:06:47.958 position:66% size:66%
+Check assignment coverage, conflicts and
+any
+
+00:06:47.958 --> 00:06:50.339 position:66% size:66%
+unfinished overlaps marked for
+archiving.
+
+00:06:50.579 --> 00:06:52.403 position:66% size:66%
+Completed visits stay protected.
+
+00:06:52.643 --> 00:06:55.267 position:66% size:66%
+Correct unexpected changes before
+confirming.
+
+00:06:56.542 --> 00:06:58.624 position:66% size:66%
+Confirm the reviewed cycle and publish.
+
+00:06:58.864 --> 00:07:00.520 position:66% size:66%
+Wait for the published run number.
+
+00:07:00.760 --> 00:07:03.434 position:66% size:66%
+This is the operational schedule your
+team will use.
+
+00:07:04.708 --> 00:07:06.938 position:66% size:66%
+Open Review and export saved plan.
+
+00:07:07.178 --> 00:07:09.656 position:66% size:66%
+Check the published schedule before
+distributing it.
+
+00:07:09.896 --> 00:07:12.106 position:66% size:66%
+This becomes the reference for
+completion
+
+00:07:12.106 --> 00:07:14.396 position:66% size:66%
+review, reconciliation and the next
+cycle.

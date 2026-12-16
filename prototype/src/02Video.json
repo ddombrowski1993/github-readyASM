@@ -1,0 +1,28 @@
+{
+  "id": "02",
+  "title": "Field Planner — Importing, Editing & Managing Stores",
+  "description": "Scan a store file, resolve duplicates, check coordinates and service eligibility, and export a filtered directory.",
+  "duration": 221.708,
+  "chapters": [
+    {
+      "title": "Inventory and ownership",
+      "start": 0.0
+    },
+    {
+      "title": "Scan a workbook",
+      "start": 32.625
+    },
+    {
+      "title": "Address checks and import",
+      "start": 85.792
+    },
+    {
+      "title": "Add and correct a store",
+      "start": 138.958
+    },
+    {
+      "title": "Filter and export",
+      "start": 191.708
+    }
+  ]
+}

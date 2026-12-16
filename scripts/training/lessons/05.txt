@@ -1,0 +1,30 @@
+Planning Future Territories & Assignments
+Model a future hire, compare coverage and workload, resolve a placeholder, and review publication and rollback.
+# Start from live assignments
+intro|Field Planner lets managers test future coverage while crews keep working their existing assignments. Bring your roster and a proposed start date.
+open|Open Areas and Assignments under Set Up and Maintain. Check Assignment map. Live means changes here can affect operations.|reveal|~450|+b:Set Up & Maintain|+b:Areas & Assignments|?l:Assignment map
+create|Choose Create New Scenario. Give the proposal a recognizable name and describe the staffing change.|>l:Assignment map=>Create New Scenario|#l:Scenario name=>Future Lake PMT|#l:Description=>West side hire
+start|Enter the anticipated implementation date. Empty assignments retains current stores for a fresh layout. We'll start from live assignments to see just the impact of our change.|%l:Implementation date (optional)=>2027-01-05|>c:select[name="initial"]=>Empty assignments with current stores|>c:select[name="initial"]=>Live assignments
+save|Create the scenario. Check the Planning only badge and the initial comparison with live coverage. There are no changes yet.|+b:Create scenario|?t:Planning only|?t:0 proposed assignment changes
+# Model staffing
+service|Each service has an independent plan. Brand Enhancement proposes teams. Calibration and PMT use technicians. Return to PMT for this example.|>l:Planning service=>Brand Enhancement|~500|>l:Planning service=>Calibration|~500|>l:Planning service=>PMT
+profile|Expand Add planning technician. Enter a working name and a proposed base. This placeholder stays out of the operating roster and live schedules.|+t:+ Add planning technician|#l:Planning name=>West Hire|#l:Home or base=>West Lake
+base|Set the proposed latitude and longitude. Give this technician a monthly target of three and save the planning profile.|#l:Latitude=>41.49|#l:Longitude=>-81.72|#l:Proposed monthly target=>3|+b:Save planning profile
+# Change proposed coverage
+one|Expand the store list to include unmapped locations. Select Lake Market by number, choose West Hire, and save the proposed assignment.|+t:Store list including unmapped locations|+b:Select store 4104|=l:Proposed recipient=>West Hire|+b:Save 1 proposed assignments
+bulk|For a geographic change, choose Draw rectangle. Click opposite corners around the western group and select the enclosed stores.|+b:Draw rectangle|map|draw:lt,rb|+b:Select stores
+recipient|Review the count. Choose West Hire again and save four assignments. These edits are still confined to the proposal.|=l:Proposed recipient=>West Hire|+b:Save 4 proposed assignments|~600|?t:5 proposed assignment changes
+compare|Compare the assigned and unassigned totals. Gained and Lost show which technician picks up work and who gives it up. Expand Changed stores to check each transfer.|?r:Before ·|+t:Changed stores and recipients|?r:Previous assignment
+workload|Open the PMT workload comparison. Select the start date and compare workload. Check available workdays and capacity before accepting the distribution. Mileage here estimates straight line distance from base.|+t:Compare PMT workload and capacity|%l:Workload start=>2027-01-05|+b:Compare workload|?r:Estimated capacity
+# Preserve an alternative
+copy|Choose Edit or duplicate scenario. Give the alternative a different name and duplicate it. This preserves our first proposal for comparison.|+b:Edit or duplicate scenario|#l:Scenario name=>Lake Alternative|+b:Duplicate scenario
+second|In the copy, select the visible stores and propose Avery instead. Save those changes before comparing alternatives.|+b:Select visible stores|=l:Proposed recipient=>Avery Bell|+b:Save 5 proposed assignments
+versus|Under Compare with, choose the first proposal. Review the differences between saved plans. Return to Live assignments in this comparison field to resume editing.|>l:Compare with=>Future Lake PMT|?r:Comparing saved proposals|>l:Compare with=>Live assignments
+reopen|Reopen the first scenario through Assignment map. Find the unresolved planning profile. Every placeholder needs an active operational recipient before publication.|>l:Assignment map=>Future Lake PMT|+c:summary:has-text("West Hire")|?c:select[name="target"]:visible
+resolve|Select Avery as the actual recipient and resolve the placeholder. Confirm only if the proposed stores should move to that person. Their own availability and team will apply.|=c:select[name="target"]:visible=>Avery Bell|+b:Resolve placeholder|~650|?r:Planning profiles
+# Publish and review history
+review|Review PMT publication. Inspect the affected stores and employees. If a live assignment changed, compare it with your proposal and choose which to keep before reviewing again.|+b:Review PMT publication|?c:.scenario-review h3|+t:Changed stores and recipients
+impact|Existing schedules are preserved. Check related visits separately for any needed repairs. Publication updates live assignments immediately, even with a future implementation date.|?r:visible schedule records|?b:Publish reviewed layer
+publish|Only in this practice workspace, acknowledge the review and publish the reviewed layer. Check that the proposal now matches live assignments.|+c:.scenario-review input[type="checkbox"]|+b:Publish reviewed layer|?t:0 proposed assignment changes
+history|Open publication and rollback history. View changes to inspect the recorded assignments from the publication.|+t:Assignment publications and rollback history|+b:View changes|?c:[aria-label="Recorded assignment changes"] h3
+rollback|Preview rollback to check what would be restored. Only an authorized, confirmed rollback changes live work. Close the review. Remember, a scenario stays hypothetical until you explicitly publish it.|+b:Preview rollback|?b:Confirm rollback|+b:Close review

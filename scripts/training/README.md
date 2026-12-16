@@ -1,6 +1,6 @@
 # Recording the setup walkthrough
 
-The lesson plays at **Help & How To → Getting Started · Video**. Vite copies the MP4, poster and WebVTT file from `prototype/public/training`. The existing Render gateway forwards range requests to the React static server. The media is public and must contain only demonstration data. The lesson metadata lives in `prototype/src/setupVideo.json`. The React player mounts when a viewer expands the lesson and unmounts on close.
+The lesson plays at **Help & How To → Getting Started & Initial Setup → Video 01**. Vite copies the MP4, poster and WebVTT file from `prototype/public/training`. The existing Render gateway forwards range requests to the React static server. The media is public and must contain only demonstration data. The lesson metadata lives in `prototype/src/setupVideo.json`. The React player mounts when a viewer expands the lesson and unmounts on close.
 
 ## Reproduce locally
 
@@ -36,3 +36,11 @@ Use an isolated Python environment. Install the app and API requirements plus py
 2. Generate speech before capture. Each sentence has a separate PCM file so a single edit does not invalidate the whole recording. The recorded cursor, pulse and temporary outlines are presentation overlays. No application API responses are mocked.
 3. Review the capture. If a step fails, correct the action and rerun the recording command with `FILM_RESUME=key` using the same work directory. This replays earlier actions in a fresh fixture, then records from that cue. Restart from the beginning if earlier actions or timing changed.
 4. Render and inspect the MP4, WebVTT, poster and chapter JSON together. The editor holds the last compositor frame during reading pauses, removes waits between steps and uses variable frame rate to save space. It derives captions from speech lengths, splitting longer sentences near quiet points. Verify wording, timing, map attribution, legibility, chapter jumps and full playback before committing.
+
+## Field Planner lessons 02–11
+
+Use the same environment and commands above with a separate FILM directory for each lesson. Set LESSON to a two-digit number before synthesis, recording and rendering. Keep the voice model and its configuration in each directory or symlink them. Run `python3 scripts/training/check.py prototype` with PyAV installed to decode the MP4, check every caption against the source waveform and create a contact sheet. Inspect that sheet, the recording, sound and any downloads. Unset LESSON and FILM_RESUME before the playback suite. Set FILM_FULL=1 for accelerated end-to-end desktop playback.
+
+Each lessons file contains the title and description, followed by chapter headings and keyed narration. Fields after the narration give Playwright actions in order. The first character selects the action (highlight, click, select, type, fill, upload or download). The locator and optional value follow. See direct.cjs for the full vocabulary. Keep navigation and saved-result checks in the script. Browser confirmation prompts are accepted only in the disposable fixture. The native file picker and confirmation dialogs are outside Chromium's recording surface.
+
+Each render writes a numbered Video.json entry and static assets. The Help registry groups entries and checks availability. Review module mappings in trainingLibrary.js when adding a new lesson. Use only fictional public-safe material. The media paths are public even though operational pages check permissions.

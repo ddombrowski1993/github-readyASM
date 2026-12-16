@@ -1,5 +1,5 @@
 # Welcome to Field Planner
-intro|Welcome to Field Planner 2.0. Let's set up your first workspace.
+intro|Welcome to Field Planner. Let's set up your first workspace.
 home|We'll start in the Lake District, a practice workspace. Check the name here before making changes.
 counts|Stores tell you where the work happens. Employee records tell you who can do it.
 group|Open Set Up and Maintain. These three pages connect people to stores through territory assignments.

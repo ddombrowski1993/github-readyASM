@@ -1,0 +1,31 @@
+Importing, Editing & Managing Stores
+Scan a store file, resolve duplicates, check coordinates and service eligibility, and export a filtered directory.
+# Inventory and ownership
+intro|In Field Planner, inventory owners maintain one record for each store. Have your store numbers and locations ready.
+open|Check the workspace first. Open Set Up and Maintain, then Stores.|reveal|~400|+b:Set Up & Maintain|+b:Stores
+total|The directory counts active and inactive stores separately. Watch the missing coordinates count. A store without a location can disappear from maps and route calculations.|?r:active stores missing coordinates
+own|Open ASM Ownership. The workspace owns these records. Assigning a technician changes who services the store. A transfer changes who manages it.|+b:ASM Ownership|?r:Current inventory
+# Scan a workbook
+book|Open Review store workbook. Download the template for standard headings. You can also use an Excel workbook or a CSV file like this one.|+b:Review store workbook|$t:Download store template|@l:Store workbook=>Review.csv
+scan|Scan the workbook. This is a preview. Check the sheet, especially if a vendor sent several tabs.|+b:Scan workbook|?l:Detected store sheet
+match|Match the required store number to a stable identifier. Keep leading zeros in the source file. Check the optional name, street, city, state and ZIP columns.|?c:tr:has-text("100%"):has-text("Store Number")|?c:tr:has-text("100%"):has-text("Address")
+point|Latitude and longitude locate the pin. Check both columns, including the minus sign for longitude in Ohio.|?c:select[aria-label="Latitude"]|?c:select[aria-label="Longitude"]
+duplicate|Review the counts and scroll to the flagged row. Center Market appears twice. The import merges matching numbers into one record. Resolve repeated numbers in the source before importing so the intended record is clear.|?c:.import-counts|?c:tr:has-text("Duplicate store number")
+correct|Download the review for follow up. Here is the corrected file with one row per store. Scan again.|$b:Download review CSV|@l:Store workbook=>Locations.csv|+b:Scan workbook
+# Address checks and import
+clean|Check the six rows. Center Market has a complete civic address but no coordinates. Verify the spelling and postal code against your source.|?c:.import-counts|?c:tr:has-text("Center Market")
+lookup|Harbor Market has coordinates but no address. Select Fill missing coordinates and addresses. This requests a location from an address, or an address from coordinates where available. Review any unresolved matches afterward.|+l:Fill missing coordinates and addresses
+mode|Fill missing fields protects existing values on matching numbers. Use uploaded values for intentional corrections. Leave replacement off unless this is the entire active inventory. Replacement can deactivate absent stores.|?l:Update mode|?l:Replace active store list
+apply|Choose Import stores. Compare the created, updated and duplicate counts with your preview.|+b:Import stores|?c:[aria-label="Import results"] .stats
+result|Expand Import details. Check how many addresses and coordinates were found and how many are still missing. Investigate gaps before building territories.|+t:Import details|?r:Coordinates found|?r:Addresses found
+# Add and correct a store
+add|For one new location, collapse the review and choose Add Store. Enter a unique number and a recognizable name.|+b:− Collapse workbook review|+b:+ Add Store|#c:input[name="store_number"]=>4107|#c:input[name="store_name"]=>River Market
+address|Enter the street and city. For this practice record we'll use a public address in Cleveland.|#c:input[name="address"]=>601 Lakeside Ave E|#c:input[name="city"]=>Cleveland
+find|Add state and ZIP. Choose Find coordinates and compare the result with the expected location before saving.|#c:input[name="state"]=>OH|#c:input[name="zip"]=>44114|+b:Find coordinates|~1200
+service|Leave this store Standard for field service. CODO and COCM are excluded. Reclassifying an existing store can remove assignments, open stops and backlog. Review that warning carefully.|?c:form select|+b:Save store
+edit|Search by store number. Open Edit on the matching row. The number stays fixed, so verify the record before changing its name.|#l:Search stores…=>4107|~450|+e:River Market|#c:input[name="store_name"]=>River Point Market
+status|Keep Active store checked for current inventory. For a missing pin, enter verified coordinates here or retry the lookup. Save and confirm the new name in the directory.|?l:Active store|?c:input[name="latitude"]|+b:Save store|?t:River Point Market
+# Filter and export
+filter|Reset the search. Filter by service type to isolate CODO locations. Use Active status to recover records hidden by the default active view.|+b:Reset directory filters|>c:select[aria-label="Service type"]:visible=>CODO|?l:Active status
+export|Download Excel for review or CSV for data exchange. Check the exported scope before distributing the file.|$a:Download Excel|$a:Download CSV
+scope|Open My stores map to review ownership. Where authorized, you can see other areas. Viewing their stores gives no additional editing rights. With inventory verified, continue to Employees and Teams.|+b:My stores map|?b:My Stores

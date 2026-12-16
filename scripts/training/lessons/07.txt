@@ -1,0 +1,32 @@
+Brand Enhancement & BET Scheduling
+Plan crew capacity, check the route, publish a weekly BET schedule and record a weather interruption.
+# Verify team ownership
+intro|Field Planner helps Brand Enhancement managers plan store visits for a crew. Have your team roster, store list and available workdays ready.
+team|Under Set Up and Maintain, open Employees and Teams. Choose Teams to check the Brand Enhancement team, or BET, that will travel together.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|+b:Teams|?t:Lakeside
+roster|Use Employee list and filter by team to check membership. Correct missing members on their employee profiles before planning the crew's workload.|+b:Employee list|>l:Team=>Lakeside|?t:Jordan Lane
+assign|Open Areas and Assignments. Choose Brand Enhancement and filter for Lakeside. This service uses a team assignment even when PMT uses individual technicians.|+b:Areas & Assignments|>l:Assignment layer=>Brand Enhancement|=l:Technician=>Lakeside|map
+# Set the work week
+open|Under Schedule Planning, open BET Scheduler. Select the same team and check the workspace. Managers should verify the area before switching between workspace and managed schedules.|+b:Schedule Planning|+b:BET Scheduler|>l:Brand Enhancement team=>Lakeside
+period|Use a custom date range for one week. Set Monday as the first work day and Friday as the last. Through end of year is available for longer runs.|>l:Schedule period=>Custom date range|%l:First work day=>2027-01-11|%l:Last work day=>2027-01-15
+capacity|Enter crew size and stores per day separately. Two stores a day means two visits for the entire crew. Adding people does not multiply this limit.|#l:Crew size=>1|#l:Stores per day=>2
+days|Check allowed work days against actual availability. Clear a day if the crew cannot work that weekday. Company holidays are skipped.|?t:Allowed work days|+c:fieldset:has(legend:text-is("Allowed work days")) input|~500|+c:fieldset:has(legend:text-is("Allowed work days")) input
+scope|Keep unassigned stores out of this run so only team coverage is considered. Exclude completed stores to avoid repeating finished visits.|?l:Include unassigned stores|?l:Exclude stores marked completed
+stats|Compare eligible stores with workdays and the estimated finish. If the date range falls short, extend it or review capacity. Correct missing coordinates before relying on the route.|?c:[aria-label="BET capacity"]
+weather|Check the weather area. Team city helps locate nearby deferred work during adjustments. Review the forecast separately before outdoor work. This capacity estimate cannot guarantee suitable weather.|?r:Weather area ·
+# Generate and review
+route|Review route direction. For a hand picked sequence, enable a manual map route and load eligible stores. Check the locations before placing stops.|?l:Route direction|+l:Build a manual map route|+b:Load eligible stores|map
+auto|Return to automatic routing for this run. Generate the BET draft. Check eligible stores, draft stops and unscheduled work against the five assigned locations.|+l:Build a manual map route|+b:Generate BET draft|?t:Draft stops|?t:Unscheduled
+risk|Check the finish date and each row's day and stop number. If a conflict lists a saved schedule, investigate that visit first. Adjust the team, scope or dates and regenerate before publishing.|?t:Draft finish|?r:Straight-line miles from previous stop
+map|Show the BET draft map. Follow increasing numbers to check progression and click a store for its proposed date. Dashed lines show stop order. Road travel can differ.|+b:Show BET draft map|map|+m:4101
+files|Download the HTML map and route CSV for offline review. Draft Excel and PDF are useful for checking the proposed plan with the crew.|$b:Draft map HTML|$b:Draft route CSV|$b:Draft Excel|$b:Draft PDF
+# Publish the team run
+name|Enter a schedule name that identifies the team and week. Use publish notes to record the plan's purpose. Only the listed stops will be published.|#l:Schedule name=>Lake BET Week|#l:Publish notes=>January field visits
+publish|Confirm the reviewed draft and publish. Verify the number of Brand Enhancement stops created. Check the saved run before making any changes.|+l:Confirm publishing the reviewed BET draft|+b:Publish BET schedule|?r:Published 5 Brand Enhancement
+run|Choose the saved BET schedule run. Review daily status to see how the workload is distributed. Check the revision team or area before editing.|?l:Revision team or area|?l:BET schedule run|+t:Daily BET schedule status
+# Record a disruption
+adjust|Expand Weather, call off or manual adjustment. Suppose weather interrupted the first day. Select the affected date and review the stops on that day.|+t:Weather, call-off or manual adjustment|%l:Affected BET date=>2027-01-11
+reason|Choose Mark selected stops Not Completed when recording a missed visit without moving its date. Select only the affected stop. Moving work to another date needs its own review.|>l:BET adjustment reason=>Mark selected stops Not Completed|+c:label:has-text("Stop 1 · Store") input
+notes|Add a specific reason. Confirm the schedule name and apply. Check that the selected stop changed status and its date stayed in place.|#c:textarea:visible=>Weather delay|+l:Confirm adjust for Lake BET Week|+b:Mark selected stops Not Completed
+edit|Open Edit a saved BET stop and filter for Not Completed. Choose the affected store. Verify the date, sequence and status before saving any correction.|+t:Edit a saved BET stop|>l:Filter stop status=>Not Completed|=l:BET stop to edit=>410
+save|Add the follow up note and save. Check the saved message. Leave completion open until the crew confirms the visit.|#c:label:has-text("BET stop notes") textarea=>Weather delay - review next visit|+b:Save BET stop|?r:BET stop saved
+closing|Download Schedule Excel for distribution. Use Daily Summary for workload and Change Log for revisions. Brand Enhancement scheduling stays independent of PMT and Calibration.|$a:Schedule Excel|$a:Daily Summary Excel|$a:Change Log Excel

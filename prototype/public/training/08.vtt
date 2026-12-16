@@ -1,0 +1,234 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.760 position:66% size:66%
+Field Planner gives Calibration
+coordinators a
+
+00:00:02.760 --> 00:00:04.537 position:66% size:66%
+separate schedule for each technician.
+
+00:00:04.777 --> 00:00:07.498 position:66% size:66%
+Start with current assignments and
+verified locations.
+
+00:00:08.750 --> 00:00:11.983 position:66% size:66%
+Under Set Up and Maintain, open
+Employees and Teams.
+
+00:00:12.223 --> 00:00:14.633 position:66% size:66%
+Filter for active Calibration employees.
+
+00:00:14.873 --> 00:00:17.593 position:66% size:66%
+Check the technician's starting location
+before planning.
+
+00:00:18.875 --> 00:00:20.567 position:66% size:66%
+Open Areas and Assignments.
+
+00:00:20.807 --> 00:00:22.579 position:66% size:66%
+Select Calibration, then Eli.
+
+00:00:22.819 --> 00:00:24.290 position:66% size:66%
+Check the assigned pins.
+
+00:00:24.530 --> 00:00:26.816 position:66% size:66%
+Excluded locations and assignments on
+other
+
+00:00:26.816 --> 00:00:29.419 position:66% size:66%
+service layers do not supply Calibration
+work.
+
+00:00:30.667 --> 00:00:33.611 position:66% size:66%
+Open Schedule Planning and choose
+Calibration Scheduler.
+
+00:00:33.851 --> 00:00:36.173 position:66% size:66%
+Select the technician whose assignments
+you checked.
+
+00:00:36.413 --> 00:00:38.859 position:66% size:66%
+Confirm the workspace before making
+changes.
+
+00:00:40.125 --> 00:00:41.201 position:66% size:66%
+Enter the start date.
+
+00:00:41.441 --> 00:00:43.792 position:66% size:66%
+You can plan a number of months or
+through year end.
+
+00:00:44.032 --> 00:00:47.474 position:66% size:66%
+Choose Custom end date for one week and
+set Friday as the last day.
+
+00:00:48.750 --> 00:00:50.187 position:66% size:66%
+Set two stores per day.
+
+00:00:50.427 --> 00:00:53.357 position:66% size:66%
+Check allowed work days against actual
+availability.
+
+00:00:53.597 --> 00:00:55.838 position:66% size:66%
+Clear a weekday to exclude it from this
+run.
+
+00:00:56.078 --> 00:00:57.769 position:66% size:66%
+We'll restore it for the full week.
+
+00:00:59.042 --> 00:01:02.183 position:66% size:66%
+Routing start can use a base city or a
+manual starting point.
+
+00:01:02.423 --> 00:01:04.861 position:66% size:66%
+For Eli we'll use verified home
+coordinates.
+
+00:01:05.101 --> 00:01:07.723 position:66% size:66%
+Choose closest to start to begin near
+that location.
+
+00:01:09.000 --> 00:01:10.701 position:66% size:66%
+Generate the Calibration draft.
+
+00:01:10.941 --> 00:01:14.189 position:66% size:66%
+Compare assigned stores with coordinates
+against proposed stops.
+
+00:01:14.429 --> 00:01:17.349 position:66% size:66%
+If any are missing, check eligibility,
+ownership
+
+00:01:17.349 --> 00:01:19.930 position:66% size:66%
+and locations before expanding the date
+range.
+
+00:01:21.208 --> 00:01:23.754 position:66% size:66%
+Read estimated route miles alongside the
+
+00:01:23.754 --> 00:01:25.757 position:66% size:66%
+first leg and between stop distances.
+
+00:01:25.997 --> 00:01:29.415 position:66% size:66%
+Use them for comparison and allow for
+actual road conditions.
+
+00:01:30.667 --> 00:01:34.333 position:66% size:66%
+Check available workdays against days
+needed and the estimated finish.
+
+00:01:34.573 --> 00:01:36.568 position:66% size:66%
+If the route extends past the end
+
+00:01:36.568 --> 00:01:39.808 position:66% size:66%
+date, revisit availability and realistic
+daily limits.
+
+00:01:41.083 --> 00:01:42.372 position:66% size:66%
+Show the Calibration map.
+
+00:01:42.612 --> 00:01:44.880 position:66% size:66%
+Follow numbered stops and inspect a
+marker.
+
+00:01:45.120 --> 00:01:47.215 position:66% size:66%
+Dashed lines indicate the sequence.
+
+00:01:47.455 --> 00:01:50.423 position:66% size:66%
+Verify dates in the stop list before
+sending directions.
+
+00:01:51.667 --> 00:01:53.489 position:66% size:66%
+Choose Edit Calibration draft.
+
+00:01:53.729 --> 00:01:55.698 position:66% size:66%
+Locate Harbor Market by store number.
+
+00:01:55.938 --> 00:01:57.996 position:66% size:66%
+Review its date, order and status.
+
+00:01:58.236 --> 00:02:00.379 position:66% size:66%
+Check for another booking before moving
+the visit.
+
+00:02:01.625 --> 00:02:04.402 position:66% size:66%
+Move that visit to Thursday within the
+selected week.
+
+00:02:04.642 --> 00:02:06.917 position:66% size:66%
+Mark it Rescheduled and apply the edits.
+
+00:02:07.157 --> 00:02:08.423 position:66% size:66%
+Check the changed row.
+
+00:02:08.663 --> 00:02:11.591 position:66% size:66%
+Resolve any conflicts before confirming
+publication.
+
+00:02:12.833 --> 00:02:15.703 position:66% size:66%
+Download the draft in Excel or PDF for
+review.
+
+00:02:15.943 --> 00:02:19.632 position:66% size:66%
+Export the route map and CSV to check
+the travel sequence separately.
+
+00:02:19.872 --> 00:02:22.117 position:66% size:66%
+These files still represent a draft.
+
+00:02:23.375 --> 00:02:26.750 position:66% size:66%
+Give the schedule a name that identifies
+the technician and period.
+
+00:02:26.990 --> 00:02:29.379 position:66% size:66%
+Confirm only after reviewing every stop.
+
+00:02:29.619 --> 00:02:32.187 position:66% size:66%
+Publish the schedule and check the saved
+run number.
+
+00:02:33.458 --> 00:02:35.665 position:66% size:66%
+Expand Calibration schedule history.
+
+00:02:35.905 --> 00:02:39.295 position:66% size:66%
+Search by name and choose Review run to
+reopen a saved schedule.
+
+00:02:39.535 --> 00:02:42.366 position:66% size:66%
+Verify the selected run before making
+corrections.
+
+00:02:43.625 --> 00:02:47.306 position:66% size:66%
+With editing access, choose the
+published stop by store number.
+
+00:02:47.546 --> 00:02:49.653 position:66% size:66%
+Review date, sequence and status.
+
+00:02:49.893 --> 00:02:51.160 position:66% size:66%
+Add a note and save.
+
+00:02:51.400 --> 00:02:53.210 position:66% size:66%
+Look for confirmation before leaving.
+
+00:02:54.458 --> 00:02:57.477 position:66% size:66%
+For a weather interruption or call off,
+open pushback.
+
+00:02:57.717 --> 00:03:00.209 position:66% size:66%
+Check affected and resume dates, daily
+capacity
+
+00:03:00.209 --> 00:03:03.149 position:66% size:66%
+and selected stops before approving any
+change.
+
+00:03:04.417 --> 00:03:07.193 position:66% size:66%
+Download the published Excel and PDF
+copies.
+
+00:03:07.433 --> 00:03:10.190 position:66% size:66%
+Open All Schedules to review Calibration
+
+00:03:10.190 --> 00:03:12.383 position:66% size:66%
+alongside PMT and Brand Enhancement.

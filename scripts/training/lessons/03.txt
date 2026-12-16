@@ -1,0 +1,30 @@
+Employee & Team Management
+Add a technician, set a monthly target, import a roster, build a BET team and review a departure.
+# Directory and access
+intro|Workforce managers use Field Planner to connect people to stores. Gather employee numbers, roles and verified starting locations.
+open|Open Set Up and Maintain, then Employees and Teams. These profiles describe who does the work. Website sign in requires a separate account.|reveal|~400|+b:Set Up & Maintain|+b:Employees & Teams
+directory|The result count follows your filters. Choose active employees, then filter by role to see who can take preventive maintenance work, or PMT assignments.|>l:Directory status=>Active employees|>l:Role=>PMT|?b:Reset directory filters
+search|Search by name to narrow the list further. Reset before adding anyone so you can spot duplicates.|#l:Search employees…=>Avery|~500|+b:Reset directory filters
+# Profile and monthly target
+new|Choose Add Employee. Enter first and last names separately and use a consistent employee number for future roster updates.|+b:+ Add Employee|#l:First name=>Maya|#l:Last name=>Reed|#l:Employee number=>LD24
+collapse|Collapse the form if you need to check the list. Reopen it to continue with your entries. Cancel discards the draft after confirmation.|+b:− Collapse Employee Form|+b:+ Add Employee|?b:Cancel
+roles|Brand Enhancement technicians can belong to a crew, called a BET team here. Calibration has its own assignment list. Choose PMT for Maya, who will receive stores individually.|?f:Team|>f:Role=>Calibration|>f:Role=>PMT
+target|Set her monthly store target to three. The scheduler can use this saved target or override it for a cycle. Check phone, email and truck details for dispatch.|#l:Monthly PMT store target=>3|?l:Phone|?l:Truck number
+base|Enter the approved starting address or base. Our practice technician starts in Cleveland, Ohio. Find home coordinates can look up a complete address.|#l:Home city=>Cleveland|#l:Home state=>OH|?b:Find home coordinates
+pin|Here we have verified coordinates. Enter latitude and longitude, checking the negative sign. A misplaced starting point can distort route order and mileage.|#l:Home latitude=>41.49|#l:Home longitude=>-81.69
+save|Leave Active employee checked and save. Find Maya in the directory, then reopen her profile to verify the target.|?l:Active employee|+b:Save employee|+e:Maya Reed|?l:Monthly PMT store target
+edit|Add her truck number and save again. Check the updated profile before generating future work. Review existing schedules separately.|#l:Truck number=>LD7|+b:Save employee|?t:Maya Reed
+# Import and organize a crew
+upload|For a roster, open workbook review. Select the employee file and scan it. Match names and employee numbers before importing.|+b:Review employee workbook|@l:Employee workbook=>crew.csv|+b:Scan workbook
+apply|Review the proposed counts. Import this new Brand Enhancement technician and check the results before closing the review.|?c:.import-counts|+b:Import employees|?c:[aria-label="Import results"] .stats|+b:− Collapse workbook review
+teams|Open Teams and choose Add team. Use a distinct crew name. Select Brand Enhancement when several people will share one route.|+b:Teams|+b:+ Add team|#l:Team name=>Harbor|>l:Team type=>Brand Enhancement
+crew|Save the team. Return to Employee list and edit Robin, our new crew member.|+b:Save team|?t:Harbor|+b:Employee list|+e:Robin Dale
+member|Choose Harbor under Team and save the employee. Filter by that team to confirm membership. Repeat on each member's profile.|>f:Team=>Harbor|+b:Save employee|>c:select[aria-label="Team"]:visible=>Harbor|?t:Robin Dale
+# Status and reassignment
+leave|Before a PMT departure, check assigned stores. Reset the filters, edit Avery and expand PMT territory redistribution.|+b:Reset directory filters|+e:Avery Bell|+t:PMT territory redistribution
+split|Review whether to leave stores open or split them among nearby technicians. Inspect the proposed recipients and schedule effects before applying. We'll keep Avery's territory intact.|>l:Reassignment option=>Split stores across nearby technicians|?l:Receiving technicians|+b:Cancel
+inactive|For a temporary absence from the roster, edit Maya and expand Employee status. Record a reason. Review any option to clear stores before marking someone inactive.|+e:Maya Reed|+t:Employee status|#l:Reason for deactivation=>Training leave|+b:Mark employee inactive
+restore|Inactive employees keeps the record and its history. Open Maya here and reactivate her when she returns. Permanent deletion is a separate action.|+b:Inactive employees|+e:Maya Reed|+t:Employee status|+b:Reactivate employee
+# Verify and export
+files|Return to the employee list and download Excel or CSV for review. Managers with access can also review managed areas. Always verify the workspace before editing.|+b:Employee list|$a:Download Excel|$a:Download CSV
+next|Use Fix home coordinates to check starting locations. With your people and stores ready, continue to Areas and Assignments.|+b:Fix home coordinates|?b:Areas & Assignments
