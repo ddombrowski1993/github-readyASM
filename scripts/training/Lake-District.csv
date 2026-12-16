@@ -1,0 +1,7 @@
+Store Number,Store Name,Address,City,State,ZIP,Latitude,Longitude,Service Type,Active
+4101,Harbor Market,10 Sample Quay,Cleveland,OH,44113,41.493,-81.706,Standard,Yes
+4102,Park Market,22 Example Plaza,Cleveland,OH,44113,41.484,-81.715,Standard,Yes
+4103,Canal Market,48 Demo Row,Cleveland,OH,44113,41.485,-81.696,Standard,Yes
+4104,Lake Market,81 Example Way,Cleveland,OH,44114,41.508,-81.665,Standard,Yes
+4105,West Market,50 Sample Lane,Cleveland,OH,44114,41.497,-81.721,Standard,Yes
+4106,Center Market,601 Lakeside Ave E,Cleveland,OH,44114,,,CODO,Yes

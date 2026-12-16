@@ -1,0 +1,12 @@
+.training{margin:14px 0;border:1px solid var(--track);border-radius:12px;overflow:hidden}
+.training summary{padding:15px 18px;background:var(--mint-bg);color:var(--mint-text);cursor:pointer;font-weight:650}
+.training summary strong{display:block;color:var(--ink);font-size:17px;margin-top:5px}
+.training-body{padding:16px;max-width:1060px;margin:auto}
+.training video{display:block;background:#101b2e;width:100%;aspect-ratio:16/9;border-radius:9px;margin:14px auto}
+.training-tools{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;color:var(--muted)}
+.training select{background:var(--surface);border:1px solid var(--track);color:var(--ink);border-radius:6px;min-height:40px;padding:4px}
+.training ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:5px;list-style:none;margin:12px 0 0;padding:0}
+.training button{display:flex;align-items:center;text-align:left;gap:10px;border:none;background:var(--base);padding:10px;border-radius:8px;width:100%;min-height:44px}
+.training button:hover{background:var(--hover)}
+.training button b{font-variant-numeric:tabular-nums;color:var(--mint-text)}
+@media(max-width:540px){.training-body,.training summary{padding:10px}}

@@ -1,0 +1,80 @@
+# Welcome to Field Planner
+intro|Welcome to Field Planner 2.0. Let's set up your first workspace.
+home|We'll start in the Lake District, a practice workspace. Check the name here before making changes.
+counts|Stores tell you where the work happens. Employee records tell you who can do it.
+group|Open Set Up and Maintain. These three pages connect people to stores through territory assignments.
+planning|Schedule Planning turns those assignments into visits.
+reports|Reports and Analytics helps you review the work. The tools you need depend on your responsibilities.
+guide|For a checklist you can revisit, choose Getting Started.
+service|Select the service you manage. We'll use PMT, and follow the same steps directly from the sidebar.
+# Import your store list
+stores|Choose Stores. Import your locations first, so every assignment has a store to point to.
+review|Open Review store workbook. Keep replacement off when you're adding stores to the directory.
+template|Download the store template for column names, or prepare a CSV file with a header row.
+upload|Choose your file. This first copy has a duplicate, so let's see how to catch it.
+scan|Select Scan workbook. This gives you a preview before anything is saved.
+sheet|Check the detected sheet and header row. If the app flags similar columns, compare the suggestions with your file.
+number|Store number is required. Use one row per store, with a unique four to six digit number.
+address|Include the name, street address, city, state and ZIP so you can check each location.
+coords|Latitude and longitude are optional. Supply both when you have them, and check that they're mapped in the right order.
+rows|Compare the preview with your source. Even if all seven rows look ready, check the findings below.
+dupes|Two rows share store number 4106. They would merge into one record, so resolve conflicting details in your spreadsheet.
+replace|Here I've removed the extra row. Choose the corrected file and scan again.
+clean|Now there are six rows. Check service type and active status as well as the address.
+lookup|To generate missing coordinates from addresses, select this option. It can use external lookups.
+validate|One location needs a lookup. Check any estimate against a trusted address before relying on it for routing.
+import|Keep Fill missing fields only to protect existing values. Then choose Import stores.
+results|Compare the results with your file. We created six stores, with no duplicates left.
+details|Open Import details. Check how many coordinates came from the file, how many were found, and what's still missing.
+active|In the directory, check the active count. Use Active status to find inactive records before adding a store again.
+class|Filter by service type. This CODO store is active, but excluded from field service assignments.
+# Add your employees
+employees|Open Employees and Teams. An employee can receive work. A separate website account controls sign in.
+add|Choose Add Employee. We'll add a Brand Enhancement worker to an existing team first.
+betname|Enter the employee's name. We're using Jordan Lane in this example.
+bet|For Brand Enhancement, choose the appropriate team. We'll use Lakeside for this BET assignment.
+betsave|Save the employee, then look for Jordan in the directory.
+again|Now add a second employee, Maya Reed, who will cover our PMT stores.
+role|The Role field controls which settings appear. For calibration work, choose Calibration.
+pmt|For Maya, select PMT. Enter the number of stores she can cover in a typical month.
+base|Under Home location, use the approved route origin. We'll enter a sample base in Cleveland.
+point|Enter both coordinates if known. This starting point matters when a route uses distance from home.
+save|Check that the employee is active, then save.
+directory|Verify both names and roles. If a technician is missing later, check this directory and the inactive list.
+# Configure service assignments
+map|Choose Areas and Assignments to connect each eligible store to the person responsible.
+layer|Check the assignment layer. Brand Enhancement uses teams, while Calibration and PMT use technicians.
+pmtonly|Choose PMT. Each layer is independent. If you only manage one service, you can leave the others alone.
+legend|Black targets are eligible but unassigned. Gray targets are excluded. The diamond identifies our CODO store.
+zoom|Use the zoom controls to change how much of the area you see.
+size|Fit stores brings the locations back into view. Increase marker size to make individual stores easier to select.
+pick|Click the marker for Lake Market. Check its number, address and current service assignments.
+select|Choose Add to selection. The orange outline marks the store you're working with.
+recipient|Under New assignment, choose Maya Reed. We're changing just the PMT layer.
+preview|Preview the change. Check the store number and compare the current and proposed assignments.
+confirm|Choose Confirm and save assignments to apply the change.
+color|The solid marker now matches Maya's color in the legend. Clear the selection before starting the next group.
+rectangle|To assign the western group together, choose Draw rectangle.
+draw|Click two opposite corners around the four stores. Keep the gray diamond outside the box.
+multi|Choose Select stores and check the count. If the selection is wrong, clear it and try again.
+bulk|Choose Maya for the group. This time we'll also generate a territory boundary.
+rebuild|Select Rebuild technician boundaries. This can replace hand drawn boundaries across the service, so review it carefully.
+changes|Preview the changes. Check all four store numbers and their proposed technician.
+boundary|The territory preview shows five stores after the move. Confirm the assignments and rebuild the boundaries.
+saved|Review the colored boundary and the store markers together. The diamond stays separate from Maya's five eligible stores.
+# Prepare your first schedule
+schedule|Expand Schedule Planning, then open PMT Scheduler.
+period|Choose your start and end months. We'll plan for January and February.
+target|Set a default monthly target of three. You can also use the targets saved in employee profiles.
+tech|Expand Maya's row to review her assignments. The Include box controls whether she takes part in this cycle.
+include|Clear it to exclude her. Select it again to bring her back into the plan.
+override|Use a monthly override for a different workload this cycle. We'll keep Maya at three.
+released|Released stores are the ones available for planning. Check the list against the territory you just saved.
+capacity|Five stores fit within two months at three per month. Check for excess work before generating a draft.
+generate|Generate draft creates a plan for review. Publishing is a separate decision, after you've checked the stops and any gaps.
+# Complete initial setup
+dashboard|Return to the Dashboard and check your totals. We have six active stores and two employees.
+check|Reopen Getting Started to check remaining tasks for your service.
+next|With stores, people and assignments in place, review scheduling settings next. A draft and publication are still ahead.
+help|For detailed instructions, open Help and How To. You can search the guide by task.
+finish|Start with stores, add your people, then assign territories. Maintain those records as things change. Each month, reuse them to plan your schedule.

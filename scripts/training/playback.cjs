@@ -1,0 +1,89 @@
+// Run via the same local pytest server as the recording.
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const origin='http://127.0.0.1:'+Number(process.argv[2])
+
+async function verify(browser,width){
+  const phone=width<600
+  const p=await browser.newPage({viewport:{width,height:820},isMobile:phone,hasTouch:phone})
+  p.setDefaultTimeout(15000)
+  async function until(predicate,arg) {
+    for(let i=0;i<140;i++){
+      if(await p.evaluate(predicate,arg))return
+      await p.waitForTimeout(100)
+    }
+    throw Error('Timed out '+predicate+' '+await p.locator('video').evaluate(v=>JSON.stringify([v.currentTime,v.duration,v.readyState,v.error?.message,v.textTracks[0]?.mode])))
+  }
+  const requests=[], errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  p.on('request',r=>{if(r.url().includes('/training/'))requests.push(r.url())})
+  await p.goto(origin+'/?page=Help&workspace=4')
+  await p.locator('[name=identifier]').fill('outside')
+  await p.locator('[name=password]').fill('test-password')
+  await p.getByRole('button',{name:'Sign in'}).click()
+  const summary=p.locator('.training summary')
+  await summary.waitFor()
+  assert.deepEqual(requests,[])
+  const open=el=>phone?el.tap():el.click()
+  await open(summary)
+  const video=p.locator('video')
+  await video.waitFor()
+  assert(await video.evaluate(el=>el.paused && el.controls && el.playsInline && !el.autoplay))
+  assert.equal(requests.filter(s=>s.endsWith('.mp4')).length,0)
+  const chapters=p.locator('.training li button')
+  assert.equal(await chapters.count(),6)
+  await open(chapters.nth(2))
+  const expected=await chapters.nth(2).locator('b').innerText()
+  const [m,s]=expected.split(':').map(Number)
+  await until(time=>Math.abs(document.querySelector('video').currentTime-time)<1.1,m*60+s)
+  await p.getByLabel('Playback speed').selectOption('1.5')
+  await video.evaluate(el=>{el.textTracks[0].mode='showing';el.volume=.4;el.muted=true;return el.play()})
+  await until(()=>{const v=document.querySelector('video');return v.textTracks[0].activeCues?.length && !v.paused})
+  if(process.env.FILM)await p.screenshot({path:process.env.FILM+'/help-'+width+'.png'})
+  const state=await video.evaluate(el=>{
+    el.pause()
+    return [el.paused,el.playbackRate,el.volume,el.muted,el.textTracks[0].cues.length,el.duration,el.currentTime,el.videoWidth,el.videoHeight]
+  })
+  console.log(width,state,expected)
+  assert.deepEqual(state.slice(0,4),[true,1.5,.4,true])
+  assert(state[4]>70 && state[5]>300 && Math.abs(state[6]-m*60-s)<5)
+  assert.deepEqual(state.slice(7),[1920,1080])
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  await video.evaluate(el=>{el.muted=false;el.textTracks[0].mode='disabled';return el.requestFullscreen()})
+  assert(await p.evaluate(()=>document.fullscreenElement===document.querySelector('video')))
+  await p.evaluate(()=>document.exitFullscreen())
+  for(let i=0;i<6;i++){
+    await open(chapters.nth(i))
+    const [min,sec]=(await chapters.nth(i).locator('b').innerText()).split(':').map(Number)
+    await until(n=>{
+      const v=document.querySelector('video')
+      return v.readyState>=2 && !v.seeking && Math.abs(v.currentTime-n)<1.1
+    },min*60+sec)
+  }
+  if(!phone){
+    await video.evaluate(el=>{el.currentTime=0;el.playbackRate=8;return el.play()})
+    for(let i=0;i<120 && !(await video.evaluate(el=>el.ended));i++)await p.waitForTimeout(1000)
+    assert(await video.evaluate(el=>el.ended && !el.error))
+  } else {
+    await video.evaluate(el=>{el.currentTime=el.duration-2;return el.play()})
+  }
+  await until(()=>document.querySelector('video').ended)
+  await open(summary)
+  await video.waitFor({state:'detached'})
+  await p.getByLabel('Search the guide…').fill('video training')
+  await summary.waitFor()
+  await p.getByLabel('Search the guide…').fill('Start Here')
+  await p.getByText('Start Here',{exact:true}).first().waitFor()
+  assert.deepEqual(errors,[])
+  await p.close()
+}
+
+;(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.FILM_CHROME})
+  try{
+    await Promise.all([1440,390].map(width=>verify(browser,width)))
+    const response=await browser.newContext().then(context=>context.request.get(origin+'/training/setup.mp4',{headers:{Range:'bytes=1024-2047'}}))
+    assert.equal(response.status(),206)
+    assert.equal((await response.body()).length,1024)
+  } finally {await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1})

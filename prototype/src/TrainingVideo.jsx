@@ -1,0 +1,47 @@
+import React, {useRef, useState} from 'react'
+import './training.css'
+
+function clock(seconds) {
+  const whole = Math.floor(seconds)
+  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
+}
+
+export default function TrainingVideo({lesson}) {
+  const [open, setOpen] = useState(false)
+  const player = useRef(null)
+  const base = '/training/' + lesson.id
+  function jump(seconds) {
+    const video = player.current
+    video.currentTime = seconds
+    video.scrollIntoView({block:'nearest'})
+    video.focus({preventScroll:true})
+  }
+  return <details className="training" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Getting Started · Video · {clock(lesson.duration)}
+      <strong>{lesson.title}</strong>
+    </summary>
+    {open && <div className="training-body">
+      <p>{lesson.description}</p>
+      <video ref={player} aria-label={lesson.title} controls playsInline preload="none"
+        poster={base+'.jpg'} src={base+'.mp4'}>
+        <track kind="captions" src={base+'.vtt'} srcLang="en" label="English"/>
+        <a href={base+'.mp4'}>Open training video</a>
+      </video>
+      <div className="training-tools">
+        <label>Playback speed <select defaultValue="1" onChange={event => {
+          player.current.playbackRate = Number(event.target.value)
+        }}>
+          {[0.5,0.75,1,1.25,1.5,2].map(rate=><option key={rate} value={rate}>{rate}×</option>)}
+        </select></label>
+        <span>Jump to a chapter, then press Play if paused.</span>
+      </div>
+      <ol aria-label="Video chapters">
+        {lesson.chapters.map(({title,start})=><li key={start}>
+          <button type="button" onClick={()=>jump(start)}>
+            <b>{clock(start)}</b>{title}
+          </button>
+        </li>)}
+      </ol>
+    </div>}
+  </details>
+}

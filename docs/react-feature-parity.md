@@ -584,3 +584,19 @@ The verified results cover those cases and the documented responsive review. The
 ### Phase 3 usability and workflow verification
 
 The [Phase 3 record](ux-phase-3.md) maps the original destinations to the chronological sidebar and documents evidence for the optional guide, scoped readiness, import receipts, PMT save and resume, service editor links, report navigation and contextual Help. The earlier baseline at 1ba3bbe remains the evidence for unchanged engines. The integrated selection passed 35 cases on disposable PostgreSQL and Chromium. Focused checks verified the final phone layout and service-specific editor availability. Original legacy Help remains a reference fixture. Current instructions require recorded completion evidence. Area ownership lookup remains read-only by owner direction. No changes to database schema, production infrastructure or the independent Streamlit deployment.
+
+## December 16, 2026 · Getting Started video
+
+**Help & How To → Getting Started · Video** adds one optional, searchable lesson to the React guide. Opening the guide requests no training assets. Expanding the lesson mounts the poster and native player with preload disabled. Six chapter buttons seek without forcing playback. The existing written guide, contextual help, module checks and legacy routes remain in place.
+
+[Initial Workspace Setup](../prototype/public/training/setup.mp4) runs 7:21 at 1920 × 1080 with H.264 video, AAC narration and [English WebVTT captions](../prototype/public/training/setup.vtt). The 27,101,006-byte fast-start MP4 uses the existing static server and gateway. The lesson is public static media. No production records, login credentials or private locations are included. See the [script](../scripts/training/narration.txt) and [reproduction notes](../scripts/training/README.md).
+
+Playwright captured the production React build with a temporary, socket-only browser test fixture. The sample import reported six created stores, five uploaded coordinate pairs, one lookup and zero errors. The walkthrough uses the actual Employees & Teams and Areas & Assignments labels. It shows one PMT assignment, a four-store rectangle selection and a boundary rebuild. The active CODO location stays excluded. The PMT chapter checks capacity and stops before draft generation or publication. The file chooser and external spreadsheet editor are outside the browser capture. The video shows the template download, two CSV versions and the real scan results.
+
+### Local verification
+
+- The production Vite build passed with the existing large-chunk warning. The MP4 in the build matched the source by SHA-256.
+- Full FFmpeg decode passed. The final audio matched the locally transcribed track. All 155 caption cues were ordered, non-overlapping and matched the 74 narration entries. Visual review sampled the render every five seconds and checked individual actions and text at higher resolution. Voice review used local transcription and level checks.
+- Chrome for Testing passed at 1440 and 390 CSS pixels with touch emulation on the smaller viewport. Checks covered deferred loading, no autoplay, playback and pause, mute, volume, speed, fullscreen, captions, all chapter jumps, closing the player, guide search, and HTTP 206 range delivery. Accelerated desktop playback ran from start to end. Physical phones and Safari were not tested.
+- The legacy Help parity test passed. The initial setup journey lost a dynamic import during a concurrent rebuild. All three tests passed on the stable-build rerun covering guide navigation, module controls and the setup journey.
+- No deployment or production database checks were performed.
