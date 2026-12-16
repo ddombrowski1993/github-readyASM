@@ -1,0 +1,298 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.995 position:66% size:66%
+In Field Planner, supervisors review
+unfinished
+
+00:00:02.995 --> 00:00:05.425 position:66% size:66%
+PMT work before scheduling another trip.
+
+00:00:05.665 --> 00:00:07.700 position:66% size:66%
+Gather the published schedule, equipment
+
+00:00:07.700 --> 00:00:10.125 position:66% size:66%
+evidence and prior cancellation records.
+
+00:00:11.375 --> 00:00:13.869 position:66% size:66%
+Open Schedule Planning and PMT
+Scheduler.
+
+00:00:14.109 --> 00:00:15.679 position:66% size:66%
+Start in Published schedules.
+
+00:00:15.919 --> 00:00:18.738 position:66% size:66%
+Select the Winter run, then filter to
+Maya's stops.
+
+00:00:20.000 --> 00:00:21.214 position:66% size:66%
+Open Remaining work.
+
+00:00:21.454 --> 00:00:23.594 position:66% size:66%
+Choose the January equipment report.
+
+00:00:23.834 --> 00:00:26.148 position:66% size:66%
+Visit timing can isolate earlier months.
+
+00:00:26.388 --> 00:00:29.339 position:66% size:66%
+Use the full period here to check this
+practice schedule.
+
+00:00:30.583 --> 00:00:31.625 position:66% size:66%
+Open Harbor Market.
+
+00:00:31.865 --> 00:00:34.686 position:66% size:66%
+Count one store even if several
+equipment orders remain.
+
+00:00:34.926 --> 00:00:37.046 position:66% size:66%
+Check closed and open orders separately.
+
+00:00:37.286 --> 00:00:40.698 position:66% size:66%
+Missing reporting evidence cannot
+establish that a trip was missed.
+
+00:00:41.958 --> 00:00:45.620 position:66% size:66%
+Return to PMT Scheduler and choose
+Carryover and Backlog.
+
+00:00:45.860 --> 00:00:47.829 position:66% size:66%
+Use final equipment report to review
+
+00:00:47.829 --> 00:00:50.056 position:66% size:66%
+the release month against a specific
+snapshot.
+
+00:00:50.296 --> 00:00:53.504 position:66% size:66%
+Only finalize evidence after verifying
+its coverage.
+
+00:00:54.750 --> 00:00:57.480 position:66% size:66%
+Check Original release month and the
+corresponding schedule.
+
+00:00:57.720 --> 00:00:59.960 position:66% size:66%
+Review whether another technician
+finished the work
+
+00:00:59.960 --> 00:01:01.735 position:66% size:66%
+or a later visit already covers it.
+
+00:01:01.975 --> 00:01:04.934 position:66% size:66%
+Avoid sending two technicians to resolve
+the same order.
+
+00:01:06.208 --> 00:01:09.305 position:66% size:66%
+Expand Manage schedule backlog and
+rotation gaps.
+
+00:01:09.545 --> 00:01:12.161 position:66% size:66%
+Select the published period and check
+for gaps.
+
+00:01:12.401 --> 00:01:14.999 position:66% size:66%
+A missing assigned store needs a
+coverage decision
+
+00:01:14.999 --> 00:01:16.957 position:66% size:66%
+even if no cancelled order was imported.
+
+00:01:18.208 --> 00:01:20.095 position:66% size:66%
+Current technician backlog matches
+
+00:01:20.095 --> 00:01:22.171 position:66% size:66%
+prior cancellations to current owners.
+
+00:01:22.411 --> 00:01:26.452 position:66% size:66%
+Compare assigned stores, carryover
+locations and cancelled work orders.
+
+00:01:26.692 --> 00:01:29.828 position:66% size:66%
+The scheduled column helps identify work
+already on a route.
+
+00:01:31.083 --> 00:01:33.434 position:66% size:66%
+Open Import cancelled PM work orders.
+
+00:01:33.674 --> 00:01:35.358 position:66% size:66%
+Set the earlier cycle dates.
+
+00:01:35.598 --> 00:01:37.899 position:66% size:66%
+The source period must end before today.
+
+00:01:38.139 --> 00:01:41.550 position:66% size:66%
+It describes the cancelled work,
+separate from the future release.
+
+00:01:42.792 --> 00:01:45.505 position:66% size:66%
+Choose the workbook and preview
+cancelled work orders.
+
+00:01:45.745 --> 00:01:49.126 position:66% size:66%
+Here two different planned maintenance
+orders refer to Park Market.
+
+00:01:49.366 --> 00:01:51.151 position:66% size:66%
+That's one store with two orders.
+
+00:01:52.417 --> 00:01:54.570 position:66% size:66%
+Check matches, duplicate orders,
+
+00:01:54.570 --> 00:01:57.327 position:66% size:66%
+assigned technicians and unresolved
+identifiers.
+
+00:01:57.567 --> 00:01:59.338 position:66% size:66%
+Correct errors before confirming.
+
+00:01:59.578 --> 00:02:01.281 position:66% size:66%
+Saving includes every row in scope
+
+00:02:01.281 --> 00:02:03.454 position:66% size:66%
+and adds history without creating
+visits.
+
+00:02:04.708 --> 00:02:06.148 position:66% size:66%
+Choose Review Maya Reed.
+
+00:02:06.388 --> 00:02:08.748 position:66% size:66%
+Use Assignment status to separate
+assigned
+
+00:02:08.748 --> 00:02:10.374 position:66% size:66%
+work from stores needing an owner.
+
+00:02:10.614 --> 00:02:12.375 position:66% size:66%
+Search for Harbor Market by number and
+
+00:02:12.375 --> 00:02:14.686 position:66% size:66%
+check its source cycle and cancellation
+reference.
+
+00:02:15.958 --> 00:02:18.083 position:66% size:66%
+Clear the search and show the carryover
+map.
+
+00:02:18.323 --> 00:02:20.662 position:66% size:66%
+Show carryover only isolates the
+highlighted
+
+00:02:20.662 --> 00:02:22.402 position:66% size:66%
+stores from the rest of the territory.
+
+00:02:22.642 --> 00:02:25.878 position:66% size:66%
+Inspect the location before grouping a
+return with nearby work.
+
+00:02:27.125 --> 00:02:27.777 position:66% size:66%
+Hide the map.
+
+00:02:28.017 --> 00:02:30.174 position:66% size:66%
+Open Review status and routing priority
+
+00:02:30.174 --> 00:02:32.286 position:66% size:66%
+and select the store and source cycle.
+
+00:02:32.526 --> 00:02:34.879 position:66% size:66%
+Resolved means verified completion.
+
+00:02:35.119 --> 00:02:37.382 position:66% size:66%
+Exclude invalid evidence separately.
+
+00:02:37.622 --> 00:02:39.224 position:66% size:66%
+Here the work remains open.
+
+00:02:40.500 --> 00:02:42.398 position:66% size:66%
+Check the routing priority flag.
+
+00:02:42.638 --> 00:02:45.576 position:66% size:66%
+Keep priority only when another visit is
+justified.
+
+00:02:45.816 --> 00:02:48.026 position:66% size:66%
+Record your reason, confirm and save.
+
+00:02:48.266 --> 00:02:50.529 position:66% size:66%
+Verify the saved review before planning.
+
+00:02:51.792 --> 00:02:55.364 position:66% size:66%
+Export the filtered carryover evidence
+to Excel or PDF.
+
+00:02:55.604 --> 00:02:58.137 position:66% size:66%
+Share the source cycle and review
+decision with the
+
+00:02:58.137 --> 00:03:01.610 position:66% size:66%
+planner so cancellation counts stay
+separate from scheduled visits.
+
+00:03:02.875 --> 00:03:04.866 position:66% size:66%
+Build a priority route for Maya.
+
+00:03:05.106 --> 00:03:06.601 position:66% size:66%
+Set January as the start of the
+
+00:03:06.601 --> 00:03:08.787 position:66% size:66%
+future release and choose the route
+direction.
+
+00:03:09.027 --> 00:03:10.870 position:66% size:66%
+Preview before changing any visits.
+
+00:03:12.125 --> 00:03:14.273 position:66% size:66%
+Check the destination schedule, monthly
+
+00:03:14.273 --> 00:03:16.014 position:66% size:66%
+target and already handled work.
+
+00:03:16.254 --> 00:03:18.672 position:66% size:66%
+Expand current future coverage and
+compare it
+
+00:03:18.672 --> 00:03:21.207 position:66% size:66%
+with the proposed priority and normal
+stops.
+
+00:03:22.458 --> 00:03:24.398 position:66% size:66%
+Expand Reorder priority route.
+
+00:03:24.638 --> 00:03:26.913 position:66% size:66%
+Priority stops stay ahead of normal
+work.
+
+00:03:27.153 --> 00:03:29.369 position:66% size:66%
+Check the first month against capacity.
+
+00:03:29.609 --> 00:03:32.943 position:66% size:66%
+Moving work forward can push other
+locations into later months.
+
+00:03:34.208 --> 00:03:36.735 position:66% size:66%
+This confirmation replaces the
+technician's listed
+
+00:03:36.735 --> 00:03:38.113 position:66% size:66%
+visits for the release cycle.
+
+00:03:38.353 --> 00:03:40.722 position:66% size:66%
+Only after reviewing those changes,
+confirm and
+
+00:03:40.722 --> 00:03:43.243 position:66% size:66%
+apply the route to the practice
+schedule.
+
+00:03:44.500 --> 00:03:46.044 position:66% size:66%
+Check how many stops were saved
+
+00:03:46.044 --> 00:03:48.918 position:66% size:66%
+and verify the updated schedule before
+distribution.
+
+00:03:49.158 --> 00:03:51.867 position:66% size:66%
+Reconciliation and selective carryover
+prepare the
+
+00:03:51.867 --> 00:03:54.713 position:66% size:66%
+next cycle while preserving your
+workspace setup.

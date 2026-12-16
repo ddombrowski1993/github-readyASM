@@ -1,0 +1,28 @@
+{
+  "id": "10",
+  "title": "Field Planner — Schedule Reconciliation & Completion Review",
+  "description": "Validate reporting evidence, investigate partial and missing results, compare assignment changes and save an approved PMT repair.",
+  "duration": 268.917,
+  "chapters": [
+    {
+      "title": "Validate reporting evidence",
+      "start": 0.0
+    },
+    {
+      "title": "Check individual visits",
+      "start": 48.417
+    },
+    {
+      "title": "Scan assignment conflicts",
+      "start": 122.958
+    },
+    {
+      "title": "Preview and apply a repair",
+      "start": 168.958
+    },
+    {
+      "title": "Export a reconciliation package",
+      "start": 239.417
+    }
+  ]
+}

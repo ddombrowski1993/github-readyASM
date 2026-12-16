@@ -17,5 +17,5 @@ For each number, inspect controls and permissions, script chapters and actions, 
 | 07 | BET | Verified |
 | 08 | Calibration | Verified |
 | 09 | Published | Verified |
-| 10 | Reconciliation | Queued |
-| 11 | Carryover | Queued |
+| 10 | Reconciliation | Verified |
+| 11 | Carryover | Verified |

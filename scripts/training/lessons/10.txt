@@ -1,0 +1,33 @@
+Schedule Reconciliation & Completion Review
+Validate reporting evidence, investigate partial and missing results, compare assignment changes and save an approved PMT repair.
+# Validate reporting evidence
+intro|Field Planner helps supervisors answer two questions. What work was completed, and does the published schedule still agree with current assignments?
+open|Start with a published PMT cycle and an equipment report covering the same stores and dates. Open Reports and Analytics, then Equipment Reporting.|reveal|~450|+b:Reports & Analytics|+c:button.nav-link[title="Equipment Reporting"]
+upload|Expand Upload and validate a reporting workbook. Select the file and validate it. Check store numbers, technician names and work order identifiers against the schedule.|+t:Upload and validate a reporting workbook|@c:#equipment-import input[type="file"]=>February.csv|+b:Validate workbook
+counts|Check the detected cycle and counts. Multiple work orders can belong to one store. Correct invalid rows or conflicting duplicates in your source before importing.|?r:Detected cycle|?c:#equipment-import .import-counts
+import|Set the report's actual as of date. Import the snapshot and check the selected report. Keep each reporting scope distinct when comparing results.|%l:As-of date=>2027-02-02|+b:Import snapshot|~900|?l:Snapshot
+# Check individual visits
+run|Open Schedule Planning, PMT Scheduler and Published schedules. Choose the Winter run by name. Match the period to the report before interpreting missed work.|+b:Schedule Planning|+b:PMT Scheduler|+b:Published schedules|=l:Schedule run=>Lake PMT Winter
+range|Set the end of January and choose Maya. Open Remaining work. Equipment evidence lets you pin a specific reporting snapshot instead of following current evidence.|%l:End date=>2027-01-31|=l:Technician=>Maya Reed|+b:Remaining work|?l:Equipment evidence
+evidence|Choose the January report and show the full schedule. Check the as of date and scope. A scheduled visit is the plan. The order statuses are evidence of what happened.|=l:Equipment evidence=>January.xlsx|>l:Visits to show=>Full schedule|+r:Store 4101 · Stop
+partial|Inspect Harbor Market. One completed order and one outstanding order mean partial completion. Review the individual order identifiers before sending someone back.|?c:.progress-visit.chosen|?r:1/2 orders complete
+missing|Select another stop. Missing or unmatched reporting data does not prove the visit was missed. Verify report coverage, release month and store identity with the technician.|+r:Store 4102 · Stop|?c:.progress-visit.chosen
+current|Switch to the February file. Compare the same store with the newer evidence. If another technician completed the work, check the order and credit before scheduling a duplicate visit.|=l:Equipment evidence=>February.csv|~700|+r:Store 4102 · Stop
+scope|Switch between Completed and Remaining work. Investigate visits past their expected date, separating verified unfinished work from incomplete evidence. Refresh after importing updates.|>l:Visits to show=>Completed|~500|>l:Visits to show=>Remaining work|+b:Refresh evidence
+# Scan assignment conflicts
+review|For ownership discrepancies, return to PMT Scheduler and choose Review Schedule Changes. This compares current assignments with saved visits. It does not certify completion.|+b:PMT Scheduler|+b:Review Schedule Changes|=l:Published schedule=>Lake PMT Winter
+effective|Choose a custom effective date. Leave Scan all dates checked to include earlier unfinished visits. Scan for conflicts after any territory change.|>l:Assignment effective date=>Custom|%l:Effective date=>2027-01-01|?l:Scan all dates|+b:Scan for conflicts
+metrics|Compare schedule conflicts with assigned stores missing a schedule. The first group needs investigation of existing visits. The second may need new coverage. Download the reconciliation workbook for its categories and color guide.|?t:Schedule conflicts|?t:Assigned stores missing a schedule|$b:Download reconciliation workbook
+filter|Filter by January and show transferable visits only. Review both the scheduled and current technicians. Check the conflict color guide for the reason before selecting any change.|>l:Conflict month=>January 2027|+l:Show transferable only|+t:Conflict color guide
+# Preview and apply a repair
+select|Canal Market now belongs to Avery. Select its reassignment for comparison. Set the monthly target and preview the repair. Nothing has been published at this step.|+l:Compare reassignment for store 4103|#l:Monthly target=>3|+b:Preview repair
+compare|Expand the old schedule and the new preview. Check both technicians, including additional changes caused by rebuilding their routes. Completed stops remain protected.|+c:summary:has-text("Old schedule ·")|+c:summary:has-text("New schedule preview ·")
+hold|Download the comparison workbook. The overlapping stops sheet flags reporting coverage on this winter plan. Leave that change unapplied until the evidence is resolved.|$b:Download comparison workbook
+summer|Here is a separate case. Choose Lake PMT Summer and set July first as the effective date. Scan this future schedule for the same assignment mismatch.|=l:Published schedule=>Lake PMT Summer|%l:Effective date=>2027-07-01|+b:Scan for conflicts
+second|Select Canal Market in the summer plan. Preview this repair independently and verify the new route. Check that there are no holds on the affected stops.|+l:Compare reassignment for store 4103|+b:Preview repair|+c:summary:has-text("New schedule preview ·")
+approve|Record the reason for the transfer and confirm only after checking the final preview. Cancel preview if any dates or recipients look wrong.|#l:Report reason=>Approved territory change|+l:Confirm the reviewed schedule changes
+apply|Apply selected changes in this practice workspace. Check the transfer and snapshot counts. This revises the published schedule while retaining a record of the earlier version.|+b:Apply selected changes|?r:stops transferred
+# Export a reconciliation package
+snapshot|Verify the updated schedule and select the old snapshot. If no matching snapshot exists, avoid claiming a before and after comparison.|?l:Published schedule|=l:Old schedule snapshot=>#|?c:[aria-label="Reconciled package totals"]
+package|Compare the updated, changed and old row counts. Check whether the snapshot is included. Export the reconciled package for the monthly differences or download the updated schedule alone.|$b:Reconciled schedule package|$b:Export updated schedule
+next|Keep the files with the review record. For verified unfinished work that still needs a visit, continue to Carryover and Backlog.|+b:PMT Scheduler|?b:Carryover & Backlog

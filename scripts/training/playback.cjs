@@ -30,6 +30,8 @@ async function verify(browser,width){
     const summary=list.nth(lesson)
     const title=await summary.innerText()
     const [,minutes,seconds]=title.match(/(\d+):(\d+)/)
+    assert(title.includes('Video '+String(lesson+1).padStart(2,'0')))
+    assert(!title.includes('2.0'))
     console.log(width,title)
     requests.length=0
     const open=el=>phone?el.tap():el.click()
@@ -38,6 +40,10 @@ async function verify(browser,width){
     await video.waitFor()
     assert(await video.evaluate(el=>el.paused && el.controls && el.playsInline && !el.autoplay))
     assert.equal(requests.filter(s=>s.endsWith('.mp4')).length,0)
+    const asset=await video.evaluate(v=>v.currentSrc || v.src)
+    const part=await p.request.get(asset,{headers:{Range:'bytes=1024-2047'}})
+    assert.equal(part.status(),206)
+    assert.equal((await part.body()).length,1024)
     const chapters=p.locator('.training li button')
     const count=await chapters.count()
     assert(count>=3)
@@ -48,7 +54,7 @@ async function verify(browser,width){
     await p.getByLabel('Playback speed').selectOption('1.5')
     await video.evaluate(el=>{el.textTracks[0].mode='showing';el.volume=.4;el.muted=true;return el.play()})
     await until(()=>{const v=document.querySelector('video');return v.textTracks[0].activeCues?.length && !v.paused})
-    if(process.env.FILM)await p.screenshot({path:process.env.FILM+'/help-'+width+'.png'})
+    if(process.env.FILM)await p.screenshot({path:process.env.FILM+'/help-'+lesson+'-'+width+'.png'})
     const state=await video.evaluate(el=>{
       el.pause()
       return [el.paused,el.playbackRate,el.volume,el.muted,el.textTracks[0].cues.length,el.duration,el.currentTime,el.videoWidth,el.videoHeight]
@@ -84,10 +90,20 @@ async function verify(browser,width){
   await list.first().waitFor()
   await p.getByLabel('Search the guide…').fill('Start Here')
   await p.getByText('Start Here',{exact:true}).first().waitFor()
-  assert.deepEqual(errors,[])
+
   await p.getByLabel('Search the guide…').fill('Video 02')
   await p.getByText(/Importing, Editing/).first().waitFor()
   assert.equal(await list.count(),1)
+  if(!phone){
+    await p.getByRole('button',{name:'Set Up & Maintain',exact:true}).click()
+    await p.locator('button.nav-link[title="Stores"]').click()
+    await p.getByRole('button',{name:'Help on this page'}).click()
+    const context=p.getByRole('dialog').locator('.training summary')
+    await context.waitFor()
+    assert.match(await context.innerText(),/Video 02/)
+    await p.getByRole('button',{name:'Close Help'}).click()
+  }
+  assert.deepEqual(errors,[])
   await p.close()
 }
 
@@ -95,8 +111,5 @@ async function verify(browser,width){
   const browser=await chromium.launch({executablePath:process.env.FILM_CHROME})
   try{
     await Promise.all([1440,390].map(width=>verify(browser,width)))
-    const response=await browser.newContext().then(context=>context.request.get(origin+'/training/setup.mp4',{headers:{Range:'bytes=1024-2047'}}))
-    assert.equal(response.status(),206)
-    assert.equal((await response.body()).length,1024)
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1})

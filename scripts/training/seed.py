@@ -76,3 +76,12 @@ def operations(conn, number):
     """)
     if number == 10:
         conn.exec_driver_sql('update stores set assigned_pmt_employee_id=4 where id=4')
+        conn.exec_driver_sql("""
+          insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+          values ('Lake PMT Summer','2027-07-01','2027-08-31','Published',now(),now());
+          insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+          values ('Lake PMT Summer','2027-07-01','2027-08-31',2,3,'Published',now(),now());
+          insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,
+                                     work_type,status,rain_delay,created_at,updated_at)
+          values (3,'2027-07-12',1,4,1,3,'PMT','Scheduled',false,now(),now());
+        """)
