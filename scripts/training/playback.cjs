@@ -26,7 +26,7 @@ async function verify(browser,width){
   assert.deepEqual(requests,[])
   const total=await list.count()
   assert.equal(total,Number(process.env.FILM_COUNT||17))
-  const order=['01','02','03','04','06','07','08','09','10','11','12','13','14','05','15','16','17'].filter(n=>Number(n)<=total)
+  const order=process.env.FILM_ORDER?process.env.FILM_ORDER.split(','):['01','02','03','04','06','07','08','09','10','11','12','13','14','05','15','16','17'].filter(n=>Number(n)<=total)
   for(let lesson=0;lesson<total;lesson++){
     const summary=list.nth(lesson)
     const title=await summary.innerText()

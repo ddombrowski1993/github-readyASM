@@ -1,545 +1,250 @@
 WEBVTT
 
-00:00:00.200 --> 00:00:01.594 position:66% size:66%
+00:00:00.200 --> 00:00:01.755 position:66% size:66%
 Welcome to Field Planner.
 
-00:00:02.627 --> 00:00:04.460 position:66% size:66%
-Let's set up your first workspace.
+00:00:01.995 --> 00:00:05.472 position:66% size:66%
+Let's turn a list of stores into a
+schedule your team can use.
 
-00:00:05.200 --> 00:00:08.164 position:66% size:66%
-We'll start in the Lake District, a
-practice workspace.
+00:00:06.750 --> 00:00:09.864 position:66% size:66%
+On an empty dashboard, select Start
+Guided Setup.
 
-00:00:08.404 --> 00:00:10.500 position:66% size:66%
-Check the name here before making
-changes.
+00:00:10.104 --> 00:00:12.071 position:66% size:66%
+If your area already has records,
 
-00:00:11.200 --> 00:00:12.899 position:66% size:66%
-Stores tell you where the work happens.
+00:00:12.071 --> 00:00:14.405 position:66% size:66%
+open Getting Started from the sidebar.
 
-00:00:13.139 --> 00:00:15.280 position:66% size:66%
-Employee records tell you who can do it.
+00:00:15.667 --> 00:00:18.476 position:66% size:66%
+Check the workspace and choose the
+service you're planning.
 
-00:00:15.992 --> 00:00:17.613 position:66% size:66%
-Open Set Up and Maintain.
+00:00:18.716 --> 00:00:21.511 position:66% size:66%
+We'll use PMT for preventive
+maintenance.
 
-00:00:17.853 --> 00:00:19.438 position:66% size:66%
-These three pages connect people
+00:00:21.751 --> 00:00:25.314 position:66% size:66%
+You can finish this schedule without
+setting up other services.
 
-00:00:19.438 --> 00:00:21.604 position:66% size:66%
-to stores through territory assignments.
+00:00:26.583 --> 00:00:28.568 position:66% size:66%
+The four cards show what you've saved.
 
-00:00:22.325 --> 00:00:25.039 position:66% size:66%
-Schedule Planning turns those
-assignments into visits.
+00:00:28.808 --> 00:00:31.135 position:66% size:66%
+Start with stores, add the people who
+serve
 
-00:00:25.742 --> 00:00:28.121 position:66% size:66%
-Reports and Analytics helps you review
-the work.
+00:00:31.135 --> 00:00:33.776 position:66% size:66%
+them, assign the work, then build your
+schedule.
 
-00:00:28.361 --> 00:00:31.063 position:66% size:66%
-The tools you need depend on your
-responsibilities.
+00:00:35.042 --> 00:00:36.375 position:66% size:66%
+Choose Import stores.
 
-00:00:31.783 --> 00:00:34.696 position:66% size:66%
-For a checklist you can revisit, choose
-Getting Started.
+00:00:36.615 --> 00:00:39.148 position:66% size:66%
+Have a spreadsheet ready with one row
+per store.
 
-00:00:35.408 --> 00:00:36.992 position:66% size:66%
-Select the service you manage.
+00:00:39.388 --> 00:00:42.355 position:66% size:66%
+The template shows the headings Field
+Planner understands.
 
-00:00:37.232 --> 00:00:41.286 position:66% size:66%
-We'll use PMT, and follow the same steps
-directly from the sidebar.
+00:00:43.625 --> 00:00:44.795 position:66% size:66%
+Select the workbook.
 
-00:00:41.992 --> 00:00:42.877 position:66% size:66%
-Choose Stores.
+00:00:45.035 --> 00:00:47.574 position:66% size:66%
+Field Planner reads it and shows a
+preview.
 
-00:00:43.117 --> 00:00:44.932 position:66% size:66%
-Import your locations first, so every
+00:00:47.814 --> 00:00:49.450 position:66% size:66%
+Nothing has been saved yet.
 
-00:00:44.932 --> 00:00:47.136 position:66% size:66%
-assignment has a store to point to.
+00:00:50.708 --> 00:00:52.873 position:66% size:66%
+Review the store numbers and locations.
 
-00:00:47.867 --> 00:00:49.454 position:66% size:66%
-Open Review store workbook.
+00:00:53.113 --> 00:00:55.018 position:66% size:66%
+If you see duplicates or incorrect
 
-00:00:49.694 --> 00:00:52.581 position:66% size:66%
-Keep replacement off when you're adding
-stores to the directory.
+00:00:55.018 --> 00:00:58.075 position:66% size:66%
+addresses, correct the file before
+importing.
 
-00:00:53.283 --> 00:00:55.911 position:66% size:66%
-Download the store template for column
-names, or
+00:00:59.333 --> 00:01:01.055 position:66% size:66%
+Here the six stores look right.
 
-00:00:55.911 --> 00:00:57.999 position:66% size:66%
-prepare a CSV file with a header row.
+00:01:01.295 --> 00:01:03.456 position:66% size:66%
+Select Import stores and check the
+result
 
-00:00:58.700 --> 00:00:59.593 position:66% size:66%
-Choose your file.
+00:01:03.456 --> 00:01:06.140 position:66% size:66%
+for any records that still need
+attention.
 
-00:00:59.833 --> 00:01:03.006 position:66% size:66%
-This first copy has a duplicate, so
-let's see how to catch it.
+00:01:07.417 --> 00:01:09.553 position:66% size:66%
+Use Return to Setup after saving.
 
-00:01:03.742 --> 00:01:05.019 position:66% size:66%
-Select Scan workbook.
+00:01:09.793 --> 00:01:13.267 position:66% size:66%
+The store count has changed, and the
+guide points to employees.
 
-00:01:05.259 --> 00:01:07.731 position:66% size:66%
-This gives you a preview before anything
-is saved.
+00:01:14.542 --> 00:01:17.017 position:66% size:66%
+Open employees and choose Add Employee.
 
-00:01:09.110 --> 00:01:11.164 position:66% size:66%
-Check the detected sheet and header row.
+00:01:17.257 --> 00:01:19.252 position:66% size:66%
+This is a person who does the work.
 
-00:01:11.404 --> 00:01:13.276 position:66% size:66%
-If the app flags similar columns,
+00:01:19.492 --> 00:01:21.856 position:66% size:66%
+Website access is managed separately.
 
-00:01:13.276 --> 00:01:15.535 position:66% size:66%
-compare the suggestions with your file.
+00:01:23.125 --> 00:01:24.990 position:66% size:66%
+Enter a name and choose the role.
 
-00:01:16.902 --> 00:01:18.194 position:66% size:66%
-Store number is required.
+00:01:25.230 --> 00:01:28.012 position:66% size:66%
+Maya will be our preventive maintenance
+technician.
 
-00:01:18.434 --> 00:01:21.774 position:66% size:66%
-Use one row per store, with a unique
-four to six digit number.
+00:01:29.667 --> 00:01:31.866 position:66% size:66%
+Maya can cover three stores each month.
 
-00:01:22.492 --> 00:01:25.377 position:66% size:66%
-Include the name, street address, city,
-state and
+00:01:32.106 --> 00:01:35.569 position:66% size:66%
+Saving that target here means we can use
+it again next time.
 
-00:01:25.377 --> 00:01:27.300 position:66% size:66%
-ZIP so you can check each location.
-
-00:01:28.033 --> 00:01:30.217 position:66% size:66%
-Latitude and longitude are optional.
-
-00:01:30.457 --> 00:01:32.322 position:66% size:66%
-Supply both when you have them, and
-check
-
-00:01:32.322 --> 00:01:34.115 position:66% size:66%
-that they're mapped in the right order.
-
-00:01:35.485 --> 00:01:37.188 position:66% size:66%
-Compare the preview with your source.
-
-00:01:37.428 --> 00:01:40.799 position:66% size:66%
-Even if all seven rows look ready, check
-the findings below.
-
-00:01:42.193 --> 00:01:44.696 position:66% size:66%
-Two rows share store number 4106.
-
-00:01:44.936 --> 00:01:46.778 position:66% size:66%
-They would merge into one record,
-
-00:01:46.778 --> 00:01:49.411 position:66% size:66%
-so resolve conflicting details in your
-spreadsheet.
-
-00:01:50.158 --> 00:01:51.840 position:66% size:66%
-Here I've removed the extra row.
-
-00:01:52.080 --> 00:01:54.200 position:66% size:66%
-Choose the corrected file and scan
-again.
-
-00:01:54.908 --> 00:01:56.252 position:66% size:66%
-Now there are six rows.
-
-00:01:56.492 --> 00:01:59.739 position:66% size:66%
-Check service type and active status as
-well as the address.
-
-00:02:00.450 --> 00:02:04.308 position:66% size:66%
-To generate missing coordinates from
-addresses, select this option.
-
-00:02:04.548 --> 00:02:06.237 position:66% size:66%
-It can use external lookups.
-
-00:02:06.950 --> 00:02:08.663 position:66% size:66%
-One location needs a lookup.
-
-00:02:08.903 --> 00:02:10.476 position:66% size:66%
-Check any estimate against a trusted
-
-00:02:10.476 --> 00:02:12.635 position:66% size:66%
-address before relying on it for
+00:01:36.833 --> 00:01:39.419 position:66% size:66%
+Add a verified starting location for
 routing.
 
-00:02:13.367 --> 00:02:16.583 position:66% size:66%
-Keep Fill missing fields only to protect
-existing values.
+00:01:39.659 --> 00:01:41.898 position:66% size:66%
+We're using coordinates for a fictional
+base.
 
-00:02:16.823 --> 00:02:18.386 position:66% size:66%
-Then choose Import stores.
+00:01:42.138 --> 00:01:44.476 position:66% size:66%
+You can also enter an address and look
+it up.
 
-00:02:19.777 --> 00:02:21.469 position:66% size:66%
-Compare the results with your file.
+00:01:45.750 --> 00:01:48.422 position:66% size:66%
+Save and check the directory for Maya's
+name.
 
-00:02:21.709 --> 00:02:24.580 position:66% size:66%
-We created six stores, with no
-duplicates left.
+00:01:48.662 --> 00:01:51.127 position:66% size:66%
+Return to Setup to connect her to the
+stores.
 
-00:02:25.325 --> 00:02:26.729 position:66% size:66%
-Open Import details.
+00:01:53.000 --> 00:01:54.171 position:66% size:66%
+Open assignments.
 
-00:02:26.969 --> 00:02:29.343 position:66% size:66%
-Check how many coordinates came from the
-file,
+00:01:54.411 --> 00:01:56.404 position:66% size:66%
+Check that you're on the PMT layer.
 
-00:02:29.343 --> 00:02:31.816 position:66% size:66%
-how many were found, and what's still
-missing.
+00:01:56.644 --> 00:01:58.608 position:66% size:66%
+Each service keeps its own assignments.
 
-00:02:33.193 --> 00:02:35.650 position:66% size:66%
-In the directory, check the active
-count.
+00:01:59.875 --> 00:02:03.736 position:66% size:66%
+We want this group of stores, so we'll
+select the visible locations.
 
-00:02:35.890 --> 00:02:39.671 position:66% size:66%
-Use Active status to find inactive
-records before adding a store again.
+00:02:03.976 --> 00:02:05.693 position:66% size:66%
+On a larger map, narrow the
 
-00:02:40.408 --> 00:02:41.843 position:66% size:66%
-Filter by service type.
-
-00:02:42.083 --> 00:02:46.276 position:66% size:66%
-This CODO store is active, but excluded
-from field service assignments.
-
-00:02:46.992 --> 00:02:48.629 position:66% size:66%
-Open Employees and Teams.
-
-00:02:48.869 --> 00:02:50.550 position:66% size:66%
-An employee can receive work.
-
-00:02:50.790 --> 00:02:53.286 position:66% size:66%
-A separate website account controls sign
-in.
-
-00:02:53.992 --> 00:02:55.024 position:66% size:66%
-Choose Add Employee.
-
-00:02:55.264 --> 00:02:58.473 position:66% size:66%
-We'll add a Brand Enhancement worker to
-an existing team first.
-
-00:02:59.200 --> 00:03:00.692 position:66% size:66%
-Enter the employee's name.
-
-00:03:00.932 --> 00:03:02.902 position:66% size:66%
-We're using Jordan Lane in this example.
-
-00:03:03.617 --> 00:03:06.601 position:66% size:66%
-For Brand Enhancement, choose the
-appropriate team.
-
-00:03:06.841 --> 00:03:09.460 position:66% size:66%
-We'll use Lakeside for this BET
-assignment.
-
-00:03:10.860 --> 00:03:13.758 position:66% size:66%
-Save the employee, then look for Jordan
-in the directory.
-
-00:03:14.492 --> 00:03:18.954 position:66% size:66%
-Now add a second employee, Maya Reed,
-who will cover our PMT stores.
-
-00:03:19.658 --> 00:03:22.126 position:66% size:66%
-The Role field controls which settings
-appear.
-
-00:03:22.366 --> 00:03:24.865 position:66% size:66%
-For calibration work, choose
-Calibration.
-
-00:03:25.575 --> 00:03:27.391 position:66% size:66%
-For Maya, select PMT.
-
-00:03:27.631 --> 00:03:30.459 position:66% size:66%
-Enter the number of stores she can cover
-in a typical month.
-
-00:03:31.818 --> 00:03:35.066 position:66% size:66%
-Under Home location, use the approved
-route origin.
-
-00:03:35.306 --> 00:03:37.250 position:66% size:66%
-We'll enter a sample base in Cleveland.
-
-00:03:37.992 --> 00:03:39.632 position:66% size:66%
-Enter both coordinates if known.
-
-00:03:39.872 --> 00:03:43.109 position:66% size:66%
-This starting point matters when a route
-uses distance from home.
-
-00:03:43.825 --> 00:03:46.285 position:66% size:66%
-Check that the employee is active, then
-save.
-
-00:03:47.652 --> 00:03:49.575 position:66% size:66%
-Verify both names and roles.
-
-00:03:49.815 --> 00:03:51.490 position:66% size:66%
-If a technician is missing later,
-
-00:03:51.490 --> 00:03:53.734 position:66% size:66%
-check this directory and the inactive
-list.
-
-00:03:54.450 --> 00:03:56.524 position:66% size:66%
-Choose Areas and Assignments to connect
-
-00:03:56.524 --> 00:03:58.954 position:66% size:66%
-each eligible store to the person
-responsible.
-
-00:03:59.658 --> 00:04:01.061 position:66% size:66%
-Check the assignment layer.
-
-00:04:01.301 --> 00:04:03.568 position:66% size:66%
-Brand Enhancement uses teams, while
-
-00:04:03.568 --> 00:04:05.955 position:66% size:66%
-Calibration and PMT use technicians.
-
-00:04:06.658 --> 00:04:07.707 position:66% size:66%
-Choose PMT.
-
-00:04:07.947 --> 00:04:09.359 position:66% size:66%
-Each layer is independent.
-
-00:04:09.599 --> 00:04:13.100 position:66% size:66%
-If you only manage one service, you can
-leave the others alone.
-
-00:04:13.825 --> 00:04:16.202 position:66% size:66%
-Black targets are eligible but
-unassigned.
-
-00:04:16.442 --> 00:04:17.899 position:66% size:66%
-Gray targets are excluded.
-
-00:04:18.139 --> 00:04:20.384 position:66% size:66%
-The diamond identifies our CODO store.
-
-00:04:21.777 --> 00:04:25.244 position:66% size:66%
-Use the zoom controls to change how much
-of the area you see.
-
-00:04:25.992 --> 00:04:28.554 position:66% size:66%
-Fit stores brings the locations back
-into view.
-
-00:04:28.794 --> 00:04:32.295 position:66% size:66%
-Increase marker size to make individual
-stores easier to select.
-
-00:04:33.033 --> 00:04:34.664 position:66% size:66%
-Click the marker for Lake Market.
-
-00:04:34.904 --> 00:04:37.954 position:66% size:66%
-Check its number, address and current
-service assignments.
-
-00:04:38.658 --> 00:04:39.918 position:66% size:66%
-Choose Add to selection.
-
-00:04:40.158 --> 00:04:42.779 position:66% size:66%
-The orange outline marks the store
-you're working with.
-
-00:04:44.152 --> 00:04:46.258 position:66% size:66%
-Under New assignment, choose Maya Reed.
-
-00:04:46.498 --> 00:04:48.527 position:66% size:66%
-We're changing just the PMT layer.
-
-00:04:49.242 --> 00:04:50.323 position:66% size:66%
-Preview the change.
-
-00:04:50.563 --> 00:04:52.183 position:66% size:66%
-Check the store number and compare
-
-00:04:52.183 --> 00:04:53.984 position:66% size:66%
-the current and proposed assignments.
-
-00:04:54.700 --> 00:04:57.641 position:66% size:66%
-Choose Confirm and save assignments to
-apply the change.
-
-00:04:58.367 --> 00:05:01.342 position:66% size:66%
-The solid marker now matches Maya's
-color in the legend.
-
-00:05:01.582 --> 00:05:03.869 position:66% size:66%
-Clear the selection before starting the
-next group.
-
-00:05:05.325 --> 00:05:08.617 position:66% size:66%
-To assign the western group together,
-choose Draw rectangle.
-
-00:05:09.325 --> 00:05:11.914 position:66% size:66%
-Click two opposite corners around the
-four stores.
-
-00:05:12.154 --> 00:05:14.223 position:66% size:66%
-Keep the gray diamond outside the box.
-
-00:05:15.610 --> 00:05:17.608 position:66% size:66%
-Choose Select stores and check the
-count.
-
-00:05:17.848 --> 00:05:20.699 position:66% size:66%
-If the selection is wrong, clear it and
-try again.
-
-00:05:21.408 --> 00:05:22.681 position:66% size:66%
-Choose Maya for the group.
-
-00:05:22.921 --> 00:05:25.677 position:66% size:66%
-This time we'll also generate a
-territory boundary.
-
-00:05:27.068 --> 00:05:29.061 position:66% size:66%
-Select Rebuild technician boundaries.
-
-00:05:29.301 --> 00:05:31.188 position:66% size:66%
-This can replace hand drawn boundaries
-
-00:05:31.188 --> 00:05:33.656 position:66% size:66%
-across the service, so review it
+00:02:05.693 --> 00:02:08.212 position:66% size:66%
+view first and check the selection
 carefully.
 
-00:05:34.367 --> 00:05:35.503 position:66% size:66%
-Preview the changes.
+00:02:09.500 --> 00:02:11.769 position:66% size:66%
+Choose Maya and preview the changes.
 
-00:05:35.743 --> 00:05:38.502 position:66% size:66%
-Check all four store numbers and their
-proposed technician.
+00:02:12.009 --> 00:02:14.526 position:66% size:66%
+Review the stores that qualify for this
+service.
 
-00:05:39.242 --> 00:05:42.235 position:66% size:66%
-The territory preview shows five stores
-after the move.
+00:02:14.766 --> 00:02:18.286 position:66% size:66%
+An excluded location won't become a PMT
+stop.
 
-00:05:42.475 --> 00:05:44.933 position:66% size:66%
-Confirm the assignments and rebuild the
-boundaries.
+00:02:19.542 --> 00:02:20.916 position:66% size:66%
+Confirm the assignments.
 
-00:05:45.658 --> 00:05:48.358 position:66% size:66%
-Review the colored boundary and the
-store markers together.
+00:02:21.156 --> 00:02:22.755 position:66% size:66%
+That's enough to start planning.
 
-00:05:48.598 --> 00:05:51.895 position:66% size:66%
-The diamond stays separate from Maya's
-five eligible stores.
+00:02:22.995 --> 00:02:24.759 position:66% size:66%
+Drawing a boundary is optional.
 
-00:05:52.617 --> 00:05:56.005 position:66% size:66%
-Expand Schedule Planning, then open PMT
-Scheduler.
+00:02:26.042 --> 00:02:27.386 position:66% size:66%
+Choose Create schedule.
 
-00:05:57.402 --> 00:05:59.259 position:66% size:66%
-Choose your start and end months.
+00:02:27.626 --> 00:02:29.656 position:66% size:66%
+We'll cover January and February.
 
-00:05:59.499 --> 00:06:01.716 position:66% size:66%
-We'll plan for January and February.
+00:02:29.896 --> 00:02:33.412 position:66% size:66%
+Set both months and check the
+technicians and targets below.
 
-00:06:03.110 --> 00:06:05.205 position:66% size:66%
-Set a default monthly target of three.
+00:02:34.667 --> 00:02:37.674 position:66% size:66%
+Maya's target allows six stores across
+two months.
 
-00:06:05.445 --> 00:06:08.626 position:66% size:66%
-You can also use the targets saved in
-employee profiles.
+00:02:37.914 --> 00:02:41.541 position:66% size:66%
+Check how many released stores fit
+before you generate the draft.
 
-00:06:10.027 --> 00:06:12.513 position:66% size:66%
-Expand Maya's row to review her
-assignments.
+00:02:42.792 --> 00:02:44.274 position:66% size:66%
+Choose Generate draft.
 
-00:06:12.753 --> 00:06:15.985 position:66% size:66%
-The Include box controls whether she
-takes part in this cycle.
+00:02:44.514 --> 00:02:47.812 position:66% size:66%
+Check the dates, scheduled count and any
+work left out.
 
-00:06:16.700 --> 00:06:17.899 position:66% size:66%
-Clear it to exclude her.
+00:02:48.052 --> 00:02:49.387 position:66% size:66%
+This is still a preview.
 
-00:06:18.139 --> 00:06:20.490 position:66% size:66%
-Select it again to bring her back into
-the plan.
+00:02:50.667 --> 00:02:52.935 position:66% size:66%
+Select Maya and open the draft map.
 
-00:06:21.200 --> 00:06:24.246 position:66% size:66%
-Use a monthly override for a different
-workload this cycle.
+00:02:53.175 --> 00:02:55.284 position:66% size:66%
+Follow the numbered stops to make sure
+the
 
-00:06:24.486 --> 00:06:25.880 position:66% size:66%
-We'll keep Maya at three.
+00:02:55.284 --> 00:02:57.279 position:66% size:66%
+proposed order makes sense for the trip.
 
-00:06:27.277 --> 00:06:29.825 position:66% size:66%
-Released stores are the ones available
-for planning.
+00:02:58.542 --> 00:03:00.843 position:66% size:66%
+Close the map and review the new cycle.
 
-00:06:30.065 --> 00:06:32.646 position:66% size:66%
-Check the list against the territory you
-just saved.
+00:03:01.083 --> 00:03:02.494 position:66% size:66%
+If you already have work in this
 
-00:06:34.027 --> 00:06:36.801 position:66% size:66%
-Five stores fit within two months at
-three per month.
+00:03:02.494 --> 00:03:05.064 position:66% size:66%
+period, check which visits would be
+affected.
 
-00:06:37.041 --> 00:06:39.630 position:66% size:66%
-Check for excess work before generating
-a draft.
+00:03:07.042 --> 00:03:10.445 position:66% size:66%
+Once the review is clear, check the
+confirmation and publish.
 
-00:06:40.367 --> 00:06:42.810 position:66% size:66%
-Generate draft creates a plan for
-review.
+00:03:10.685 --> 00:03:12.294 position:66% size:66%
+Look for the saved run number.
 
-00:06:43.050 --> 00:06:44.881 position:66% size:66%
-Publishing is a separate decision, after
+00:03:13.583 --> 00:03:16.250 position:66% size:66%
+Open the saved plan to review or
+download it.
 
-00:06:44.881 --> 00:06:46.998 position:66% size:66%
-you've checked the stops and any gaps.
+00:03:16.490 --> 00:03:18.185 position:66% size:66%
+Next month, you can reuse the
 
-00:06:48.360 --> 00:06:50.650 position:66% size:66%
-Return to the Dashboard and check your
-totals.
+00:03:18.185 --> 00:03:20.920 position:66% size:66%
+stores, people and assignments you just
+saved.
 
-00:06:50.890 --> 00:06:53.388 position:66% size:66%
-We have six active stores and two
-employees.
+00:03:22.208 --> 00:03:25.597 position:66% size:66%
+For a closer look at any task, open Help
+and How To.
 
-00:06:54.117 --> 00:06:57.324 position:66% size:66%
-Reopen Getting Started to check
-remaining tasks for your service.
+00:03:25.837 --> 00:03:27.678 position:66% size:66%
+Start with Standard Operations.
 
-00:06:58.693 --> 00:07:00.828 position:66% size:66%
-With stores, people and assignments in
-
-00:07:00.828 --> 00:07:03.512 position:66% size:66%
-place, review scheduling settings next.
-
-00:07:03.752 --> 00:07:05.955 position:66% size:66%
-A draft and publication are still ahead.
-
-00:07:06.700 --> 00:07:09.521 position:66% size:66%
-For detailed instructions, open Help and
-How To.
-
-00:07:09.761 --> 00:07:11.560 position:66% size:66%
-You can search the guide by task.
-
-00:07:12.283 --> 00:07:15.306 position:66% size:66%
-Start with stores, add your people, then
-assign territories.
-
-00:07:15.546 --> 00:07:17.782 position:66% size:66%
-Maintain those records as things change.
-
-00:07:18.022 --> 00:07:20.493 position:66% size:66%
-Each month, reuse them to plan your
-schedule.
+00:03:27.918 --> 00:03:31.950 position:66% size:66%
+Advanced lessons are there when you need
+to change the usual process.

@@ -1,341 +1,200 @@
 WEBVTT
 
-00:00:00.200 --> 00:00:03.302 position:66% size:66%
-Field Planner helps supervisors answer
-two questions.
+00:00:00.200 --> 00:00:01.866 position:66% size:66%
+Did a scheduled visit happen?
 
-00:00:03.542 --> 00:00:05.459 position:66% size:66%
-What work was completed, and does the
+00:00:02.106 --> 00:00:03.846 position:66% size:66%
+We'll check the work orders first.
 
-00:00:05.459 --> 00:00:08.103 position:66% size:66%
-published schedule still agree with
-current assignments?
+00:00:04.086 --> 00:00:07.308 position:66% size:66%
+Then we'll look at a store whose
+assigned technician changed.
 
-00:00:09.375 --> 00:00:11.668 position:66% size:66%
-Start with a published PMT cycle and an
+00:00:08.583 --> 00:00:11.682 position:66% size:66%
+If your reporting snapshot is already
+saved, use it.
 
-00:00:11.668 --> 00:00:14.389 position:66% size:66%
-equipment report covering the same
-stores and dates.
+00:00:11.922 --> 00:00:13.397 position:66% size:66%
+To bring in a newer one,
 
-00:00:14.629 --> 00:00:17.554 position:66% size:66%
-Open Reports and Analytics, then
-Equipment Reporting.
+00:00:13.397 --> 00:00:16.701 position:66% size:66%
+open Equipment Reporting under Reports
+and Analytics.
 
-00:00:18.833 --> 00:00:21.632 position:66% size:66%
-Expand Upload and validate a reporting
-workbook.
+00:00:17.958 --> 00:00:20.474 position:66% size:66%
+Choose the reporting workbook and
+validate it.
 
-00:00:21.872 --> 00:00:23.438 position:66% size:66%
-Select the file and validate it.
+00:00:20.714 --> 00:00:24.519 position:66% size:66%
+We're using a February update to check
+work scheduled in January.
 
-00:00:23.678 --> 00:00:25.976 position:66% size:66%
-Check store numbers, technician names
-and
+00:00:25.792 --> 00:00:29.261 position:66% size:66%
+Verify the cycle, store matches and work
+order counts.
 
-00:00:25.976 --> 00:00:28.375 position:66% size:66%
-work order identifiers against the
-schedule.
+00:00:29.501 --> 00:00:32.563 position:66% size:66%
+Resolve any unexpected matches before
+saving.
 
-00:00:29.625 --> 00:00:31.704 position:66% size:66%
-Check the detected cycle and counts.
+00:00:33.833 --> 00:00:37.299 position:66% size:66%
+Set the date the report represents and
+import the snapshot.
 
-00:00:31.944 --> 00:00:34.379 position:66% size:66%
-Multiple work orders can belong to one
-store.
+00:00:37.539 --> 00:00:40.820 position:66% size:66%
+This saves evidence without changing
+scheduled visits.
 
-00:00:34.619 --> 00:00:36.814 position:66% size:66%
-Correct invalid rows or conflicting
-duplicates
+00:00:42.083 --> 00:00:45.241 position:66% size:66%
+In PMT Scheduler, open Published
+schedules.
 
-00:00:36.814 --> 00:00:38.568 position:66% size:66%
-in your source before importing.
+00:00:45.481 --> 00:00:46.725 position:66% size:66%
+Choose the winter run.
 
-00:00:39.833 --> 00:00:41.679 position:66% size:66%
-Set the report's actual as of date.
+00:00:48.917 --> 00:00:53.098 position:66% size:66%
+Limit the dates to January, select Maya
+and open Remaining work.
 
-00:00:41.919 --> 00:00:44.562 position:66% size:66%
-Import the snapshot and check the
-selected report.
+00:00:53.338 --> 00:00:56.389 position:66% size:66%
+Check the reporting source before
+interpreting the totals.
 
-00:00:44.802 --> 00:00:47.924 position:66% size:66%
-Keep each reporting scope distinct when
-comparing results.
+00:00:57.667 --> 00:00:59.380 position:66% size:66%
+Choose the January snapshot.
 
-00:00:49.167 --> 00:00:53.098 position:66% size:66%
-Open Schedule Planning, PMT Scheduler
-and Published schedules.
+00:00:59.620 --> 00:01:03.030 position:66% size:66%
+Show the full schedule and open store
+4101.
 
-00:00:53.338 --> 00:00:54.824 position:66% size:66%
-Choose the Winter run by name.
+00:01:04.292 --> 00:01:06.118 position:66% size:66%
+One of two orders is complete.
 
-00:00:55.064 --> 00:00:58.059 position:66% size:66%
-Match the period to the report before
-interpreting missed work.
+00:01:06.358 --> 00:01:08.456 position:66% size:66%
+That's partial completion at one store.
 
-00:00:59.333 --> 00:01:01.598 position:66% size:66%
-Set the end of January and choose Maya.
+00:01:08.696 --> 00:01:10.941 position:66% size:66%
+Check which equipment still needs
+attention.
 
-00:01:01.838 --> 00:01:03.017 position:66% size:66%
-Open Remaining work.
+00:01:12.208 --> 00:01:13.699 position:66% size:66%
+Select 4102.
 
-00:01:03.257 --> 00:01:05.286 position:66% size:66%
-Equipment evidence lets you pin a
-specific
+00:01:13.939 --> 00:01:16.421 position:66% size:66%
+Missing evidence doesn't prove a missed
+visit.
 
-00:01:05.286 --> 00:01:08.142 position:66% size:66%
-reporting snapshot instead of following
-current evidence.
+00:01:16.661 --> 00:01:19.849 position:66% size:66%
+Verify the store, technician and
+reporting period.
 
-00:01:09.417 --> 00:01:12.248 position:66% size:66%
-Choose the January report and show the
-full schedule.
+00:01:21.125 --> 00:01:24.010 position:66% size:66%
+Choose the February update and check the
+same stop.
 
-00:01:12.488 --> 00:01:14.140 position:66% size:66%
-Check the as of date and scope.
+00:01:24.250 --> 00:01:26.315 position:66% size:66%
+If another technician did the work,
 
-00:01:14.380 --> 00:01:16.075 position:66% size:66%
-A scheduled visit is the plan.
+00:01:26.315 --> 00:01:28.922 position:66% size:66%
+investigate before arranging another
+visit.
 
-00:01:16.315 --> 00:01:18.720 position:66% size:66%
-The order statuses are evidence of what
-happened.
+00:01:30.208 --> 00:01:33.017 position:66% size:66%
+For ownership changes, return to PMT
 
-00:01:20.000 --> 00:01:21.189 position:66% size:66%
-Inspect Harbor Market.
-
-00:01:21.429 --> 00:01:25.080 position:66% size:66%
-One completed order and one outstanding
-order mean partial completion.
-
-00:01:25.320 --> 00:01:29.008 position:66% size:66%
-Review the individual order identifiers
-before sending someone back.
-
-00:01:30.250 --> 00:01:31.365 position:66% size:66%
-Select another stop.
-
-00:01:31.605 --> 00:01:33.791 position:66% size:66%
-Missing or unmatched reporting data does
-
-00:01:33.791 --> 00:01:35.155 position:66% size:66%
-not prove the visit was missed.
-
-00:01:35.395 --> 00:01:37.584 position:66% size:66%
-Verify report coverage, release month
-and
-
-00:01:37.584 --> 00:01:39.822 position:66% size:66%
-store identity with the technician.
-
-00:01:41.083 --> 00:01:42.629 position:66% size:66%
-Switch to the February file.
-
-00:01:42.869 --> 00:01:45.176 position:66% size:66%
-Compare the same store with the newer
-evidence.
-
-00:01:45.416 --> 00:01:47.797 position:66% size:66%
-If another technician completed the
-work, check the
-
-00:01:47.797 --> 00:01:50.682 position:66% size:66%
-order and credit before scheduling a
-duplicate visit.
-
-00:01:51.958 --> 00:01:54.222 position:66% size:66%
-Switch between Completed and Remaining
-work.
-
-00:01:54.462 --> 00:01:56.922 position:66% size:66%
-Investigate visits past their expected
-date,
-
-00:01:56.922 --> 00:02:00.400 position:66% size:66%
-separating verified unfinished work from
-incomplete evidence.
-
-00:02:00.640 --> 00:02:02.437 position:66% size:66%
-Refresh after importing updates.
-
-00:02:03.708 --> 00:02:06.243 position:66% size:66%
-For ownership discrepancies, return to
-PMT
-
-00:02:06.243 --> 00:02:08.954 position:66% size:66%
-Scheduler and choose Review Schedule
+00:01:33.017 --> 00:01:36.178 position:66% size:66%
+Scheduler and open Review Schedule
 Changes.
 
-00:02:09.194 --> 00:02:12.030 position:66% size:66%
-This compares current assignments with
-saved visits.
+00:01:36.418 --> 00:01:37.781 position:66% size:66%
+Choose the published run.
 
-00:02:12.270 --> 00:02:13.931 position:66% size:66%
-It does not certify completion.
+00:01:39.042 --> 00:01:41.066 position:66% size:66%
+Enter the date the assignment changed.
 
-00:02:15.208 --> 00:02:16.764 position:66% size:66%
-Choose a custom effective date.
+00:01:41.306 --> 00:01:44.720 position:66% size:66%
+Check whether you're scanning all dates,
+then scan for conflicts.
 
-00:02:17.004 --> 00:02:20.597 position:66% size:66%
-Leave Scan all dates checked to include
-earlier unfinished visits.
+00:01:46.000 --> 00:01:48.565 position:66% size:66%
+A conflict means the schedule needs
+review.
 
-00:02:20.837 --> 00:02:23.468 position:66% size:66%
-Scan for conflicts after any territory
-change.
+00:01:48.805 --> 00:01:51.903 position:66% size:66%
+A store with no matching visit is listed
+separately.
 
-00:02:24.750 --> 00:02:28.167 position:66% size:66%
-Compare schedule conflicts with assigned
-stores missing a schedule.
+00:01:52.143 --> 00:01:54.050 position:66% size:66%
+Download the workbook for details.
 
-00:02:28.407 --> 00:02:31.530 position:66% size:66%
-The first group needs investigation of
-existing visits.
+00:01:55.333 --> 00:01:58.314 position:66% size:66%
+Select the possible transfer for 4103,
+check
 
-00:02:31.770 --> 00:02:33.546 position:66% size:66%
-The second may need new coverage.
-
-00:02:33.786 --> 00:02:35.845 position:66% size:66%
-Download the reconciliation workbook for
-
-00:02:35.845 --> 00:02:37.402 position:66% size:66%
-its categories and color guide.
-
-00:02:38.667 --> 00:02:41.890 position:66% size:66%
-Filter by January and show transferable
-visits only.
-
-00:02:42.130 --> 00:02:44.575 position:66% size:66%
-Review both the scheduled and current
-technicians.
-
-00:02:44.815 --> 00:02:46.424 position:66% size:66%
-Check the conflict color guide for
-
-00:02:46.424 --> 00:02:48.465 position:66% size:66%
-the reason before selecting any change.
-
-00:02:49.708 --> 00:02:51.640 position:66% size:66%
-Canal Market now belongs to Avery.
-
-00:02:51.880 --> 00:02:53.964 position:66% size:66%
-Select its reassignment for comparison.
-
-00:02:54.204 --> 00:02:56.551 position:66% size:66%
-Set the monthly target and preview the
+00:01:58.314 --> 00:02:01.217 position:66% size:66%
+the monthly target and preview the
 repair.
 
-00:02:56.791 --> 00:02:58.756 position:66% size:66%
-Nothing has been published at this step.
+00:02:02.500 --> 00:02:04.548 position:66% size:66%
+Compare the old and proposed routes.
 
-00:03:00.000 --> 00:03:02.291 position:66% size:66%
-Expand the old schedule and the new
-preview.
+00:02:04.788 --> 00:02:07.716 position:66% size:66%
+Look for other stops that would move
+along with this one.
 
-00:03:02.531 --> 00:03:05.550 position:66% size:66%
-Check both technicians, including
-additional changes
+00:02:09.000 --> 00:02:10.334 position:66% size:66%
+Save the comparison.
 
-00:03:05.550 --> 00:03:07.225 position:66% size:66%
-caused by rebuilding their routes.
-
-00:03:07.465 --> 00:03:09.386 position:66% size:66%
-Completed stops remain protected.
-
-00:03:10.667 --> 00:03:12.465 position:66% size:66%
-Download the comparison workbook.
-
-00:03:12.705 --> 00:03:15.102 position:66% size:66%
-The overlapping stops sheet flags
+00:02:10.574 --> 00:02:12.922 position:66% size:66%
+This winter run has overlapping
 reporting
 
-00:03:15.102 --> 00:03:16.673 position:66% size:66%
-coverage on this winter plan.
+00:02:12.922 --> 00:02:15.470 position:66% size:66%
+evidence, so we'll leave the change
+pending.
 
-00:03:16.913 --> 00:03:20.048 position:66% size:66%
-Leave that change unapplied until the
-evidence is resolved.
+00:02:16.750 --> 00:02:20.497 position:66% size:66%
+Here's a separate summer schedule with a
+verified assignment change.
 
-00:03:21.292 --> 00:03:22.582 position:66% size:66%
-Here is a separate case.
+00:02:20.737 --> 00:02:23.997 position:66% size:66%
+Choose that run, set its effective date
+and scan again.
 
-00:03:22.822 --> 00:03:26.614 position:66% size:66%
-Choose Lake PMT Summer and set July
-first as the effective date.
+00:02:25.250 --> 00:02:26.783 position:66% size:66%
+Select the affected store.
 
-00:03:26.854 --> 00:03:29.777 position:66% size:66%
-Scan this future schedule for the same
-assignment mismatch.
+00:02:27.023 --> 00:02:30.918 position:66% size:66%
+Preview the new schedule and check the
+receiving technician's workload.
 
-00:03:31.042 --> 00:03:33.101 position:66% size:66%
-Select Canal Market in the summer plan.
+00:02:34.042 --> 00:02:35.854 position:66% size:66%
+Record why the move is needed.
 
-00:03:33.341 --> 00:03:36.461 position:66% size:66%
-Preview this repair independently and
-verify the new route.
+00:02:36.094 --> 00:02:40.012 position:66% size:66%
+Only confirm after checking both routes
+and the protected work.
 
-00:03:36.701 --> 00:03:39.151 position:66% size:66%
-Check that there are no holds on the
-affected stops.
+00:02:43.417 --> 00:02:47.051 position:66% size:66%
+Apply the selected changes and check how
+many stops moved.
 
-00:03:40.417 --> 00:03:42.225 position:66% size:66%
-Record the reason for the transfer and
+00:02:47.291 --> 00:02:50.185 position:66% size:66%
+The earlier schedule is preserved in a
+snapshot.
 
-00:03:42.225 --> 00:03:44.573 position:66% size:66%
-confirm only after checking the final
-preview.
+00:02:51.458 --> 00:02:54.741 position:66% size:66%
+Open schedule history and choose the
+earlier snapshot.
 
-00:03:44.813 --> 00:03:47.659 position:66% size:66%
-Cancel preview if any dates or
-recipients look wrong.
+00:02:54.981 --> 00:02:58.487 position:66% size:66%
+Check the counts of new and changed rows
+against the repair.
 
-00:03:48.917 --> 00:03:51.832 position:66% size:66%
-Apply selected changes in this practice
-workspace.
+00:02:59.750 --> 00:03:03.495 position:66% size:66%
+Download the reconciliation package and
+the updated schedule.
 
-00:03:52.072 --> 00:03:54.215 position:66% size:66%
-Check the transfer and snapshot counts.
-
-00:03:54.455 --> 00:03:56.786 position:66% size:66%
-This revises the published schedule
-while
-
-00:03:56.786 --> 00:03:58.887 position:66% size:66%
-retaining a record of the earlier
-version.
-
-00:04:00.167 --> 00:04:03.364 position:66% size:66%
-Verify the updated schedule and select
-the old snapshot.
-
-00:04:03.604 --> 00:04:05.736 position:66% size:66%
-If no matching snapshot exists, avoid
-
-00:04:05.736 --> 00:04:08.127 position:66% size:66%
-claiming a before and after comparison.
-
-00:04:09.375 --> 00:04:12.185 position:66% size:66%
-Compare the updated, changed and old row
-counts.
-
-00:04:12.425 --> 00:04:14.485 position:66% size:66%
-Check whether the snapshot is included.
-
-00:04:14.725 --> 00:04:17.198 position:66% size:66%
-Export the reconciled package for the
-monthly
-
-00:04:17.198 --> 00:04:19.988 position:66% size:66%
-differences or download the updated
-schedule alone.
-
-00:04:21.250 --> 00:04:23.185 position:66% size:66%
-Keep the files with the review record.
-
-00:04:23.425 --> 00:04:26.065 position:66% size:66%
-For verified unfinished work that still
-needs
-
-00:04:26.065 --> 00:04:28.404 position:66% size:66%
-a visit, continue to Carryover and
-Backlog.
+00:03:03.735 --> 00:03:07.070 position:66% size:66%
+Send verified unfinished work to your
+carryover review.

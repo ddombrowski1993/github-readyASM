@@ -1,32 +1,28 @@
 {
   "id": "setup",
-  "title": "Getting Started with Field Planner — Initial Workspace Setup",
-  "description": "Import stores, add employees and assign a territory in a sample workspace. Check your PMT schedule settings before generating a draft.",
-  "duration": 441.0,
+  "title": "Field Planner — Getting Started with Field Planner",
+  "description": "Set up a new workspace in four steps and follow a first PMT schedule from an empty directory to publication.",
+  "duration": 212.458,
   "chapters": [
     {
-      "title": "Welcome to Field Planner",
+      "title": "Find the next task",
       "start": 0.0
     },
     {
-      "title": "Import your store list",
-      "start": 41.792
+      "title": "Bring in your stores",
+      "start": 34.292
     },
     {
-      "title": "Add your employees",
-      "start": 166.792
+      "title": "Add your employee",
+      "start": 66.667
     },
     {
-      "title": "Configure service assignments",
-      "start": 234.25
+      "title": "Assign the work",
+      "start": 112.25
     },
     {
-      "title": "Prepare your first schedule",
-      "start": 352.417
-    },
-    {
-      "title": "Complete initial setup",
-      "start": 407.5
+      "title": "Create and publish",
+      "start": 145.292
     }
   ]
 }

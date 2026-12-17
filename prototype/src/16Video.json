@@ -1,0 +1,24 @@
+{
+  "id": "16",
+  "title": "Field Planner — Custom PMT Routes and Route Reversal",
+  "description": "Reverse a recommendation, compare distances, build a custom sequence and publish the selected route.",
+  "duration": 142.917,
+  "chapters": [
+    {
+      "title": "Start with a recommendation",
+      "start": 0.0
+    },
+    {
+      "title": "Reverse and restore",
+      "start": 32.25
+    },
+    {
+      "title": "Build a custom sequence",
+      "start": 65.333
+    },
+    {
+      "title": "Publish the selected route",
+      "start": 114.542
+    }
+  ]
+}

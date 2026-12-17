@@ -1,0 +1,25 @@
+Custom PMT Routes and Route Reversal
+Reverse a recommendation, compare distances, build a custom sequence and publish the selected route.
+# Start with a recommendation
+intro|Suppose the crew needs to approach a territory from the other side. Let's compare a reversed route with a custom one.
+open|Open PMT Scheduler and start with a recommended cycle.|reveal|~450|+b:Schedule Planning|+b:PMT Scheduler
+period|Choose January and February. We're using Maya's saved target of three stores a month.|#l:Start month=>2027-01|#l:End month=>2027-02
+generate|Generate a draft. Check the scheduled count and the route distance before changing the order.|+b:Generate draft|+b:Review draft schedule|?c:[aria-label="Generated draft summary"]
+person|Select Maya. Expand the monthly routes and note which stops come first.|=l:Preview technician=>Maya Reed|+t:Monthly routes and store order|?r:Store order
+# Reverse and restore
+reverse|Expand Advanced route editing and choose Reverse Route. This previews the opposite order for Maya alone.|+r:Advanced route editing|+b:Reverse Route|?r:Preview starts at store
+compare|Compare the starting point, mileage and monthly distribution. These estimates use straight lines, so use local judgment too.|?t:From home|?r:Straight-line estimates for a single cycle
+reverseSave|Apply and save the route. The draft now holds the reversed sequence. Live assignments and earlier publications are unchanged.|+b:Apply and save route|~800|?b:Restore Original Route|?t:Monthly routes and store order
+restore|Choose Restore Original Route. Check the proposed starting store and apply it to return to the recommendation.|+b:Restore Original Route|?r:Preview starts at store|+b:Apply and save route
+# Build a custom sequence
+custom|Select Custom Route. You can start with the recommendation or build from scratch. We'll choose a fresh sequence.|+b:Custom Route|+b:Start From Scratch
+pick|Click 4101 on the map to set the first stop. Add 4102 from the list. Check the numbered order.|map|+c:[aria-label="Proposed PMT route"] [title="Store 4101"]|+r:Add store 4102 ·
+move|Move the second store up. If a stop is in the wrong place, remove it from the sequence and add it again.|+b:Move 4102 up|+b:Remove 4102 from sequence|+r:Add store 4102 ·
+finish|Automatically complete the remaining route. Check that all five locations have a position.|+b:Automatically Complete Remaining Route|?r:5 sequenced|?r:Preview starts at store
+lock|Review the monthly slots. Lock original position protects a stop that needs to stay in place. Check for any conflict before applying.|?c:ol.route-order li
+mileage|Compare mileage with the recommendation. Save work in progress for an unfinished route. Ours is complete, so we'll apply and save it.|?t:Between stores|?b:Save work in progress|+b:Apply and save route
+# Publish the selected route
+name|Check the saved order before you publish. We'll give this custom schedule its own name.|#l:Schedule name=>Lake Custom Route
+review|Choose Review new cycle. Check the proposed stops and any overlapping work before confirming.|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
+publish|Confirm and publish the reviewed cycle. Check the saved run number.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
+finishRun|Open the saved plan and verify the route before sharing it with the technician.|+b:Review and export saved plan|?l:Schedule run

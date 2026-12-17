@@ -1,28 +1,24 @@
 {
   "id": "07",
-  "title": "Field Planner — Brand Enhancement & BET Scheduling",
-  "description": "Plan crew capacity, check the route, publish a weekly BET schedule and record a weather interruption.",
-  "duration": 251.5,
+  "title": "Field Planner — Brand Enhancement and BET Scheduling",
+  "description": "Plan a week for one Brand Enhancement team, check capacity and publish the reviewed route.",
+  "duration": 114.125,
   "chapters": [
     {
-      "title": "Verify team ownership",
+      "title": "Choose the team",
       "start": 0.0
     },
     {
-      "title": "Set the work week",
-      "start": 37.833
+      "title": "Check the week",
+      "start": 30.75
     },
     {
-      "title": "Generate and review",
-      "start": 109.667
+      "title": "Review the proposed stops",
+      "start": 67.958
     },
     {
-      "title": "Publish the team run",
-      "start": 162.083
-    },
-    {
-      "title": "Record a disruption",
-      "start": 190.792
+      "title": "Publish and share",
+      "start": 90.542
     }
   ]
 }

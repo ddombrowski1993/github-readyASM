@@ -1,0 +1,27 @@
+Advanced PMT Scheduling
+Adjust workdays, routing, monthly capacity and released stores, then correct a scheduling shortfall.
+# Set scheduling rules
+intro|What if five stores need service but only four fit? We'll use a two month draft to find and correct the shortfall.
+open|Open PMT Scheduler. Start with current PMT assignments and the technicians' availability.|reveal|~450|+b:Schedule Planning|+b:PMT Scheduler
+period|Set January and February as the planning period.|#l:Start month=>2027-01|#l:End month=>2027-02
+mode|Open Advanced scheduling options. Workdays with a stop limit lets you set a daily maximum. We'll switch back to a monthly schedule with dates.|+r:Advanced scheduling options|>l:Schedule mode=>Workdays with a stop limit|#l:Stores per workday=>2|>l:Schedule mode=>Monthly schedule with dates
+days|Check weekend, holiday and time off exclusions. Verify that leave and call offs have been recorded for this period.|?l:Avoid weekends|?l:Avoid holidays|?l:Avoid PTO / call-off
+target|Enter three as the common monthly target. Editing the default turns off saved targets for this draft. A technician override takes precedence.|#l:Default monthly target=>3|?l:Use saved technician targets
+# Compare route methods
+home|Choose Home Based Route when you want to order stores by distance from the technician's home. Check the starting coordinates first.|>l:Default route direction=>Home-Based Route|?r:Home-Based orders
+next|Next Closest starts from home and continues from the previous store. That can change the order even with the same locations.|>l:Default route direction=>Next-Closest Store Route
+far|A farthest release can move distant stores into earlier months. A directional sweep can help with a long, narrow territory.|=l:Default route direction=>Farthest|>l:Default route direction=>North to South
+recommend|Return to Recommended Route for our example. Check for carryover priorities before you judge the proposed order.|>l:Default route direction=>Recommended Route
+# Test release and capacity
+tech|Expand Maya's row. Clear Include to leave her out, then select her again. Her assignments stay intact.|+c:.planning-technicians summary|+l:Include Maya Reed|~500|+l:Include Maya Reed
+release|Withhold one location from this draft. Notice the release count. Release all assigned stores to put it back.|+c:.planning-store-list input|~400|+b:Release all assigned stores|?l:Route for Maya Reed
+limit|Enter a monthly override of two. Across two months there's now room for four of the five stores.|#l:Monthly override=>2|?c:[aria-label="Cycle capacity"]
+overflow|Generate the draft. Check the unscheduled count and download the exceptions to investigate which store was left out.|+b:Generate draft|?c:[aria-label="Generated draft summary"]|$b:Unscheduled stores Excel
+correct|Raise the override to three. The capacity updates. Only confirm a profile update if you want to change future targets.|#l:Monthly override=>3|?c:[aria-label="Cycle capacity"]|+t:Update employee targets|?l:Confirm saving targets to employee profiles
+receive|To make a transfer possible, open Receive draft stops and allow Avery to receive work. This alone doesn't move any stops.|+c:summary:has-text("Receive draft stops")|+l:Allow transfers to Avery Bell
+# Review draft changes
+generate|Regenerate the draft and check the new totals before you edit.|+b:Generate draft|+b:Review draft schedule|?c:[aria-label="Generated draft summary"]
+editor|Choose Reassign draft stops and select Avery for 4101. Review any change in ownership carefully.|+b:Reassign draft stops|=l:Technician for store 4101=>Avery Bell
+return|We'll return the store to Maya. For this exercise we only want to adjust the timing.|=l:Technician for store 4101=>Maya Reed
+order|Move a stop earlier and check the date. Use the date field to make a specific appointment change.|+c:button[aria-label$="earlier"]:enabled|?l:Date for store 4101
+apply|Add a note and apply the draft edits. Review the updated workbook. Publication is still a separate decision.|#l:Notes for store 4101=>Access verified|+b:Apply draft edits|?r:Draft changes applied|$b:Full draft Excel

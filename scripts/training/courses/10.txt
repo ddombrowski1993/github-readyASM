@@ -1,0 +1,29 @@
+Schedule Reconciliation
+Compare published visits with equipment reports and preview a reassignment before deciding whether to apply it.
+# Check the evidence
+intro|Did a scheduled visit happen? We'll check the work orders first. Then we'll look at a store whose assigned technician changed.
+open|If your reporting snapshot is already saved, use it. To bring in a newer one, open Equipment Reporting under Reports and Analytics.|reveal|~450|+b:Reports & Analytics|+c:button.nav-link[title="Equipment Reporting"]
+upload|Choose the reporting workbook and validate it. We're using a February update to check work scheduled in January.|+t:Upload and validate a reporting workbook|@c:#equipment-import input[type="file"]=>February.csv|+b:Validate workbook
+counts|Verify the cycle, store matches and work order counts. Resolve any unexpected matches before saving.|?r:Detected cycle|?c:#equipment-import .import-counts
+import|Set the date the report represents and import the snapshot. This saves evidence without changing scheduled visits.|%l:As-of date=>2027-02-02|+b:Import snapshot|~900|?l:Snapshot
+# Review a technician
+run|In PMT Scheduler, open Published schedules. Choose the winter run.|+b:Schedule Planning|+b:PMT Scheduler|+b:Published schedules|=l:Schedule run=>Lake PMT Winter
+range|Limit the dates to January, select Maya and open Remaining work. Check the reporting source before interpreting the totals.|%l:End date=>2027-01-31|=l:Technician=>Maya Reed|+b:Remaining work|?l:Equipment evidence
+evidence|Choose the January snapshot. Show the full schedule and open store 4101.|=l:Equipment evidence=>January.xlsx|>l:Visits to show=>Full schedule|+r:Store 4101 · Stop
+partial|One of two orders is complete. That's partial completion at one store. Check which equipment still needs attention.|?c:.progress-visit.chosen|?r:1/2 orders complete
+missing|Select 4102. Missing evidence doesn't prove a missed visit. Verify the store, technician and reporting period.|+r:Store 4102 · Stop|?c:.progress-visit.chosen
+current|Choose the February update and check the same stop. If another technician did the work, investigate before arranging another visit.|=l:Equipment evidence=>February.csv|~700|+r:Store 4102 · Stop
+# Compare assignments
+review|For ownership changes, return to PMT Scheduler and open Review Schedule Changes. Choose the published run.|+b:PMT Scheduler|+b:Review Schedule Changes|=l:Published schedule=>Lake PMT Winter
+effective|Enter the date the assignment changed. Check whether you're scanning all dates, then scan for conflicts.|>l:Assignment effective date=>Custom|%l:Effective date=>2027-01-01|?l:Scan all dates|+b:Scan for conflicts
+metrics|A conflict means the schedule needs review. A store with no matching visit is listed separately. Download the workbook for details.|?t:Schedule conflicts|?t:Assigned stores missing a schedule|$b:Download reconciliation workbook
+select|Select the possible transfer for 4103, check the monthly target and preview the repair.|+l:Compare reassignment for store 4103|#l:Monthly target=>3|+b:Preview repair
+compare|Compare the old and proposed routes. Look for other stops that would move along with this one.|+c:summary:has-text("Old schedule ·")|+c:summary:has-text("New schedule preview ·")
+hold|Save the comparison. This winter run has overlapping reporting evidence, so we'll leave the change pending.|$b:Download comparison workbook
+# Apply a verified repair
+summer|Here's a separate summer schedule with a verified assignment change. Choose that run, set its effective date and scan again.|=l:Published schedule=>Lake PMT Summer|%l:Effective date=>2027-07-01|+b:Scan for conflicts
+second|Select the affected store. Preview the new schedule and check the receiving technician's workload.|+l:Compare reassignment for store 4103|+b:Preview repair|+c:summary:has-text("New schedule preview ·")
+approve|Record why the move is needed. Only confirm after checking both routes and the protected work.|#l:Report reason=>Approved territory change|+l:Confirm the reviewed schedule changes
+apply|Apply the selected changes and check how many stops moved. The earlier schedule is preserved in a snapshot.|+b:Apply selected changes|?r:stops transferred
+snapshot|Open schedule history and choose the earlier snapshot. Check the counts of new and changed rows against the repair.|?l:Published schedule|+r:Schedule history, snapshots|=l:Old schedule snapshot=>#|?c:[aria-label="Reconciled package totals"]
+package|Download the reconciliation package and the updated schedule. Send verified unfinished work to your carryover review.|$b:Reconciled schedule package|$b:Export updated schedule

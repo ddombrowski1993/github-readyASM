@@ -1,0 +1,19 @@
+Calibration Scheduling
+Check technician coverage, plan a dated route and publish a Calibration schedule for distribution.
+# Check the service area
+intro|Let's build a Calibration schedule for Eli. We'll check his stores, choose the work week and publish the route.
+roster|In Employees and Teams, filter active employees to Calibration. Confirm the person doing the work is listed.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|>l:Directory status=>Active employees|>l:Role=>Calibration|?t:Eli Park
+areas|Open Areas and Assignments. Choose Calibration and filter to Eli. Check his assigned stores and make sure they have map locations.|+b:Areas & Assignments|>l:Assignment layer=>Calibration|=l:Technician=>Eli Park|map
+# Plan the work
+open|Open Schedule Planning, choose Calibration Scheduler, and select Eli.|+b:Schedule Planning|+b:Calibration Scheduler|=l:Calibration technician=>Eli Park
+range|Set the start date. To plan just one week, choose a custom end date and enter Friday.|%l:Start date=>2027-01-11|>l:Schedule period=>Custom end date|%l:End date=>2027-01-15
+limit|Choose how many stores Eli can visit each day. Check the starting point, direction and workdays in the summary.|#l:Stores per day=>2|?r:Advanced Calibration options
+build|Generate the draft. Compare assigned stores with coordinates against the proposed stops. Investigate missing locations before publishing.|+b:Generate Calibration draft|?t:Assigned stores with coordinates|?t:Draft stops
+# Check the route
+miles|Review the estimated distance to the first stop and between stores. Allow extra travel time where road conditions require it.|?t:Estimated route miles|?t:Start to first store miles|?t:Between-stop miles
+capacity|Compare the workdays needed with the time available. If there's a shortfall, extend the date range and generate a fresh draft.|?t:Workdays in range|?t:Workdays needed|?t:Estimated finish
+map|Open the Calibration map and click a store to check its place in the route. Verify the proposed dates and resolve any conflicts.|+b:Show Calibration map|map|+m:4101
+# Publish and distribute
+name|Give the schedule a name. Confirm your review and publish. Check for the saved schedule number.|#l:Calibration schedule name=>Eli Lake January|+l:Confirm publishing the reviewed Calibration draft|+b:Publish Calibration schedule|?r:Published Calibration schedule #
+history|To find it again, open Calibration schedule history, search for the name and review the saved run.|+c:summary:has-text("Calibration schedule history")|#l:Search Calibration history=>Eli Lake|+r:Review run #|?l:Calibration schedule run
+next|Download the published Excel file or PDF. Open All Schedules to review Calibration alongside other services.|$a:Published Excel|$a:Published PDF|+b:All Schedules

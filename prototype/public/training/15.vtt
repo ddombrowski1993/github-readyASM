@@ -1,0 +1,177 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:03.309 position:66% size:66%
+What if five stores need service but
+only four fit?
+
+00:00:03.549 --> 00:00:06.712 position:66% size:66%
+We'll use a two month draft to find and
+correct the shortfall.
+
+00:00:08.000 --> 00:00:09.734 position:66% size:66%
+Open PMT Scheduler.
+
+00:00:09.974 --> 00:00:14.340 position:66% size:66%
+Start with current PMT assignments and
+the technicians' availability.
+
+00:00:15.625 --> 00:00:18.593 position:66% size:66%
+Set January and February as the planning
+period.
+
+00:00:19.875 --> 00:00:21.902 position:66% size:66%
+Open Advanced scheduling options.
+
+00:00:22.142 --> 00:00:25.651 position:66% size:66%
+Workdays with a stop limit lets you set
+a daily maximum.
+
+00:00:25.891 --> 00:00:28.578 position:66% size:66%
+We'll switch back to a monthly schedule
+with dates.
+
+00:00:29.833 --> 00:00:32.991 position:66% size:66%
+Check weekend, holiday and time off
+exclusions.
+
+00:00:33.231 --> 00:00:37.241 position:66% size:66%
+Verify that leave and call offs have
+been recorded for this period.
+
+00:00:38.500 --> 00:00:41.124 position:66% size:66%
+Enter three as the common monthly
+target.
+
+00:00:41.364 --> 00:00:44.663 position:66% size:66%
+Editing the default turns off saved
+targets for this draft.
+
+00:00:44.903 --> 00:00:47.316 position:66% size:66%
+A technician override takes precedence.
+
+00:00:48.583 --> 00:00:50.759 position:66% size:66%
+Choose Home Based Route when you want to
+
+00:00:50.759 --> 00:00:53.779 position:66% size:66%
+order stores by distance from the
+technician's home.
+
+00:00:54.019 --> 00:00:56.007 position:66% size:66%
+Check the starting coordinates first.
+
+00:00:57.292 --> 00:01:01.281 position:66% size:66%
+Next Closest starts from home and
+continues from the previous store.
+
+00:01:01.521 --> 00:01:04.733 position:66% size:66%
+That can change the order even with the
+same locations.
+
+00:01:06.000 --> 00:01:09.669 position:66% size:66%
+A farthest release can move distant
+stores into earlier months.
+
+00:01:09.909 --> 00:01:13.493 position:66% size:66%
+A directional sweep can help with a
+long, narrow territory.
+
+00:01:14.750 --> 00:01:17.428 position:66% size:66%
+Return to Recommended Route for our
+example.
+
+00:01:17.668 --> 00:01:21.675 position:66% size:66%
+Check for carryover priorities before
+you judge the proposed order.
+
+00:01:22.958 --> 00:01:24.286 position:66% size:66%
+Expand Maya's row.
+
+00:01:24.526 --> 00:01:27.539 position:66% size:66%
+Clear Include to leave her out, then
+select her again.
+
+00:01:27.779 --> 00:01:29.439 position:66% size:66%
+Her assignments stay intact.
+
+00:01:30.708 --> 00:01:32.984 position:66% size:66%
+Withhold one location from this draft.
+
+00:01:33.224 --> 00:01:34.635 position:66% size:66%
+Notice the release count.
+
+00:01:34.875 --> 00:01:37.206 position:66% size:66%
+Release all assigned stores to put it
+back.
+
+00:01:38.458 --> 00:01:40.503 position:66% size:66%
+Enter a monthly override of two.
+
+00:01:40.743 --> 00:01:44.263 position:66% size:66%
+Across two months there's now room for
+four of the five stores.
+
+00:01:45.542 --> 00:01:46.789 position:66% size:66%
+Generate the draft.
+
+00:01:47.029 --> 00:01:50.418 position:66% size:66%
+Check the unscheduled count and download
+the exceptions
+
+00:01:50.418 --> 00:01:52.746 position:66% size:66%
+to investigate which store was left out.
+
+00:01:54.000 --> 00:01:55.646 position:66% size:66%
+Raise the override to three.
+
+00:01:55.886 --> 00:01:57.273 position:66% size:66%
+The capacity updates.
+
+00:01:57.513 --> 00:02:01.608 position:66% size:66%
+Only confirm a profile update if you
+want to change future targets.
+
+00:02:02.875 --> 00:02:06.178 position:66% size:66%
+To make a transfer possible, open
+Receive draft
+
+00:02:06.178 --> 00:02:08.528 position:66% size:66%
+stops and allow Avery to receive work.
+
+00:02:08.768 --> 00:02:10.734 position:66% size:66%
+This alone doesn't move any stops.
+
+00:02:12.000 --> 00:02:15.520 position:66% size:66%
+Regenerate the draft and check the new
+totals before you edit.
+
+00:02:19.458 --> 00:02:23.741 position:66% size:66%
+Choose Reassign draft stops and select
+Avery for 4101.
+
+00:02:23.981 --> 00:02:26.193 position:66% size:66%
+Review any change in ownership
+carefully.
+
+00:02:27.458 --> 00:02:28.983 position:66% size:66%
+We'll return the store to Maya.
+
+00:02:29.223 --> 00:02:32.425 position:66% size:66%
+For this exercise we only want to adjust
+the timing.
+
+00:02:33.708 --> 00:02:35.845 position:66% size:66%
+Move a stop earlier and check the date.
+
+00:02:36.085 --> 00:02:39.340 position:66% size:66%
+Use the date field to make a specific
+appointment change.
+
+00:02:40.625 --> 00:02:42.865 position:66% size:66%
+Add a note and apply the draft edits.
+
+00:02:43.105 --> 00:02:44.820 position:66% size:66%
+Review the updated workbook.
+
+00:02:45.060 --> 00:02:47.480 position:66% size:66%
+Publication is still a separate
+decision.

@@ -1,0 +1,24 @@
+{
+  "id": "15",
+  "title": "Field Planner — Advanced PMT Scheduling",
+  "description": "Adjust workdays, routing, monthly capacity and released stores, then correct a scheduling shortfall.",
+  "duration": 172.458,
+  "chapters": [
+    {
+      "title": "Set scheduling rules",
+      "start": 0.0
+    },
+    {
+      "title": "Compare route methods",
+      "start": 47.833
+    },
+    {
+      "title": "Test release and capacity",
+      "start": 82.208
+    },
+    {
+      "title": "Review draft changes",
+      "start": 131.25
+    }
+  ]
+}

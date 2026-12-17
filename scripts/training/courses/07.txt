@@ -1,0 +1,21 @@
+Brand Enhancement and BET Scheduling
+Plan a week for one Brand Enhancement team, check capacity and publish the reviewed route.
+# Choose the team
+intro|We're planning a week of Brand Enhancement visits. Start with the team responsible for those stores.
+team|In Employees and Teams, open Teams. Our Brand Enhancement team, or BET, is called Lakeside.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|+b:Teams|?t:Lakeside
+assign|Check its stores under Areas and Assignments. Choose Brand Enhancement and filter the map to Lakeside. PMT assignments are separate.|+b:Areas & Assignments|>l:Assignment layer=>Brand Enhancement|=l:Technician=>Lakeside|map
+open|Under Schedule Planning, open BET Scheduler and select Lakeside.|+b:Schedule Planning|+b:BET Scheduler|>l:Brand Enhancement team=>Lakeside
+# Check the week
+period|Enter the first and last work days. For this example we'll plan Monday through Friday.|>l:Schedule period=>Custom date range|%l:First work day=>2027-01-11|%l:Last work day=>2027-01-15
+capacity|Enter the crew size and the number of stores the whole team can finish each day. Our crew can handle two.|#l:Stores per day=>2
+week|Check the workdays and route summary. For a normal run, you can leave those settings as they are.|?r:Advanced BET options
+stats|Check capacity. Make sure the crew is available and that the store count fits the work week.|?c:[aria-label="BET capacity"]
+weather|Check the team's weather area. Before sending a crew out, check the forecast separately. A free day on the calendar can still be unsuitable for outdoor work.|?r:Weather area ·
+# Review the proposed stops
+auto|Select Generate BET draft. Compare the number of stops with any stores that didn't fit.|+b:Generate BET draft|?t:Draft stops|?t:Unscheduled
+risk|Review the finish date and stop order. If you see a conflict with another schedule, check those dates before publishing.|?t:Draft finish|?r:Straight-line miles from previous stop
+map|Open the draft map and click a marker. Check that the locations belong to this team and that the trip makes sense.|+b:Show BET draft map|map|+m:4101
+# Publish and share
+name|Give the run a name that's easy to find again. You can add a note for the team.|#l:Schedule name=>Lake BET Week
+publish|Confirm you've reviewed the draft and select Publish BET schedule. Look for the saved schedule number.|+l:Confirm publishing the reviewed BET draft|+b:Publish BET schedule|?r:Published 5 Brand Enhancement
+run|Check the saved run and open its daily status. You'll see the team's planned work by date. This publication leaves the other services unchanged.|?l:Revision team or area|?l:BET schedule run|+t:Daily BET schedule status

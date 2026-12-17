@@ -1,0 +1,33 @@
+Getting Started with Field Planner
+Set up a new workspace in four steps and follow a first PMT schedule from an empty directory to publication.
+# Find the next task
+intro|Welcome to Field Planner. Let's turn a list of stores into a schedule your team can use.
+guide|On an empty dashboard, select Start Guided Setup. If your area already has records, open Getting Started from the sidebar.|reveal|~600|+b:Start Guided Setup|?c:.setup-shortcuts
+service|Check the workspace and choose the service you're planning. We'll use PMT for preventive maintenance. You can finish this schedule without setting up other services.|>l:Guide service=>PMT
+next|The four cards show what you've saved. Start with stores, add the people who serve them, assign the work, then build your schedule.|?c:.setup-shortcuts
+# Bring in your stores
+open|Choose Import stores. Have a spreadsheet ready with one row per store. The template shows the headings Field Planner understands.|+b:Import stores|?t:Download store template
+upload|Select the workbook. Field Planner reads it and shows a preview. Nothing has been saved yet.|@l:Store workbook=>Lake-District.csv|?c:.import-counts
+check|Review the store numbers and locations. If you see duplicates or incorrect addresses, correct the file before importing.|?c:tr:has-text("Park Market")
+save|Here the six stores look right. Select Import stores and check the result for any records that still need attention.|+b:Import stores|?c:[aria-label="Import results"] .stats
+# Add your employee
+return|Use Return to Setup after saving. The store count has changed, and the guide points to employees.|+b:Return to Setup|?c:.setup-shortcuts
+add|Open employees and choose Add Employee. This is a person who does the work. Website access is managed separately.|+b:Open employees|+b:+ Add Employee
+name|Enter a name and choose the role. Maya will be our preventive maintenance technician.|#l:First name=>Maya|#l:Last name=>Reed|>f:Role=>PMT
+target|Maya can cover three stores each month. Saving that target here means we can use it again next time.|#l:Monthly PMT store target=>3
+home|Add a verified starting location for routing. We're using coordinates for a fictional base. You can also enter an address and look it up.|#l:Home latitude=>41.49|#l:Home longitude=>-81.69
+employee|Save and check the directory for Maya's name. Return to Setup to connect her to the stores.|+b:Save employee|?t:Maya Reed|+b:Return to Setup
+# Assign the work
+map|Open assignments. Check that you're on the PMT layer. Each service keeps its own assignments.|+b:Open assignments|?m:4104|~900|map
+select|We want this group of stores, so we'll select the visible locations. On a larger map, narrow the view first and check the selection carefully.|+b:Select visible stores|?l:New assignment
+assign|Choose Maya and preview the changes. Review the stores that qualify for this service. An excluded location won't become a PMT stop.|>l:New assignment=>Maya Reed|+b:Preview assignment changes|?b:Confirm and save assignments
+confirm|Confirm the assignments. That's enough to start planning. Drawing a boundary is optional.|+b:Confirm and save assignments|~1100|+b:Return to Setup|?c:.setup-shortcuts
+# Create and publish
+planning|Choose Create schedule. We'll cover January and February. Set both months and check the technicians and targets below.|+b:Create schedule|#l:Start month=>2027-01|#l:End month=>2027-02
+capacity|Maya's target allows six stores across two months. Check how many released stores fit before you generate the draft.|?c:[aria-label="Cycle capacity"]
+generate|Choose Generate draft. Check the dates, scheduled count and any work left out. This is still a preview.|+b:Generate draft|?c:[aria-label="Generated draft summary"]
+route|Select Maya and open the draft map. Follow the numbered stops to make sure the proposed order makes sense for the trip.|=l:Preview technician=>Maya Reed|+b:Show draft map|map
+review|Close the map and review the new cycle. If you already have work in this period, check which visits would be affected.|+b:Hide draft map|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
+publish|Once the review is clear, check the confirmation and publish. Look for the saved run number.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
+finish|Open the saved plan to review or download it. Next month, you can reuse the stores, people and assignments you just saved.|+b:Review and export saved plan|?l:Schedule run
+help|For a closer look at any task, open Help and How To. Start with Standard Operations. Advanced lessons are there when you need to change the usual process.|+b:Help & How To|?c:input[placeholder*="Search the guide"]|#c:input[placeholder*="Search the guide"]=>Standard Operations|~500

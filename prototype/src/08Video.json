@@ -1,28 +1,24 @@
 {
   "id": "08",
-  "title": "Field Planner — Creating & Managing Calibration Schedules",
-  "description": "Check technician coverage, build a dated route, revise a stop, publish the schedule and find it again in history.",
-  "duration": 192.875,
+  "title": "Field Planner — Calibration Scheduling",
+  "description": "Check technician coverage, plan a dated route and publish a Calibration schedule for distribution.",
+  "duration": 108.208,
   "chapters": [
     {
-      "title": "Check assignments",
+      "title": "Check the service area",
       "start": 0.0
     },
     {
-      "title": "Choose dates and a route",
-      "start": 29.917
+      "title": "Plan the work",
+      "start": 24.833
     },
     {
-      "title": "Inspect the draft",
-      "start": 68.25
+      "title": "Check the route",
+      "start": 54.417
     },
     {
-      "title": "Adjust and export",
-      "start": 110.917
-    },
-    {
-      "title": "Publish and manage",
-      "start": 142.625
+      "title": "Publish and distribute",
+      "start": 81.292
     }
   ]
 }

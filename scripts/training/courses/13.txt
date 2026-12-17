@@ -1,0 +1,25 @@
+Advanced Employee and Team Management
+Import a roster, configure a team, review PMT redistribution and preserve employee history during a status change.
+# Profile and roster tools
+intro|We'll update a roster and plan for a staffing change while keeping historical records intact.
+open|Open Employees and Teams. If you manage several areas, check the selected workspace before editing a local record.|reveal|~400|+b:Set Up & Maintain|+b:Employees & Teams
+directory|Filter to active PMT staff. The directory filters affect what you see and download.|>l:Directory status=>Active employees|>l:Role=>PMT|?b:Reset directory filters
+search|Find Avery by name, then clear the filters so we can check the whole roster.|#l:Search employees…=>Avery|~500|+b:Reset directory filters
+new|Add Maya and enter her employee number. Use the same identifier when preparing future roster files.|+b:+ Add Employee|#l:First name=>Maya|#l:Last name=>Reed|#l:Employee number=>LD24
+roles|The fields change with the role. Calibration has a routing base. PMT uses a technician target.|?f:Team|>f:Role=>Calibration|>f:Role=>PMT
+target|Set the monthly target, then open Additional information for contact and equipment details.|#l:Monthly PMT store target=>3|+r:Additional information ·|?l:Phone|?l:Truck number
+pin|Enter verified home coordinates. Treat this information as private.|#l:Home latitude=>41.49|#l:Home longitude=>-81.69
+save|Save and reopen the profile to verify the target.|?l:Active employee|+b:Save employee|+e:Maya Reed|?l:Monthly PMT store target
+edit|Expand Additional information again. We'll add a truck identifier and save the change.|+r:Additional information ·|#l:Truck number=>LD7|+b:Save employee|?t:Maya Reed
+upload|Choose Import Employees and select the roster file. Check names and employee numbers in the automatic preview.|+b:Import Employees|@l:Employee workbook=>crew.csv
+apply|Import the new worker and verify the results. Collapse the review before moving to team membership.|?c:.import-counts|+b:Import employees|?c:[aria-label="Import results"] .stats|+b:− Collapse workbook review
+# Manage team membership
+teams|Add a team named Harbor. Choose Brand Enhancement for a crew that shares responsibility for a route.|+b:Teams|+b:+ Add team|#l:Team name=>Harbor|>l:Team type=>Brand Enhancement
+crew|Save the team. Back in the employee list, edit Robin, the person we just imported.|+b:Save team|?t:Harbor|+b:Employee list|+e:Robin Dale
+member|Choose Harbor and save. Filter the directory to Harbor to verify membership.|>f:Team=>Harbor|+b:Save employee|>c:select[aria-label="Team"]:visible=>Harbor|?t:Robin Dale
+# Review a departure
+leave|Before a PMT technician leaves, check assigned stores. Reset the filters, edit Avery and expand territory redistribution.|+b:Reset directory filters|+e:Avery Bell|+t:PMT territory redistribution
+split|Review the receiving technicians for a split. Check coverage and capacity before transferring work. We'll cancel this example and keep Avery's assignments.|>l:Reassignment option=>Split stores across nearby technicians|?l:Receiving technicians|+b:Cancel
+inactive|For a status change, edit Maya and expand Employee status. Record the reason. Check any consequences for assigned work before deactivating.|+e:Maya Reed|+t:Employee status|#l:Reason for deactivation=>Training leave|+b:Mark employee inactive
+restore|Open Inactive employees. The profile remains available with its history. Reactivate Maya when she returns.|+b:Inactive employees|+e:Maya Reed|+t:Employee status|+b:Reactivate employee
+files|Return to the active list and download the roster for review. Limit distribution to authorized recipients.|+b:Employee list|$a:Download Excel|$a:Download CSV

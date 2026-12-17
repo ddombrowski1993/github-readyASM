@@ -1,0 +1,20 @@
+{
+  "id": "13",
+  "title": "Field Planner — Advanced Employee and Team Management",
+  "description": "Import a roster, configure a team, review PMT redistribution and preserve employee history during a status change.",
+  "duration": 168.417,
+  "chapters": [
+    {
+      "title": "Profile and roster tools",
+      "start": 0.0
+    },
+    {
+      "title": "Manage team membership",
+      "start": 93.292
+    },
+    {
+      "title": "Review a departure",
+      "start": 119.0
+    }
+  ]
+}
