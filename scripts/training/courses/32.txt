@@ -1,0 +1,29 @@
+Advanced GPS Analysis and Schedule Comparisons
+Check a dated vehicle assignment, compare arrivals with a published plan and distinguish short stops from gaps in coverage.
+# Verify the evidence
+intro|A vehicle returned to one store several times and stopped in another technician's area. Let's check the schedule and the evidence before drawing conclusions.
+open|Open GPS Activity and Store Visits. A manager can review import settings. Use only authorized records for the question you're investigating.|reveal|~450|+b:Reports & Analytics|+b:GPS Activity & Store Visits|+b:Review store addresses and import settings
+rules|Expand Visit definitions and review rules. Check minimum and maximum observed span. These describe the interval between vehicle events, which can include gaps.|+t:Visit definitions and review rules|?l:Minimum observed span|?l:Maximum observed span
+limits|Review the short visit threshold, mileage and idle limits. A short stop can still qualify for a schedule comparison. The rules serve different purposes.|?l:Short visit below|?l:Maximum distance|?l:Maximum idle
+driver|Close the rules and correct the vehicle mapping. Our authorized loan record ties vehicle zero zero four to Maya for four days.|+t:Visit definitions and review rules|+t:Correct a driver, vehicle or location|>l:Mapping type=>vehicle|#l:Original value=>004|=l:Employee=>Maya Reed
+dates|Enter January eleventh through fourteenth. Save the mapping. A correction outside those dates could attribute a different driver's travel to Maya.|%l:Effective from=>2027-01-11|%l:Effective to=>2027-01-14|+b:Save mapping|~700
+file|Preview the daily file. Check unresolved records and the period. Confirm this practice import and open the results.|@l:Original file=>Verizon-Daily.csv|+b:Preview GPS report|+b:Confirm import|+b:Open imported period|?c:.gps-period
+# Follow repeated stops
+choose|Select Maya. Open Store visits. The same location counts once in unique stores, even when the vehicle records multiple arrivals.|=l:Technician=>Maya Reed|+b:Store visits|?h:Store Visit Summary
+repeat|Find 4101. Compare the three arrivals and total time against the shortest and longest stays. Count returns after the first arrival.|?c:[aria-label="Store Visit Summary records"] tr:has-text("4101")|?h:Repeat Store Visits
+short|Choose Under fifteen minutes. Inspect the ten minute stop at 4104. The duration filter narrows individual visits. Summary panels can still cover the full period.|>l:Duration in minutes=>Under 15|?c:[aria-label="Individual Store Visits records"] tr:has-text("4104")
+owner|Review Store Assignment Relationships. Avery covers this store for PMT. Check whether assignment history was available. The current assignment can be a fallback.|?h:Store Assignment Relationships|?c:[aria-label="Store Assignment Relationships records"] tr:has-text("4104")
+long|Choose sixty minutes or more and compare longer visits. Return to Any duration before reviewing the complete schedule.|>l:Duration in minutes=>60 or more|?h:Individual Store Visits|>l:Duration in minutes=>Any duration
+# Compare scheduled and recorded work
+plan|Under More GPS reports, choose Schedule and Assignment Comparison. Check the service and select the published winter run.|>l:More GPS reports=>Schedule & Assignment Comparison|>l:Comparison service=>PMT|=l:Published schedule=>Lake PMT Winter|?l:Schedule evidence
+window|Read Published Schedule Comparison. For a dated visit, check that day. A month only visit uses the month. One session must meet the minimum time.|?h:Published Schedule Comparison|?c:[aria-label="Published Schedule Comparison records"] tbody tr
+gap|Filter for Insufficient coverage. We have no records for January thirteenth. Check source coverage before interpreting a missing match at 4103.|>l:Schedule evidence=>Insufficient coverage|?h:Published Schedule Comparison
+none|No qualifying evidence is a separate filter for covered visits without a qualifying session. Neither result establishes that service was missed.|>l:Schedule evidence=>No qualifying evidence|~900|>l:Schedule evidence=>All scheduled visits
+outside|Compare the relationships table. The stop at 4104 falls outside Maya's January plan. Check a possible support request before interpreting the detour.|?h:Store Assignment Relationships|?c:[aria-label="Store Assignment Relationships records"] tr:has-text("4104")
+# Assess travel and exceptions
+travel|Choose Drive time. Driving share uses included travel divided by valid travel plus measured stops. Avoid adding idle time again when it overlaps a stop.|+b:Drive time|?r:travel minutes
+ratio|Compare the travel and store time figures. Time at stores is only part of stopped time. A parts pickup can also take time away from driving.|?h:Travel, Store Time and Idle Analysis
+daily|Open Technician day. Compare daily mileage and stops. Check the timeline for the trip from Harbor to Park and back before suggesting a different route.|+b:Technician day|?h:Daily Activity|?h:Activity timeline
+other|Open Other Stops. Check the depot against the original report. An unclassified destination can be a legitimate supplier visit.|>l:More GPS reports=>Other Stops|?h:Other Stops
+flags|Open Items to review. Look for missing days, repeated stops and unusual travel. Verify the vehicle, coverage and threshold behind each flag.|+b:Items to review|?h:Review Flags and Exceptions
+share|Choose Reports and Exports. Download the store summary for an authorized reviewer. Keep the period and matching limitations with the report.|>l:More GPS reports=>Reports & Exports|$b:Download Store Visit Summary as Excel

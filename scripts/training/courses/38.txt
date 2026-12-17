@@ -1,0 +1,20 @@
+Workspace Settings and Backup Review
+Check a city anchor, save a local override, download backups and review a proposed restore without applying it.
+# Verify the workspace
+intro|An incorrect city center can affect location lookup. Let's check the source, take a backup and make one correction in a practice workspace.
+open|As an administrator, verify Lake District in Workspace. Open Administration and select Settings. Changes here can affect colleagues who share the area.|reveal|~450|?l:Workspace|+b:Administration|+b:Settings|?b:City anchors
+search|Under City anchors, enter Cleveland and the state code. Apply filters. Check the source before adding another location with the same name.|#l:Search city=>Cleveland|#l:Filter by state=>OH|+b:Apply filters|?l:Source
+# Protect the current records
+backup|Open Backup. Export the full workspace workbook before making changes. Store it in an approved location with its workspace name and export date.|+b:Backup|$a:Export full workspace backup=>Practice.xlsx
+csv|For a narrower review, choose the stores table and download its CSV file. This single table omits information stored in other tables.|=l:Backup table=>Stores|$a:Download CSV backup
+preview|Choose the original workbook under Review a workspace backup. Click Preview restore. The preview lets you inspect the workbook before writing any records.|@l:Backup workbook=>Practice.xlsx|+b:Preview restore|?b:Apply workspace restore
+merge|Look for tables that aren't ready. A confirmed restore merges records into the selected workspace. Leave confirmation clear for a review like this one.|?v:Confirm merging
+# Correct a city center
+anchor|Return to City anchors. Enter Cleveland and Ohio in the custom form. Choose Check anchor to look up the existing center.|+b:City anchors|#l:City=>Cleveland|#l:State code=>OH|+b:Check anchor
+point|Enter the verified latitude and longitude. Use the correct signs and order. We'll use a practice point near the city center.|%l:Latitude=>41.4993|%l:Longitude=>-81.6944|#l:Notes=>Practice center
+save|Choose Save custom anchor. Check Custom anchor overrides. An active custom point takes precedence over a built in center.|+b:Save custom anchor|?h:Custom anchor overrides|?u:Edit anchor
+edit|Choose Edit anchor to review the stored values. Cancel any unwanted edits. Deactivate an override only after checking which location should take its place.|+u:Edit anchor|+b:Cancel anchor changes|?u:Deactivate anchor
+# Review administrative safeguards
+audit|Open Audit log and review the recent activity. Confirm the affected workspace and keep a record of the reason for a correction.|+b:Audit log|?h:Audit log
+people|Use Managed accounts to check which account owns the area. Website access changes belong in Account access. Personal details belong in My profile.|+b:Managed accounts|?b:Account access|?b:My profile
+risk|Keep sample imports in practice areas. Hard delete targets individual records. Workspace wipe has a much broader impact. Neither is a routine correction or a password reset.|?b:Sample data|?b:Hard delete|?b:Workspace wipe

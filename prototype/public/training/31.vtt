@@ -1,0 +1,227 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.320 position:66% size:66%
+Two cooling tickets appear at one store.
+
+00:00:02.560 --> 00:00:04.795 position:66% size:66%
+Did the second report add another
+repair,
+
+00:00:04.795 --> 00:00:06.532 position:66% size:66%
+or did it update the first one?
+
+00:00:06.772 --> 00:00:08.065 position:66% size:66%
+Let's investigate.
+
+00:00:09.333 --> 00:00:12.720 position:66% size:66%
+Open Work Order Analytics under Reports
+and Analytics.
+
+00:00:12.960 --> 00:00:15.183 position:66% size:66%
+We'll compare two extracts using the
+
+00:00:15.183 --> 00:00:17.668 position:66% size:66%
+same ticket numbers and service
+categories.
+
+00:00:18.958 --> 00:00:22.201 position:66% size:66%
+Open Work order duration settings and
+load the rules.
+
+00:00:22.441 --> 00:00:25.257 position:66% size:66%
+A duration rule flags records for
+review.
+
+00:00:25.497 --> 00:00:28.211 position:66% size:66%
+Only use thresholds approved for your
+operation.
+
+00:00:29.500 --> 00:00:32.227 position:66% size:66%
+We'll use sixty minutes as a practice
+maximum.
+
+00:00:32.467 --> 00:00:33.922 position:66% size:66%
+Save before importing.
+
+00:00:34.162 --> 00:00:38.378 position:66% size:66%
+Existing work orders require another
+import to apply a new rule.
+
+00:00:39.667 --> 00:00:43.805 position:66% size:66%
+Expand Upload work order workbook and
+validate the January file.
+
+00:00:44.045 --> 00:00:46.519 position:66% size:66%
+Check the worksheet, ticket identifiers
+
+00:00:46.519 --> 00:00:48.480 position:66% size:66%
+and column mapping before saving.
+
+00:00:49.750 --> 00:00:50.991 position:66% size:66%
+Import and compare.
+
+00:00:51.231 --> 00:00:52.700 position:66% size:66%
+This creates our baseline.
+
+00:00:52.940 --> 00:00:54.846 position:66% size:66%
+A first upload can't tell us how
+
+00:00:54.846 --> 00:00:57.463 position:66% size:66%
+many tickets changed since an earlier
+report.
+
+00:00:58.750 --> 00:01:01.679 position:66% size:66%
+Select the February extract and validate
+again.
+
+00:01:01.919 --> 00:01:04.973 position:66% size:66%
+Check which upload the application will
+compare against.
+
+00:01:05.213 --> 00:01:08.925 position:66% size:66%
+Resolve duplicate or missing identifiers
+before proceeding.
+
+00:01:10.208 --> 00:01:11.778 position:66% size:66%
+Import and compare again.
+
+00:01:12.018 --> 00:01:14.578 position:66% size:66%
+One ticket moved into completed status.
+
+00:01:14.818 --> 00:01:16.693 position:66% size:66%
+That's a change between extracts.
+
+00:01:16.933 --> 00:01:20.468 position:66% size:66%
+The file date alone doesn't tell us the
+actual repair date.
+
+00:01:21.750 --> 00:01:23.121 position:66% size:66%
+Load Upload history.
+
+00:01:23.361 --> 00:01:27.607 position:66% size:66%
+Compare the filenames and dates, then
+review changes for upload two.
+
+00:01:27.847 --> 00:01:31.985 position:66% size:66%
+This lets you revisit an earlier
+comparison after later imports.
+
+00:01:33.250 --> 00:01:35.837 position:66% size:66%
+Filter the event types to Newly
+Completed.
+
+00:01:36.077 --> 00:01:37.771 position:66% size:66%
+Look for work order eight oh one.
+
+00:01:38.011 --> 00:01:40.395 position:66% size:66%
+Download the daily changes for follow
+up.
+
+00:01:41.667 --> 00:01:44.715 position:66% size:66%
+Expand Category and line of service
+analysis.
+
+00:01:44.955 --> 00:01:47.859 position:66% size:66%
+Select All work types, then drill into
+Cooling.
+
+00:01:48.099 --> 00:01:50.669 position:66% size:66%
+Compare the subcategories before
+treating all
+
+00:01:50.669 --> 00:01:52.599 position:66% size:66%
+cooling work as one repair.
+
+00:01:53.875 --> 00:01:56.090 position:66% size:66%
+Load Work order technician performance.
+
+00:01:56.330 --> 00:01:58.463 position:66% size:66%
+Compare work types and outcomes first.
+
+00:01:58.703 --> 00:02:01.272 position:66% size:66%
+A person handling several different
+kinds of work
+
+00:02:01.272 --> 00:02:03.354 position:66% size:66%
+can have a different mix of closures.
+
+00:02:04.625 --> 00:02:06.747 position:66% size:66%
+Select Maya to inspect her tickets.
+
+00:02:06.987 --> 00:02:09.579 position:66% size:66%
+Check who was assigned and who closed
+each one.
+
+00:02:09.819 --> 00:02:13.805 position:66% size:66%
+Investigate vendor or missing names
+before crediting an employee.
+
+00:02:15.083 --> 00:02:17.184 position:66% size:66%
+Load Work order duration review.
+
+00:02:17.424 --> 00:02:19.451 position:66% size:66%
+Compare flagged and missing values.
+
+00:02:19.691 --> 00:02:22.172 position:66% size:66%
+Duration measures recorded work time.
+
+00:02:22.412 --> 00:02:25.232 position:66% size:66%
+Ticket age measures elapsed time since
+creation.
+
+00:02:26.500 --> 00:02:28.288 position:66% size:66%
+Check cancellations separately.
+
+00:02:28.528 --> 00:02:32.027 position:66% size:66%
+Repeated cancellations at one store
+warrant a source check.
+
+00:02:32.267 --> 00:02:35.225 position:66% size:66%
+They don't establish that the same fault
+occurred twice.
+
+00:02:36.500 --> 00:02:41.257 position:66% size:66%
+In Work Order Explorer, apply store
+4101, Cooling and Completed.
+
+00:02:41.497 --> 00:02:43.146 position:66% size:66%
+These filters work together.
+
+00:02:43.386 --> 00:02:46.671 position:66% size:66%
+Clear any previous criteria that could
+exclude a match.
+
+00:02:47.958 --> 00:02:49.106 position:66% size:66%
+Open eight oh one.
+
+00:02:49.346 --> 00:02:51.047 position:66% size:66%
+The newer file shows it closed.
+
+00:02:51.287 --> 00:02:54.613 position:66% size:66%
+Check its description, creation date and
+recorded minutes.
+
+00:02:55.875 --> 00:02:57.101 position:66% size:66%
+Compare eight oh two.
+
+00:02:57.341 --> 00:03:00.632 position:66% size:66%
+It has a separate identifier and a
+similar description.
+
+00:03:00.872 --> 00:03:04.926 position:66% size:66%
+Confirm the affected equipment before
+calling this a repeat failure.
+
+00:03:06.208 --> 00:03:07.848 position:66% size:66%
+Export the filtered detail.
+
+00:03:08.088 --> 00:03:10.665 position:66% size:66%
+Compare both ticket numbers with the
+change file.
+
+00:03:10.905 --> 00:03:12.487 position:66% size:66%
+Only one closure is new.
+
+00:03:12.727 --> 00:03:14.925 position:66% size:66%
+Keep the source period with your
+findings.

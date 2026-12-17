@@ -1,0 +1,24 @@
+{
+  "id": "31",
+  "title": "Field Planner — Advanced Work Order Analytics",
+  "description": "Compare consecutive files, isolate a newly completed order and investigate repeat repairs and duration flags.",
+  "duration": 195.458,
+  "chapters": [
+    {
+      "title": "Set a review rule",
+      "start": 0.0
+    },
+    {
+      "title": "Compare two uploads",
+      "start": 38.917
+    },
+    {
+      "title": "Test a pattern",
+      "start": 100.917
+    },
+    {
+      "title": "Check the original tickets",
+      "start": 155.75
+    }
+  ]
+}

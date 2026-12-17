@@ -22,6 +22,17 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
         await pause(350)()
       }
     }
+    if(code==='recipient')return async()=>{
+      // Keep authentication entirely behind the opaque title between the two accounts.
+      await p.evaluate(()=>{slate.style.transition='none';slate.style.opacity=1})
+      await b('Account menu').click()
+      await b('Sign out').click()
+      await q('[name=identifier]').fill('member')
+      await q('[name=password]').fill('test-password')
+      await b('Sign in').click()
+      await b('Account menu').waitFor()
+      await p.evaluate(()=>{slate.style.opacity=0})
+    }
     if(code==='privateSignup')return async()=>{
       const secret=require('node:crypto').randomUUID()
       await q('[name=secret_question]').selectOption({index:1})

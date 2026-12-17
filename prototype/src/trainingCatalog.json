@@ -12,14 +12,14 @@
     ["18","Call-Off & PTO","Standard"], ["19","Weather","Standard"],
     ["24","Site Visits","Standard"], ["28","Landscaping","Standard"],
     ["35","Follow-Ups","Standard"], ["36","Deferred Work Orders","Standard"],
-    ["37","Brand Enhancement","Standard"], ["39","dashboard","Standard"]
+    ["37","Brand Enhancement","Standard"], ["39","dashboard","Standard","Undo last change"]
   ],
   "Reporting & Analytics": [
     ["20","equipment","Standard"], ["21","Work Order Analytics","Standard"],
     ["22","GPS Activity & Store Visits","Standard"], ["23","Report generation","Standard"]
   ],
   "Advanced Operations": [
-    ["12","Stores","Advanced"], ["13","Employees","Advanced"], ["14","Areas & Maps","Advanced"],
+    ["12","Stores","Advanced"], ["41","Stores","Advanced"], ["40","Employees","Advanced"], ["13","Employees","Advanced"], ["14","Areas & Maps","Advanced"],
     ["05","Areas & Maps","Advanced","Territory scenarios"], ["15","PMT Monthly Scheduler","Advanced"],
     ["16","PMT Monthly Scheduler","Advanced","PMT draft route editing"], ["17","Published schedules","Advanced"],
     ["30","equipment","Advanced"], ["31","Work Order Analytics","Advanced"],

@@ -1,0 +1,24 @@
+{
+  "id": "32",
+  "title": "Field Planner — Advanced GPS Analysis and Schedule Comparisons",
+  "description": "Check a dated vehicle assignment, compare arrivals with a published plan and distinguish short stops from gaps in coverage.",
+  "duration": 239.0,
+  "chapters": [
+    {
+      "title": "Verify the evidence",
+      "start": 0.0
+    },
+    {
+      "title": "Follow repeated stops",
+      "start": 72.25
+    },
+    {
+      "title": "Compare scheduled and recorded work",
+      "start": 124.25
+    },
+    {
+      "title": "Assess travel and exceptions",
+      "start": 176.25
+    }
+  ]
+}

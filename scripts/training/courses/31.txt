@@ -1,0 +1,25 @@
+Advanced Work Order Analytics
+Compare consecutive files, isolate a newly completed order and investigate repeat repairs and duration flags.
+# Set a review rule
+intro|Two cooling tickets appear at one store. Did the second report add another repair, or did it update the first one? Let's investigate.
+open|Open Work Order Analytics under Reports and Analytics. We'll compare two extracts using the same ticket numbers and service categories.|reveal|~450|+b:Reports & Analytics|+b:Work Order Analytics
+rules|Open Work order duration settings and load the rules. A duration rule flags records for review. Only use thresholds approved for your operation.|+t:Work order duration settings|+b:Load duration rules
+limit|We'll use sixty minutes as a practice maximum. Save before importing. Existing work orders require another import to apply a new rule.|#l:Rule name=>Practice review|%l:Maximum minutes=>60|+b:Save duration rule|?r:Duration rule saved
+# Compare two uploads
+first|Expand Upload work order workbook and validate the January file. Check the worksheet, ticket identifiers and column mapping before saving.|+r:Upload work-order workbook|@l:Work-order Excel file=>January.xlsx|+b:Validate work-order workbook|?l:Work-order worksheet
+base|Import and compare. This creates our baseline. A first upload can't tell us how many tickets changed since an earlier report.|+b:Import and compare work orders|?r:Baseline created
+second|Select the February extract and validate again. Check which upload the application will compare against. Resolve duplicate or missing identifiers before proceeding.|@l:Work-order Excel file=>February.xlsx|+b:Validate work-order workbook|?r:Comparing against upload
+delta|Import and compare again. One ticket moved into completed status. That's a change between extracts. The file date alone doesn't tell us the actual repair date.|+b:Import and compare work orders|?r:1 newly completed
+history|Load Upload history. Compare the filenames and dates, then review changes for upload two. This lets you revisit an earlier comparison after later imports.|+c:#order-history summary|+b:Load upload history|+b:Review changes for upload 2
+events|Filter the event types to Newly Completed. Look for work order eight oh one. Download the daily changes for follow up.|>l:Work-order event types=>NEWLY COMPLETED|?r:WO-801|$a:Export daily changes
+# Test a pattern
+category|Expand Category and line of service analysis. Select All work types, then drill into Cooling. Compare the subcategories before treating all cooling work as one repair.|+t:Category and line-of-service analysis|+b:Load category analysis|>l:Category work type=>All work types|=l:Drill into category=>Cooling|?h:Subcategories
+tech|Load Work order technician performance. Compare work types and outcomes first. A person handling several different kinds of work can have a different mix of closures.|+t:Work order technician performance|+b:Load technician performance|?h:Work order outcomes by technician
+focus|Select Maya to inspect her tickets. Check who was assigned and who closed each one. Investigate vendor or missing names before crediting an employee.|=l:Performance technician=>Maya Reed|?h:Technician work orders
+time|Load Work order duration review. Compare flagged and missing values. Duration measures recorded work time. Ticket age measures elapsed time since creation.|+t:Work order duration review|+b:Load duration review|?h:Duration status
+cancel|Check cancellations separately. Repeated cancellations at one store warrant a source check. They don't establish that the same fault occurred twice.|+t:Work order cancellations|+b:Load cancellation analysis|?h:Stores with repeat cancellations
+# Check the original tickets
+filter|In Work Order Explorer, apply store 4101, Cooling and Completed. These filters work together. Clear any previous criteria that could exclude a match.|#l:Store search=>4101|#l:Category search=>Cooling|>l:Normalized status=>Completed|+b:Apply filters
+one|Open eight oh one. The newer file shows it closed. Check its description, creation date and recorded minutes.|+b:View WO-801|?h:Work order WO-801
+two|Compare eight oh two. It has a separate identifier and a similar description. Confirm the affected equipment before calling this a repeat failure.|+b:Close work order|+b:View WO-802|?h:Work order WO-802
+share|Export the filtered detail. Compare both ticket numbers with the change file. Only one closure is new. Keep the source period with your findings.|+b:Close work order|$a:Export filtered Excel detail

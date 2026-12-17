@@ -1,0 +1,28 @@
+{
+  "id": "30",
+  "title": "Field Planner — Advanced Equipment Reporting and Performance Analysis",
+  "description": "Reconcile two extracts, test the completion benchmark and trace a difference between scheduled stores and equipment orders.",
+  "duration": 247.875,
+  "chapters": [
+    {
+      "title": "Establish a comparable period",
+      "start": 0.0
+    },
+    {
+      "title": "Explain a change",
+      "start": 47.375
+    },
+    {
+      "title": "Verify scope and calculations",
+      "start": 80.292
+    },
+    {
+      "title": "Investigate a missing technician",
+      "start": 136.583
+    },
+    {
+      "title": "Reconcile visits and tickets",
+      "start": 188.792
+    }
+  ]
+}

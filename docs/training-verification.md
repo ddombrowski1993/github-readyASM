@@ -29,21 +29,23 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 22 · GPS Reporting and Technician Activity | GPS Activity & Store Visits | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:51 | 11.06 | Reviewed |
 | 23 · Report Generation and Downloads | Report generation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:13 | 4.77 | Reviewed |
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
+| 41 · Store Transfers | Stores | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 40 · Support Contacts | Employees | Advanced | — — — — — — | | | Resume at first unverified stage |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:53 | 13.47 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
 | 15 · Advanced PMT Scheduling | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:52 | 8.15 | Reviewed |
 | 16 · Custom PMT Routes and Route Reversal | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 9.24 | Reviewed |
 | 17 · Advanced Published Schedules and Exports | Published schedules | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:16 | 6.33 | Reviewed |
-| 30 · Equipment Analysis | equipment | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 31 · Work Order Investigations | Work Order Analytics | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 32 · GPS Comparisons | GPS Activity & Store Visits | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 30 · Advanced Equipment Reporting and Performance Analysis | equipment | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 4:07 | 12.46 | Reviewed |
+| 31 · Advanced Work Order Analytics | Work Order Analytics | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:15 | 7.46 | Reviewed |
+| 32 · Advanced GPS Analysis and Schedule Comparisons | GPS Activity & Store Visits | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:59 | 13.33 | Reviewed |
 | 33 · Custom Reports | Report generation | Advanced | — — — — — — | | | Resume at first unverified stage |
 | 25 · Manager Tools and Managed Workspaces | Manager tools | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:35 | 6.28 | Reviewed |
 | 34 · Organizational Performance | Manager tools | Advanced | — — — — — — | | | Resume at first unverified stage |
 | 26 · Administration and User Account Management | Admin controls | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:55 | 6.40 | Reviewed |
 | 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 1:57 | 3.79 | Reviewed |
-| 38 · Workspace Settings | Settings | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 38 · Workspace Settings and Backup Review | Settings | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 4.91 | Reviewed |
 | 29 · My Profile and Personal Preferences | My profile | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:58 | 4.58 | Reviewed |
 
 ## Resume and evidence

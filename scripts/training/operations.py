@@ -5,7 +5,7 @@ from seed import prepare
 
 
 def populate(conn, n, engine, monkeypatch):
-    prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34) else 6)
+    prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34,39) else 6)
     if n in (25,26,27,29,34,38):
         conn.exec_driver_sql("""
             alter table public.app_users add column updated_at timestamp, add column street_address text,
@@ -32,6 +32,20 @@ def populate(conn, n, engine, monkeypatch):
         conn.exec_driver_sql("update stores set assigned_pmt_employee_id=4 where store_number='4104'")
         from sqlalchemy import text
         conn.execute(text(Path("database_migrations/gps.sql").read_text()))
+    if n == 41:
+        conn.exec_driver_sql(Path('database_migrations/asm_store_transfers.sql').read_text())
+        conn.exec_driver_sql('''
+            insert into public.fp_asm_members values (3,'OH'),(4,'OH');
+            update public.app_users set first_name='North',last_name='Shore' where id=3;
+            update employees set employee_number='LD24' where id=1;
+            insert into fp_member.employees(full_name,employee_number,role,active,created_at,updated_at)
+            values ('Maya Reed','LD24','PMT',true,now(),now());
+        ''')
+    if n == 39:
+        conn.exec_driver_sql('''insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,
+            work_type,status,team_id,rain_delay,created_at,updated_at)
+            select 1,current_date,1,id,'Brand Enhancement','Scheduled',1,false,now(),now()
+            from stores where store_number='4101' ''')
     if n == 30:
         conn.exec_driver_sql("update employees set active=false where id=4")
     if n in (21,31):

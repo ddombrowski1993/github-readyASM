@@ -1,0 +1,272 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.262 position:66% size:66%
+A vehicle returned to one store several
+
+00:00:02.262 --> 00:00:05.256 position:66% size:66%
+times and stopped in another
+technician's area.
+
+00:00:05.496 --> 00:00:09.324 position:66% size:66%
+Let's check the schedule and the
+evidence before drawing conclusions.
+
+00:00:10.583 --> 00:00:13.343 position:66% size:66%
+Open GPS Activity and Store Visits.
+
+00:00:13.583 --> 00:00:15.866 position:66% size:66%
+A manager can review import settings.
+
+00:00:16.106 --> 00:00:20.238 position:66% size:66%
+Use only authorized records for the
+question you're investigating.
+
+00:00:21.500 --> 00:00:24.359 position:66% size:66%
+Expand Visit definitions and review
+rules.
+
+00:00:24.599 --> 00:00:27.143 position:66% size:66%
+Check minimum and maximum observed span.
+
+00:00:27.383 --> 00:00:29.966 position:66% size:66%
+These describe the interval between
+vehicle
+
+00:00:29.966 --> 00:00:31.642 position:66% size:66%
+events, which can include gaps.
+
+00:00:32.917 --> 00:00:36.551 position:66% size:66%
+Review the short visit threshold,
+mileage and idle limits.
+
+00:00:36.791 --> 00:00:40.061 position:66% size:66%
+A short stop can still qualify for a
+schedule comparison.
+
+00:00:40.301 --> 00:00:42.253 position:66% size:66%
+The rules serve different purposes.
+
+00:00:43.542 --> 00:00:46.130 position:66% size:66%
+Close the rules and correct the vehicle
+mapping.
+
+00:00:46.370 --> 00:00:49.546 position:66% size:66%
+Our authorized loan record ties vehicle
+zero
+
+00:00:49.546 --> 00:00:51.618 position:66% size:66%
+zero four to Maya for four days.
+
+00:00:52.875 --> 00:00:55.206 position:66% size:66%
+Enter January eleventh through
+fourteenth.
+
+00:00:55.446 --> 00:00:56.501 position:66% size:66%
+Save the mapping.
+
+00:00:56.741 --> 00:00:58.860 position:66% size:66%
+A correction outside those dates could
+
+00:00:58.860 --> 00:01:01.472 position:66% size:66%
+attribute a different driver's travel to
+Maya.
+
+00:01:02.750 --> 00:01:04.105 position:66% size:66%
+Preview the daily file.
+
+00:01:04.345 --> 00:01:06.837 position:66% size:66%
+Check unresolved records and the period.
+
+00:01:07.077 --> 00:01:10.127 position:66% size:66%
+Confirm this practice import and open
+the results.
+
+00:01:13.000 --> 00:01:13.955 position:66% size:66%
+Select Maya.
+
+00:01:14.195 --> 00:01:15.500 position:66% size:66%
+Open Store visits.
+
+00:01:15.740 --> 00:01:18.763 position:66% size:66%
+The same location counts once in unique
+stores,
+
+00:01:18.763 --> 00:01:21.905 position:66% size:66%
+even when the vehicle records multiple
+arrivals.
+
+00:01:23.167 --> 00:01:24.633 position:66% size:66%
+Find 4101.
+
+00:01:24.873 --> 00:01:26.835 position:66% size:66%
+Compare the three arrivals and total
+
+00:01:26.835 --> 00:01:29.522 position:66% size:66%
+time against the shortest and longest
+stays.
+
+00:01:29.762 --> 00:01:32.116 position:66% size:66%
+Count returns after the first arrival.
+
+00:01:33.375 --> 00:01:34.863 position:66% size:66%
+Choose Under fifteen minutes.
+
+00:01:35.103 --> 00:01:37.842 position:66% size:66%
+Inspect the ten minute stop at 4104.
+
+00:01:38.082 --> 00:01:41.153 position:66% size:66%
+The duration filter narrows individual
+visits.
+
+00:01:41.393 --> 00:01:44.009 position:66% size:66%
+Summary panels can still cover the full
+period.
+
+00:01:45.292 --> 00:01:47.454 position:66% size:66%
+Review Store Assignment Relationships.
+
+00:01:47.694 --> 00:01:50.038 position:66% size:66%
+Avery covers this store for PMT.
+
+00:01:50.278 --> 00:01:52.940 position:66% size:66%
+Check whether assignment history was
+available.
+
+00:01:53.180 --> 00:01:55.273 position:66% size:66%
+The current assignment can be a
+fallback.
+
+00:01:56.542 --> 00:01:59.698 position:66% size:66%
+Choose sixty minutes or more and compare
+longer visits.
+
+00:01:59.938 --> 00:02:03.750 position:66% size:66%
+Return to Any duration before reviewing
+the complete schedule.
+
+00:02:05.000 --> 00:02:09.479 position:66% size:66%
+Under More GPS reports, choose Schedule
+and Assignment Comparison.
+
+00:02:09.719 --> 00:02:12.592 position:66% size:66%
+Check the service and select the
+published winter run.
+
+00:02:13.875 --> 00:02:15.828 position:66% size:66%
+Read Published Schedule Comparison.
+
+00:02:16.068 --> 00:02:18.074 position:66% size:66%
+For a dated visit, check that day.
+
+00:02:18.314 --> 00:02:20.501 position:66% size:66%
+A month only visit uses the month.
+
+00:02:20.741 --> 00:02:23.068 position:66% size:66%
+One session must meet the minimum time.
+
+00:02:24.333 --> 00:02:26.350 position:66% size:66%
+Filter for Insufficient coverage.
+
+00:02:26.590 --> 00:02:29.221 position:66% size:66%
+We have no records for January
+thirteenth.
+
+00:02:29.461 --> 00:02:33.996 position:66% size:66%
+Check source coverage before
+interpreting a missing match at 4103.
+
+00:02:35.250 --> 00:02:38.056 position:66% size:66%
+No qualifying evidence is a separate
+filter
+
+00:02:38.056 --> 00:02:40.972 position:66% size:66%
+for covered visits without a qualifying
+session.
+
+00:02:41.212 --> 00:02:44.361 position:66% size:66%
+Neither result establishes that service
+was missed.
+
+00:02:45.625 --> 00:02:47.412 position:66% size:66%
+Compare the relationships table.
+
+00:02:47.652 --> 00:02:51.934 position:66% size:66%
+The stop at 4104 falls outside Maya's
+January plan.
+
+00:02:52.174 --> 00:02:55.718 position:66% size:66%
+Check a possible support request before
+interpreting the detour.
+
+00:02:57.000 --> 00:02:58.215 position:66% size:66%
+Choose Drive time.
+
+00:02:58.455 --> 00:03:01.327 position:66% size:66%
+Driving share uses included travel
+divided
+
+00:03:01.327 --> 00:03:03.934 position:66% size:66%
+by valid travel plus measured stops.
+
+00:03:04.174 --> 00:03:07.646 position:66% size:66%
+Avoid adding idle time again when it
+overlaps a stop.
+
+00:03:08.917 --> 00:03:11.262 position:66% size:66%
+Compare the travel and store time
+figures.
+
+00:03:11.502 --> 00:03:14.077 position:66% size:66%
+Time at stores is only part of stopped
+time.
+
+00:03:14.317 --> 00:03:17.440 position:66% size:66%
+A parts pickup can also take time away
+from driving.
+
+00:03:18.708 --> 00:03:20.109 position:66% size:66%
+Open Technician day.
+
+00:03:20.349 --> 00:03:22.248 position:66% size:66%
+Compare daily mileage and stops.
+
+00:03:22.488 --> 00:03:25.056 position:66% size:66%
+Check the timeline for the trip from
+Harbor
+
+00:03:25.056 --> 00:03:27.860 position:66% size:66%
+to Park and back before suggesting a
+different route.
+
+00:03:29.125 --> 00:03:30.424 position:66% size:66%
+Open Other Stops.
+
+00:03:30.664 --> 00:03:33.240 position:66% size:66%
+Check the depot against the original
+report.
+
+00:03:33.480 --> 00:03:37.790 position:66% size:66%
+An unclassified destination can be a
+legitimate supplier visit.
+
+00:03:39.042 --> 00:03:40.545 position:66% size:66%
+Open Items to review.
+
+00:03:40.785 --> 00:03:44.368 position:66% size:66%
+Look for missing days, repeated stops
+and unusual travel.
+
+00:03:44.608 --> 00:03:48.491 position:66% size:66%
+Verify the vehicle, coverage and
+threshold behind each flag.
+
+00:03:49.750 --> 00:03:51.428 position:66% size:66%
+Choose Reports and Exports.
+
+00:03:51.668 --> 00:03:54.828 position:66% size:66%
+Download the store summary for an
+authorized reviewer.
+
+00:03:55.068 --> 00:03:58.482 position:66% size:66%
+Keep the period and matching limitations
+with the report.

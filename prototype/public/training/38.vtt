@@ -1,0 +1,162 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:03.312 position:66% size:66%
+An incorrect city center can affect
+location lookup.
+
+00:00:03.552 --> 00:00:05.901 position:66% size:66%
+Let's check the source, take a backup
+and
+
+00:00:05.901 --> 00:00:08.470 position:66% size:66%
+make one correction in a practice
+workspace.
+
+00:00:09.750 --> 00:00:13.313 position:66% size:66%
+As an administrator, verify Lake
+District in Workspace.
+
+00:00:13.553 --> 00:00:16.131 position:66% size:66%
+Open Administration and select Settings.
+
+00:00:16.371 --> 00:00:19.272 position:66% size:66%
+Changes here can affect colleagues who
+share the area.
+
+00:00:20.542 --> 00:00:23.685 position:66% size:66%
+Under City anchors, enter Cleveland and
+the state code.
+
+00:00:23.925 --> 00:00:25.040 position:66% size:66%
+Apply filters.
+
+00:00:25.280 --> 00:00:29.077 position:66% size:66%
+Check the source before adding another
+location with the same name.
+
+00:00:30.333 --> 00:00:31.357 position:66% size:66%
+Open Backup.
+
+00:00:31.597 --> 00:00:35.117 position:66% size:66%
+Export the full workspace workbook
+before making changes.
+
+00:00:35.357 --> 00:00:37.397 position:66% size:66%
+Store it in an approved location
+
+00:00:37.397 --> 00:00:40.063 position:66% size:66%
+with its workspace name and export date.
+
+00:00:41.333 --> 00:00:43.540 position:66% size:66%
+For a narrower review, choose the
+
+00:00:43.540 --> 00:00:46.024 position:66% size:66%
+stores table and download its CSV file.
+
+00:00:46.264 --> 00:00:49.946 position:66% size:66%
+This single table omits information
+stored in other tables.
+
+00:00:51.208 --> 00:00:54.835 position:66% size:66%
+Choose the original workbook under
+Review a workspace backup.
+
+00:00:55.075 --> 00:00:56.347 position:66% size:66%
+Click Preview restore.
+
+00:00:56.587 --> 00:01:00.400 position:66% size:66%
+The preview lets you inspect the
+workbook before writing any records.
+
+00:01:01.667 --> 00:01:03.396 position:66% size:66%
+Look for tables that aren't ready.
+
+00:01:03.636 --> 00:01:07.924 position:66% size:66%
+A confirmed restore merges records into
+the selected workspace.
+
+00:01:08.164 --> 00:01:11.278 position:66% size:66%
+Leave confirmation clear for a review
+like this one.
+
+00:01:12.542 --> 00:01:14.021 position:66% size:66%
+Return to City anchors.
+
+00:01:14.261 --> 00:01:17.082 position:66% size:66%
+Enter Cleveland and Ohio in the custom
+form.
+
+00:01:17.322 --> 00:01:20.042 position:66% size:66%
+Choose Check anchor to look up the
+existing center.
+
+00:01:21.292 --> 00:01:24.167 position:66% size:66%
+Enter the verified latitude and
+longitude.
+
+00:01:24.407 --> 00:01:26.230 position:66% size:66%
+Use the correct signs and order.
+
+00:01:26.470 --> 00:01:28.875 position:66% size:66%
+We'll use a practice point near the city
+center.
+
+00:01:30.125 --> 00:01:31.666 position:66% size:66%
+Choose Save custom anchor.
+
+00:01:31.906 --> 00:01:33.739 position:66% size:66%
+Check Custom anchor overrides.
+
+00:01:33.979 --> 00:01:37.905 position:66% size:66%
+An active custom point takes precedence
+over a built in center.
+
+00:01:39.167 --> 00:01:41.940 position:66% size:66%
+Choose Edit anchor to review the stored
+values.
+
+00:01:42.180 --> 00:01:44.079 position:66% size:66%
+Cancel any unwanted edits.
+
+00:01:44.319 --> 00:01:46.874 position:66% size:66%
+Deactivate an override only after
+checking
+
+00:01:46.874 --> 00:01:49.195 position:66% size:66%
+which location should take its place.
+
+00:01:50.458 --> 00:01:53.506 position:66% size:66%
+Open Audit log and review the recent
+activity.
+
+00:01:53.746 --> 00:01:56.008 position:66% size:66%
+Confirm the affected workspace and keep
+a
+
+00:01:56.008 --> 00:01:58.469 position:66% size:66%
+record of the reason for a correction.
+
+00:01:59.750 --> 00:02:03.164 position:66% size:66%
+Use Managed accounts to check which
+account owns the area.
+
+00:02:03.404 --> 00:02:06.433 position:66% size:66%
+Website access changes belong in Account
+access.
+
+00:02:06.673 --> 00:02:09.147 position:66% size:66%
+Personal details belong in My profile.
+
+00:02:10.417 --> 00:02:12.766 position:66% size:66%
+Keep sample imports in practice areas.
+
+00:02:13.006 --> 00:02:15.442 position:66% size:66%
+Hard delete targets individual records.
+
+00:02:15.682 --> 00:02:18.265 position:66% size:66%
+Workspace wipe has a much broader
+impact.
+
+00:02:18.505 --> 00:02:21.872 position:66% size:66%
+Neither is a routine correction or a
+password reset.

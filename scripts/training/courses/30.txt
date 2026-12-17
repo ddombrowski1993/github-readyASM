@@ -1,0 +1,30 @@
+Advanced Equipment Reporting and Performance Analysis
+Reconcile two extracts, test the completion benchmark and trace a difference between scheduled stores and equipment orders.
+# Establish a comparable period
+intro|Completion rose, but an employee disappeared from the active ranking. Let's find out what actually changed in the equipment records.
+open|Open Equipment Reporting under Reports and Analytics. Check the cycle. We'll compare two weekly extracts for the first half of twenty twenty seven.|reveal|~450|+b:Reports & Analytics|+c:button.nav-link[title="Equipment Reporting"]|?l:Reporting cycle
+first|Choose our first file and validate it. Check the scope and six source rows. Set the as of date to February fifteenth and import.|+t:Upload and validate a reporting workbook|@c:#equipment-import input[type=file]=>Lake-Review.csv|+b:Validate workbook|%l:As-of date=>2027-02-15|+b:Import snapshot|~1300
+next|Validate the second extract for the same area. Check the date carefully. This file is one week newer and covers the same equipment.|@c:#equipment-import input[type=file]=>Lake-Update.csv|+b:Validate workbook|?r:Detected cycle|%l:As-of date=>2027-02-22
+latest|Import and check the new snapshot. Use the snapshot list for historical reviews. Avoid comparing a single area against an entire region.|+b:Import snapshot|~1400|?l:Snapshot
+# Explain a change
+history|Open Snapshot comparison. Select February fifteenth as the comparison for February twenty second. Read Since last report for the direction of the change.|+b:Snapshot comparison|=l:Comparison snapshot=>2027-02-15|?h:Since last report
+units|Change Compare by to Stores. Look for 4101. A completed ice maker order can finish a location that already had a completed coffee equipment order.|>l:Compare by=>Stores|?c:#equipment-history tr:has-text("4101")
+credit|Switch to Completed by. If the source doesn't identify the closer, keep that credit unknown. Return to Assigned workload to review responsibility.|>l:Credit perspective=>Completed by|~1000|>l:Credit perspective=>Assigned workload
+# Verify scope and calculations
+scope|Return to Overview. Choose the director, then the regional service manager and area service manager. Each step limits the records you're comparing.|+b:Overview|=l:Director=>Great Lakes|=l:RSM=>Central Region|=l:ASM=>Lake District
+math|Look at completion. Four completed orders out of five eligible orders give eighty percent. The cancelled sixth order doesn't belong in that denominator.|?t:Total work orders|?t:Closed complete|?t:Completion
+benchmark|Expand Benchmarks and calculation definitions. A combined rate weights areas by eligible orders. Adding the closed counts and dividing by the combined eligible count gives larger workloads their proper weight.|+t:Benchmarks and calculation definitions|?r:Benchmark completions
+context|Compare the area with the authorized benchmark. Check equipment and status filters. The difference between two rates is expressed in percentage points.|?h:Director, RSM, and ASM performance
+release|Find completion by release month. February includes an open ice maker order. A January release could still have a February appointment.|?h:Work order completion by release month|?l:Reported technician for release
+# Investigate a missing technician
+staff|Open Team and technician analysis. The active ranking can exclude people who left the area. Check the selected schedule before interpreting the list.|+b:Team & technician analysis|?l:Technician analysis schedule|?l:Technician ranking population
+past|Choose Historical technicians to include inactive staff. Avery is inactive in this example. Her earlier work is still part of the extract.|=l:Technician ranking population=>Historical technicians|~900|?c:#equipment-team .rank-row:has-text("Avery Bell")
+other|Review field and unverified assignees. A vendor or management queue can hold work. Check the reported name against the directory before giving personal credit.|=l:Technician ranking population=>Field and unverified|?l:Technician view
+names|Open Equipment reporting settings and load the current rules. An alias connects a scheduled name with a reported name. Verify identity before saving a match.|+t:Equipment reporting settings|+b:Load reporting settings|?v:Schedule name aliases
+vendor|Use assignee overrides only for confirmed classifications. Similar names alone aren't enough. We'll leave the rules unchanged.|?v:Assignee overrides|+t:Equipment reporting settings
+# Reconcile visits and tickets
+calendar|Return to all teams. Open Schedule and store progress. Choose Maya. Check scheduled locations against the work orders actually supplied.|+b:Back to all teams|+b:Schedule & store progress|>l:Scheduled technician filter=>Maya Reed|?h:Scheduled store details
+gaps|Zero percent means eligible work with none closed. Not assigned indicates an assignment gap. No reporting data means evidence is missing. Check 4103 before calling the visit missed.|?c:tr:has-text("4103")
+outstanding|Choose Outstanding equipment. Include all outstanding work, since a partially completed store filter can hide a location with no closed orders.|+b:Outstanding equipment|>l:Analysis population=>All outstanding work orders in reporting scope|?h:Outstanding equipment work orders
+order|Find order 51004. Verify the equipment, reported status and store. An open order at 4104 explains why the area hasn't reached full completion.|?r:51004
+trace|Find store 4101 in Equipment Reporting. Download its workbook and compare both ticket numbers. The second closure accounts for the change between extracts.|+t:Find a store in Equipment Reporting|#l:Equipment store number=>4101|+b:Find equipment store|$a:Download Store Excel

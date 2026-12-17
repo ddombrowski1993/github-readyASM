@@ -1,0 +1,24 @@
+{
+  "id": "38",
+  "title": "Field Planner — Workspace Settings and Backup Review",
+  "description": "Check a city anchor, save a local override, download backups and review a proposed restore without applying it.",
+  "duration": 142.375,
+  "chapters": [
+    {
+      "title": "Verify the workspace",
+      "start": 0.0
+    },
+    {
+      "title": "Protect the current records",
+      "start": 29.583
+    },
+    {
+      "title": "Correct a city center",
+      "start": 71.792
+    },
+    {
+      "title": "Review administrative safeguards",
+      "start": 109.708
+    }
+  ]
+}
