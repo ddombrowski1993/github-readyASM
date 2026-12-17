@@ -33,157 +33,190 @@ warehouse number and a business contact.
 Our practice depot uses fictional
 details.
 
-00:00:27.208 --> 00:00:29.037 position:66% size:66%
+00:00:27.792 --> 00:00:29.621 position:66% size:66%
 Add the facility address and city.
 
-00:00:29.277 --> 00:00:32.307 position:66% size:66%
+00:00:29.861 --> 00:00:32.890 position:66% size:66%
 Check coordinates before using a
 warehouse on the map.
 
-00:00:32.547 --> 00:00:34.638 position:66% size:66%
+00:00:33.130 --> 00:00:35.222 position:66% size:66%
 An address alone may leave it unmapped.
 
-00:00:35.917 --> 00:00:39.514 position:66% size:66%
+00:00:36.500 --> 00:00:40.097 position:66% size:66%
 We'll enter verified practice
 coordinates and opening hours.
 
-00:00:39.754 --> 00:00:43.294 position:66% size:66%
+00:00:40.337 --> 00:00:43.878 position:66% size:66%
 If you use the lookup, review the
 returned point before saving.
 
-00:00:44.583 --> 00:00:47.071 position:66% size:66%
+00:00:45.167 --> 00:00:47.655 position:66% size:66%
 Choose a warehouse manager from the
 directory.
 
-00:00:47.311 --> 00:00:49.397 position:66% size:66%
-Associates are facility contacts.
+00:00:47.895 --> 00:00:50.493 position:66% size:66%
+The manager is excluded from Associates.
 
-00:00:49.637 --> 00:00:53.989 position:66% size:66%
-Assigned technicians and teams are the
-people this location supports.
+00:00:50.733 --> 00:00:53.076 position:66% size:66%
+Choose other active facility contacts
+here.
 
-00:00:55.250 --> 00:00:57.531 position:66% size:66%
-Expand Assigned technicians and teams.
+00:00:54.333 --> 00:00:56.753 position:66% size:66%
+Under Assigned technicians and teams,
+select
 
-00:00:57.771 --> 00:00:59.706 position:66% size:66%
-Check Maya and save the warehouse.
+00:00:56.753 --> 00:00:59.022 position:66% size:66%
+the people this warehouse supports.
 
-00:00:59.946 --> 00:01:03.196 position:66% size:66%
-Verify the warehouse number and name in
-the directory.
+00:00:59.262 --> 00:01:00.601 position:66% size:66%
+Check Maya and save.
 
-00:01:04.458 --> 00:01:05.892 position:66% size:66%
+00:01:00.841 --> 00:01:03.145 position:66% size:66%
+If a number is already in use, correct
+
+00:01:03.145 --> 00:01:05.606 position:66% size:66%
+it beside the other details and try
+again.
+
+00:01:06.875 --> 00:01:09.669 position:66% size:66%
+Look for Saved with the facility name
+and number.
+
+00:01:09.909 --> 00:01:12.031 position:66% size:66%
+Check the expanded warehouse card for
+
+00:01:12.031 --> 00:01:15.170 position:66% size:66%
+the address, manager, associate and
+technician.
+
+00:01:15.410 --> 00:01:17.598 position:66% size:66%
+Use Edit warehouse to make corrections.
+
+00:01:18.875 --> 00:01:21.342 position:66% size:66%
+Choose Add another warehouse for a blank
+form.
+
+00:01:21.582 --> 00:01:23.771 position:66% size:66%
+Use a different number for each
+facility.
+
+00:01:24.011 --> 00:01:27.149 position:66% size:66%
+Cancel this empty form to return to the
+directory.
+
+00:01:28.417 --> 00:01:29.851 position:66% size:66%
 Choose Add RMT.
 
-00:01:06.132 --> 00:01:09.994 position:66% size:66%
+00:01:30.091 --> 00:01:33.952 position:66% size:66%
 Use Employee identity for a person
 already in the directory.
 
-00:01:10.234 --> 00:01:12.453 position:66% size:66%
+00:01:34.192 --> 00:01:36.411 position:66% size:66%
 Choose Avery for this practice
 assignment.
 
-00:01:13.708 --> 00:01:15.265 position:66% size:66%
+00:01:37.667 --> 00:01:39.223 position:66% size:66%
 Check Coverage priority.
 
-00:01:15.505 --> 00:01:17.410 position:66% size:66%
+00:01:39.463 --> 00:01:41.368 position:66% size:66%
 Specify Primary or Backup.
 
-00:01:17.650 --> 00:01:21.011 position:66% size:66%
+00:01:41.608 --> 00:01:44.970 position:66% size:66%
 Verify the effective dates if coverage
 is temporary.
 
-00:01:21.251 --> 00:01:22.475 position:66% size:66%
+00:01:45.210 --> 00:01:46.433 position:66% size:66%
 Both dates count.
 
-00:01:23.750 --> 00:01:25.108 position:66% size:66%
+00:01:47.708 --> 00:01:49.066 position:66% size:66%
 Select PMT.
 
-00:01:25.348 --> 00:01:29.246 position:66% size:66%
+00:01:49.306 --> 00:01:53.205 position:66% size:66%
 Leaving the services unchecked applies
 coverage to all services.
 
-00:01:29.486 --> 00:01:32.425 position:66% size:66%
+00:01:53.445 --> 00:01:56.384 position:66% size:66%
 Link Maya directly and save the support
 record.
 
-00:01:33.708 --> 00:01:37.290 position:66% size:66%
+00:01:57.667 --> 00:02:01.248 position:66% size:66%
 For an independent business contact,
 choose Add contact
 
-00:01:37.290 --> 00:01:39.698 position:66% size:66%
+00:02:01.248 --> 00:02:03.657 position:66% size:66%
 and check the role and contact fields.
 
-00:01:39.938 --> 00:01:42.408 position:66% size:66%
+00:02:03.897 --> 00:02:06.366 position:66% size:66%
 Cancel to leave the directory unchanged.
 
-00:01:43.667 --> 00:01:44.930 position:66% size:66%
+00:02:07.625 --> 00:02:08.888 position:66% size:66%
 Search for Lake Parts.
 
-00:01:45.170 --> 00:01:47.901 position:66% size:66%
+00:02:09.128 --> 00:02:11.859 position:66% size:66%
 Expand the warehouse and review business
 hours.
 
-00:01:48.141 --> 00:01:50.134 position:66% size:66%
+00:02:12.099 --> 00:02:14.092 position:66% size:66%
 Use Edit warehouse for corrections.
 
-00:01:50.374 --> 00:01:53.979 position:66% size:66%
+00:02:14.332 --> 00:02:17.937 position:66% size:66%
 Check archived records before recreating
 a missing contact.
 
-00:01:55.250 --> 00:01:56.376 position:66% size:66%
+00:02:19.208 --> 00:02:20.334 position:66% size:66%
 Reset filters.
 
-00:01:56.616 --> 00:01:57.963 position:66% size:66%
+00:02:20.574 --> 00:02:21.921 position:66% size:66%
 Choose Employee list.
 
-00:01:58.203 --> 00:02:00.603 position:66% size:66%
+00:02:22.161 --> 00:02:24.561 position:66% size:66%
 Edit Maya in the employee directory
 
-00:02:00.603 --> 00:02:03.747 position:66% size:66%
+00:02:24.561 --> 00:02:27.705 position:66% size:66%
 and open Support Contacts inside her
 profile.
 
-00:02:03.987 --> 00:02:07.931 position:66% size:66%
+00:02:27.945 --> 00:02:31.890 position:66% size:66%
 This view includes current team links as
 well as direct assignments.
 
-00:02:09.208 --> 00:02:10.447 position:66% size:66%
+00:02:33.167 --> 00:02:34.405 position:66% size:66%
 Choose PMT.
 
-00:02:10.687 --> 00:02:13.367 position:66% size:66%
+00:02:34.645 --> 00:02:37.325 position:66% size:66%
 Verify the primary contact and the
 depot.
 
-00:02:13.607 --> 00:02:16.717 position:66% size:66%
+00:02:37.565 --> 00:02:40.676 position:66% size:66%
 If coverage overlaps or no primary
 appears, check
 
-00:02:16.717 --> 00:02:19.964 position:66% size:66%
+00:02:40.676 --> 00:02:43.922 position:66% size:66%
 service, dates and team membership
 before calling.
 
-00:02:21.250 --> 00:02:22.930 position:66% size:66%
+00:02:45.208 --> 00:02:46.888 position:66% size:66%
 Open Areas and Assignments.
 
-00:02:23.170 --> 00:02:24.634 position:66% size:66%
+00:02:47.128 --> 00:02:48.593 position:66% size:66%
 Turn on Show warehouses.
 
-00:02:24.874 --> 00:02:26.544 position:66% size:66%
+00:02:48.833 --> 00:02:50.502 position:66% size:66%
 Choose the facility pin to see the
 
-00:02:26.544 --> 00:02:29.504 position:66% size:66%
+00:02:50.502 --> 00:02:53.462 position:66% size:66%
 warehouse separately from the stores it
 supports.
 
-00:02:30.792 --> 00:02:33.943 position:66% size:66%
+00:02:54.750 --> 00:02:57.901 position:66% size:66%
 Check the address and business contact
 before dispatch.
 
-00:02:34.183 --> 00:02:36.510 position:66% size:66%
+00:02:58.141 --> 00:03:00.469 position:66% size:66%
 A warehouse pin doesn't assign a store
 or
 
-00:02:36.510 --> 00:02:39.132 position:66% size:66%
+00:03:00.469 --> 00:03:03.090 position:66% size:66%
 prove that a technician visited the
 facility.

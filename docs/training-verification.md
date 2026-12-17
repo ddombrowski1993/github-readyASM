@@ -30,7 +30,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 23 · Report Generation and Downloads | Report generation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:13 | 4.77 | Reviewed |
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
 | 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
-| 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:39 | 5.57 | Reviewed |
+| 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:03 | 6.85 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:46 | 12.85 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
@@ -91,7 +91,9 @@ The 24 new lessons use separate disposable sessions with a recurring fictional r
 
 Re-recorded 02, 03, 04, 07, 14, 27, 29, 37 and 40 against the React production build at a769bae in disposable Lake District workspaces. Lesson 04 transfers four stores to Harbor and shows both saved team colors. Lesson 29 covers personal settings for ordinary accounts. Lesson 27 includes administrator controls and retains its access restriction.
 
-The 42 recordings contain 166 chapters and 2,085 English caption cues. Static assets total 311.77 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 433 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+The 42 recordings contain 167 chapters and 2,094 English caption cues. Static assets total 313.05 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 442 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+
+Lesson 40 was updated again for the warehouse save changes in 48e11a1. The new chapter at 1:06 demonstrates the saved record, assignment counts and a blank form for the next warehouse. The revised lesson has 63 caption cues.
 
 All nine passed Help playback at 1440 px and 390 px with Chromium touch emulation for the smaller viewport. Checks included lazy loading, range requests, caption counts, chapter seeking, speed, mute, volume, pause, full screen, search and contextual Help. Role and availability tests and both setup journeys passed. Physical phones were outside this test run.
 
