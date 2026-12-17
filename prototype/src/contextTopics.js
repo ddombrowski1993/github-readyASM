@@ -34,7 +34,7 @@ export const pages = {
 const completion = ['In the selected scope, divide Closed Complete by Accepted, Work In Progress and Closed Complete combined. Cancelled and other statuses are excluded. With no eligible orders the rate is unavailable.', '30']
 const snapshot = ['A snapshot is a saved reporting dataset. Check the cycle and data date before comparing totals across uploads.', '30']
 const progress = ['For each scheduled store, all eligible orders closed means complete and some closed means partial. With none closed, work in progress means started, otherwise the store is not started. No eligible orders means missing evidence.', '30']
-const workload = ['Eligible technician work orders divided by distinct contributing technicians in scope. This measures order volume, not hours or unique stores.', '30']
+const workload = ['Eligible technician work orders divided by distinct contributing technicians in scope. The unit is orders per contributor.', '30']
 
 // Shared components opt in by exact visible label. Use explicit keys for dynamic labels.
 export const actions = {
@@ -135,7 +135,7 @@ export const actions = {
   'Save planning profile': ['Keep a proposed worker in the scenario only. Resolve the placeholder to a real recipient before publication.', '05'],
   'Balance territories': ['Test a different workload distribution in the planning scenario. Compare proposed owners before changing live assignments.', '05'],
   'Publish reviewed layer': ['Apply approved changes to live assignments immediately, even with a future planning date. Resolve placeholders and conflicts first. Review existing schedules separately.', '05'],
-  'Confirm rollback': ['Apply the reviewed reversal to live assignments. Verify current owners and subsequent changes first. Recheck schedules separately.', '05'],
+  'Confirm rollback': ['Apply the reviewed reversal to live assignments. Verify current owners and subsequent changes first. Check any affected published visits separately.', '05'],
   'Run undo': ['Restore the listed workspace records from the available undo snapshot. Check the scope and any later edits before confirming.', '39'],
   'Update role': ['Change the account’s access level. Verify the person and scope before granting management or administration rights.', '26'],
   'Disable user': ['Block sign-in for the selected account. Employee availability and field assignments are managed separately.', '26'],
@@ -143,7 +143,7 @@ export const actions = {
   'Enable All Modules': ['Enable every disabled module for all accounts and workspaces. Role restrictions still apply.', '27'],
   'Wipe workspace records': ['Permanently clear listed records and attached files in the selected workspace. Check the scope and keep a verified backup before proceeding.', '38'],
   'Permanently delete record': ['Permanently remove the selected record. Check its identity and any related records before confirming.', '38'],
-  'Apply workspace restore': ['Restore the reviewed backup into the selected workspace. Check its date and the data it will replace before proceeding.', '38'],
+  'Apply workspace restore': ['Merge the reviewed workbook records into the selected workspace. Check the backup date and the affected records before proceeding.', '38'],
 }
 
 export const fields = {
@@ -244,6 +244,21 @@ export const sections = {
   "Import landscaping assignments": ["Match workbook stores to the inventory and check proposed vendor changes before importing.", "28"],
   "Upload weekly PM report": ["Check the week covered by the source file and compare it with the report period before using its totals.", "23"],
   "Recorded travel by PM technician": ["Compare the recorded travel and work intervals for technicians with usable times. Missing timestamps can limit coverage."],
+  "Visit definitions and review rules": ["Set which visits qualify and which activity levels warrant review. Only checked rules apply. Confirm personal or shared scope before saving.", "32"],
+  "Parking distance": ["Set the distance used to match nearby stops. Wider distances can bring multiple sites into range, so check the matched stores.", "32"],
+  "Data retention policy": ["Record a policy for manual review. Saving it does not automatically remove GPS history.", "32"],
+  "More filters and schedule comparison": ["Narrow the activity by the available filters and compare with scheduled visits. GPS evidence alone cannot establish work completion.", "32"],
+  "Work order duration settings": ["Set expected time ranges for reviewing unusually short or long orders. Verify the applicable category and units first.", "31"],
+  "Duplicate work order preview": ["Check repeated work order identifiers and verify which rows should be used before importing.", "21"],
+  "Equipment team and technician analysis": ["Compare workload and eligible completion by contributor. Check the team scope before comparing an individual with a group.", "30"],
+  "Equipment performance comparison": ["Review rankings against the authorized benchmark. Compare equivalent periods and equipment populations.", "30"],
+  "Incomplete stores and work orders": ["Separate stores with open orders from those missing reporting evidence. Several orders can belong to one location.", "30"],
+  "Outstanding Equipment PMs": ["Review Accepted and Work In Progress orders by equipment and technician. Cancelled orders do not count as open.", "30"],
+  "PMT schedule and store progress": ["Compare scheduled stores with eligible reported orders. Check missing matches before counting unfinished work.", "30"],
+  "Schedule and reporting reconciliation": ["Check the selected schedule against reported work. A different reporting technician or a missing match can require investigation.", "30"],
+  "Snapshot history and comparison": ["Compare saved datasets to see changes between uploads. Verify each reporting date and scope.", "30"],
+  "Advanced workload and benchmark details": ["Compare eligible orders per contributor with the authorized baseline. A completion gap is a difference in percentage points.", "30"],
+  "Manage schedule backlog and rotation gaps": ["Review prior unfinished work, missing coverage and scheduled exceptions before adding stores to another cycle.", "11"],
 }
 
 export const metrics = {
@@ -282,22 +297,4 @@ export const gpsTabs = {
   'Store visits': ['Check matched locations, visit duration and repeat arrivals. Confirm the store match before comparing with scheduled visits.', '22'],
   'Drive time': gpsMetrics.travel_percent,
   'Items to review': ['Check enabled activity rules and source coverage. Missing GPS activity on an expected driving day calls for review and does not establish that an employee missed work.', '32'],
-}
-
-export const reportSections = {
-  "Visit definitions and review rules": ["Set which visits qualify and which activity levels warrant review. Only checked rules apply. Confirm personal or shared scope before saving.", "32"],
-  "Parking distance": ["Set the distance used to match nearby stops. Wider distances can bring multiple sites into range, so check the matched stores.", "32"],
-  "Data retention policy": ["Record a policy for manual review. Saving it does not automatically remove GPS history.", "32"],
-  "More filters and schedule comparison": ["Narrow the activity by the available filters and compare with scheduled visits. GPS evidence alone cannot establish work completion.", "32"],
-  "Work order duration settings": ["Set expected time ranges for reviewing unusually short or long orders. Verify the applicable category and units first.", "31"],
-  "Duplicate work order preview": ["Check repeated work order identifiers and verify which rows should be used before importing.", "21"],
-  "Equipment team and technician analysis": ["Compare workload and eligible completion by contributor. Check the team scope before comparing an individual with a group.", "30"],
-  "Equipment performance comparison": ["Review rankings against the authorized benchmark. Compare equivalent periods and equipment populations.", "30"],
-  "Incomplete stores and work orders": ["Separate stores with open orders from those missing reporting evidence. Several orders can belong to one location.", "30"],
-  "Outstanding Equipment PMs": ["Review Accepted and Work In Progress orders by equipment and technician. Cancelled orders do not count as open.", "30"],
-  "PMT schedule and store progress": ["Compare scheduled stores with eligible reported orders. Check missing matches before counting unfinished work.", "30"],
-  "Schedule and reporting reconciliation": ["Check the selected schedule against reported work. A different reporting technician or a missing match can require investigation.", "30"],
-  "Snapshot history and comparison": ["Compare saved datasets to see changes between uploads. Verify each reporting date and scope.", "30"],
-  "Advanced workload and benchmark details": ["Compare eligible orders per contributor with the authorized baseline. A completion gap is a difference in percentage points.", "30"],
-  "Manage schedule backlog and rotation gaps": ["Review prior unfinished work, missing coverage and scheduled exceptions before adding stores to another cycle.", "11"],
 }

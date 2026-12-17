@@ -6474,6 +6474,11 @@ def test_guide_browser(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_context_help_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "context_help.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_pmt_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""

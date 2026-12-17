@@ -4,7 +4,7 @@ import {Info} from 'lucide-react'
 import {label, useEnabled} from './availability'
 import {permitted} from './navigation'
 import catalog from './trainingCatalog.json'
-import {pages,sections,reportSections} from './contextTopics'
+import {pages,sections} from './contextTopics'
 import './contextHelp.css'
 
 const Help = lazy(()=>import('./Help'))
@@ -97,7 +97,11 @@ export function Hint({title,topic,page=false}) {
     if(!open) return
     const anchor = trigger.current
     const box = popup.current
-    const adjust = ()=>position(anchor,box)
+    const adjust = ()=>{
+      const rect = anchor.getBoundingClientRect()
+      if(!anchor.getClientRects().length || rect.bottom<0 || rect.top>window.innerHeight) hide()
+      else position(anchor,box)
+    }
     const outside = event=>{ if(!inside(event.target)) hide() }
     function escape(event){
       if(event.key !== 'Escape') return
@@ -122,7 +126,7 @@ export function Hint({title,topic,page=false}) {
   const name = 'About '+title+(page?' page':'')
   return <>
     <button ref={trigger} type="button" aria-label={name} className={'fp-info'+(page?' page-info':'')}
-      aria-expanded={open} aria-controls={open?id:undefined} aria-describedby={open?id+'-text':undefined}
+      aria-haspopup={tutorial ? "dialog" : undefined} aria-expanded={open} aria-controls={open?id:undefined} aria-describedby={open?id+'-text':undefined}
       onPointerEnter={e=>{cancel(); if(e.pointerType==='mouse' && !open) timer.current=setTimeout(()=>reveal(false),240)}}
       onPointerLeave={leave}
       onKeyDown={e=>{
@@ -135,7 +139,7 @@ export function Hint({title,topic,page=false}) {
       <Info size={page?20:16} aria-hidden="true"/>
     </button>
     {open && createPortal(<div className="fp-tip" ref={popup} id={id} role={tutorial?'dialog':'tooltip'}
-      aria-label={title} onPointerEnter={cancel} onPointerLeave={leave}
+      aria-label={title} aria-describedby={id+'-text'} onPointerEnter={cancel} onPointerLeave={leave}
       onClick={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
       <strong>{title}</strong>
       <div id={id+'-text'}>{description}</div>
@@ -155,5 +159,5 @@ export function Hint({title,topic,page=false}) {
 }
 
 export function SectionHint({title}) {
-  return <Hint title={title} topic={sections[title] || reportSections[title]}/>
+  return <Hint title={title} topic={sections[title]}/>
 }
