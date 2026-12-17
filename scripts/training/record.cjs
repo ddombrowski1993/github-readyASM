@@ -15,11 +15,12 @@ async function record(p){
   const marker=id=>q('[title="Store '+id+'"] .field-map-dot')
   p.setDefaultTimeout(22000)
   p.on('pageerror',e=>console.error(e))
+  if(process.env.LESSON==='18')await p.clock.setFixedTime(new Date('2027-01-12T14:00:00Z'))
   await p.goto(origin)
-  await q('[name=identifier]').fill('outside')
+  await q('[name=identifier]').fill(process.env.FILM_ROLE||'outside')
   await q('[name=password]').fill('test-password')
   await b('Sign in').click()
-  await b('Explore Getting Started').or(b('Start Guided Setup')).waitFor()
+  await b('Account menu').waitFor()
   const lesson=process.env.LESSON && require(path.join(dir,"lesson.json"))
   await p.evaluate(lesson=>{
     const add=(id,css,html='')=>{
@@ -63,8 +64,8 @@ async function record(p){
     frames.push(ms)
   })
   const resume=process.env.FILM_RESUME
-  let fast=Boolean(resume)
-  if(fast){
+  let fast=Boolean(resume || process.env.FILM_REHEARSE)
+  if(resume){
     const prior=JSON.parse(fs.readFileSync(path.join(dir,'shot.json')))
     const start=prior.timeline.find(r=>r.key===resume)?.start??prior.timeline.at(-1).end
     frames.push(...prior.frames.filter(t=>t<start))
@@ -86,6 +87,10 @@ async function record(p){
     console.log(key,frames.length)
     const start=Date.now()
     for(const step of steps)await step()
+    if(process.env.FILM_REHEARSE){
+      await sleep(200)
+      fs.writeFileSync(path.join(dir,'view.txt'),await q('main').innerText())
+    }
     if(fast){timeline.push({key});return}
     await sleep(560)
     timeline.push({key,start,end:Date.now()})
@@ -102,7 +107,7 @@ async function record(p){
     await p.mouse.move(x,y)
   }
   const aim=(locator,action,center=false)=>async()=>{
-    await locator.waitFor({timeout:24000})
+    await locator.waitFor({timeout:10000})
     if(fast){
       if(action){
         await locator.scrollIntoViewIfNeeded().catch(()=>locator.scrollIntoViewIfNeeded())
@@ -159,7 +164,7 @@ async function record(p){
   }
   if(lesson){
     await require('./direct.cjs')({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,roll,cues,showMap})
-    await cdp.send('Page.stopScreencast')
+    if(!fast)await cdp.send('Page.stopScreencast')
     return
   }
   const recipient=choose(l('New assignment'),'Maya Reed')
@@ -251,7 +256,7 @@ async function record(p){
   await roll('next',aim(q('.setup-list button').nth(4)))
   await roll('help',nav('Help & How To'),aim(q('input[placeholder*="Search the guide"]')))
   await roll('finish',click(t('Start Here')),move(1140,490))
-  await cdp.send('Page.stopScreencast')
+  if(!fast)await cdp.send('Page.stopScreencast')
 }
 ;(async()=>{
   const browser=await chromium.launch({args:['--force-device-scale-factor=1.5']})

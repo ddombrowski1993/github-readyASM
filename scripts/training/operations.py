@@ -1,0 +1,59 @@
+"""Additional inputs for the private training workspace."""
+import os
+from pathlib import Path
+from seed import prepare
+
+
+def populate(conn, n, engine, monkeypatch):
+    prepare(conn, 9 if n in (20,22,23,25,30,32,33,34) else 6)
+    if n in (22,32):
+        conn.exec_driver_sql("update public.app_users set account_role='Manager' where id=4")
+        conn.exec_driver_sql("update stores set assigned_pmt_employee_id=4 where store_number='4104'")
+        from sqlalchemy import text
+        conn.execute(text(Path("database_migrations/gps.sql").read_text()))
+    if n in (21,31):
+        orders()
+    if n in (19,25):
+        forecast(conn,monkeypatch)
+
+
+def forecast(conn, monkeypatch):
+    # Feed fictional provider observations through the real application risk calculations.
+    import json
+    from io import BytesIO
+    from urllib.parse import parse_qs,urlsplit
+    from datetime import datetime,timedelta
+    from zoneinfo import ZoneInfo
+    from src import weather
+    days=[(datetime.now(ZoneInfo('America/New_York')).date()+timedelta(days=i)).isoformat() for i in range(7)]
+    conn.exec_driver_sql("update teams set city='Cleveland',state='OH'")
+    def provider(request,timeout):
+        url=urlsplit(request.full_url)
+        args=parse_qs(url.query)
+        if 'geocoding' in url.netloc:
+            payload={'results':[dict(name=args['name'][0],admin1='Ohio',country_code='US',latitude=41.49,longitude=-81.69)]}
+        elif 'daily' in args:
+            payload={'daily':dict(time=days,weather_code=[0,95,61,3,0,2,0],temperature_2m_max=[55]*7,
+                    temperature_2m_min=[39]*7,precipitation_probability_max=[0,85,70,45,0,20,0],
+                    precipitation_sum=[0,.51,.3,0,0,0,0],wind_gusts_10m_max=[12,42,20,10,11,10,8])}
+        else:
+            payload={'hourly':dict(time=[days[1]+'T10:00',days[1]+'T11:00'],weather_code=[95,61],
+                                   precipitation=[.2,.1],precipitation_probability=[85,65])}
+        return BytesIO(json.dumps(payload).encode())
+    monkeypatch.setattr(weather,'urlopen',provider)
+
+
+def orders():
+    from openpyxl import Workbook
+    for name in ('January','February'):
+        book=Workbook()
+        sheet=book.active
+        sheet.title='Orders'
+        sheet.append(['Work Order','Status','Store Number','PM Technician','Line of Service','Category','Created Date','Priority','Closed By','Actual Work Duration','Short Description'])
+        for i in range(1,6):
+            closed=i in (2,4) or i==1 and name=='February'
+            tech='Maya Reed' if i<4 else 'Avery Bell'
+            sheet.append([f'WO-80{i}','Closed Complete' if closed else 'Open',str(4101 if i<3 else 4100+i),tech,
+                          'Maintenance','Cooling' if i<3 else 'Lighting',f'2027-01-0{i}','Normal', tech if closed else None,
+                          25+i*20 if closed else None,'Check fan' if i<3 else 'Replace lamp'])
+        book.save(Path(os.environ['FILM'])/(name+'.xlsx'))

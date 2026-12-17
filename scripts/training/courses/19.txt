@@ -1,0 +1,18 @@
+Weather Dashboard
+Find the highest risk day, inspect the local forecast and check the impact on outdoor team visits.
+# Set the forecast scope
+intro|Before sending a crew out, check which days and areas deserve a closer look. We'll use a practice forecast.
+open|Under Daily Operations, open Weather Outlook. Check the area at the top. Managers may also have a managed view.|reveal|~450|+b:Daily Operations|+b:Weather Outlook|?l:Area owner
+area|Choose the Lakeside territory. Check the city and state. The forecast represents a location in that territory, so conditions at individual stores can vary.|=l:Territory=>Lakeside|?l:City|?l:State
+levels|Start with all four levels selected. Severe marks major weather. High concern also deserves prompt review before committing to the route.|?c:[aria-label="Weather severity filters"]|?c:.stats-grid
+risk|Possible concern suggests watching for changes. Low concern indicates less risk in this forecast. It doesn't guarantee safe travel.|?t:Possible concern|?t:Low concern
+# Find the risk
+worst|Compare the highest risk area with the next high risk day. Check the dates carefully so you don't act on an older warning.|?c:.weather-risk|?t:Next high-risk day
+calendar|Highest risk by day shows the worst case for each date in your selection. Compare temperatures, rain chances and gusts across the week.|?h:Highest risk by day|?c:.weather-cards
+filter|To focus on potential disruptions, clear Low concern. Watch the number of matching records change.|+l:Low concern|~550|?c:.stats-grid
+focus|Select the severe day in Cleveland. This narrows the dates and location. Check both date fields before reading the detail.|+c:.weather-cards button:has-text("Severe")|~550|?l:Weather from date|?l:Weather through date
+# Check local conditions
+details|Read the alert and forecast together. In this example, thunderstorms and strong gusts could affect outdoor service.|?h:Forecast details|?c:main table tbody tr
+hour|With a city selected, turn on hourly conditions. Look for the part of the day when rain is most likely.|+l:Show hourly conditions|?h:Hourly forecast|?c:main table tbody tr
+reset|Reset weather filters to return to the whole forecast. Missing results are a reason to check coverage and dates.|+b:Reset weather filters|~600|?c:.weather-cards
+end|Open the BET Scheduler to review the affected crew's plan. Weather Outlook doesn't move stops. Follow official warnings and company safety procedures before changing the plan.|+b:Open BET Scheduler|?t:BET settings

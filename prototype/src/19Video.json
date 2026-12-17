@@ -1,0 +1,20 @@
+{
+  "id": "19",
+  "title": "Field Planner — Weather Dashboard",
+  "description": "Find the highest risk day, inspect the local forecast and check the impact on outdoor team visits.",
+  "duration": 116.75,
+  "chapters": [
+    {
+      "title": "Set the forecast scope",
+      "start": 0.0
+    },
+    {
+      "title": "Find the risk",
+      "start": 46.333
+    },
+    {
+      "title": "Check local conditions",
+      "start": 79.958
+    }
+  ]
+}

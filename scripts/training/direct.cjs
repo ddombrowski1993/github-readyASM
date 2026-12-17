@@ -28,9 +28,10 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
     const [target,value]=code.slice(1).split('=>')
     const [kind,...parts]=target.split(':')
     const name=parts.join(':')
-    const loc=({b,l,t:s=>p.getByText(s,{exact:true}).and(q(':visible')).first(),f:field,m:marker,c:s=>q(s).first(),r:s=>p.getByText(s,{exact:false}).and(q(':visible')).first(),
+    const loc=({b,l,h:s=>p.getByRole('heading',{name:s,exact:true}).first(),u:s=>p.getByRole('button',{name:s}).first(),v:s=>p.getByLabel(s,{exact:false}).first(),t:s=>p.getByText(s,{exact:true}).and(q(':visible')).first(),f:field,m:marker,c:s=>q(s).first(),r:s=>p.getByText(s,{exact:false}).and(q(':visible')).first(),
       a:s=>p.getByRole('link',{name:s,exact:true}).first(),e:s=>q('tr:visible').filter({hasText:s}).first().getByRole('button',{name:'Edit',exact:true})})[kind](name)
-    switch(code[0]){
+    return async()=>{ console.log(code); await perform()() }
+    function perform(){switch(code[0]){
       case '?':return aim(loc)
       case '+':return click(loc)
       case '=':return aim(loc,async el=>{
@@ -43,14 +44,14 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
       case '%':return aim(loc,async el=>{await el.click();await el.fill(value);await el.blur()})
       case '@':return aim(loc,async el=>{
         const [chooser]=await Promise.all([p.waitForEvent('filechooser'),el.click({position:{x:32,y:15}})])
-        await chooser.setFiles(path.join(value.endsWith('.xlsx')?process.env.FILM:__dirname,value))
+        await chooser.setFiles(path.join(/\.(xlsx|xls|pdf|png)$/.test(value)?process.env.FILM:__dirname,value))
       })
       case '$':return aim(loc,async el=>{
         const [download]=await Promise.all([p.waitForEvent('download',{timeout:30000}),el.click()])
         if(await download.failure())throw Error(await download.failure())
         await download.saveAs(path.join(process.env.FILM,download.suggestedFilename()))
       })
-      default:throw Error(code)
+      default:throw Error(code)}
     }
   }
   for(const [key,cue] of Object.entries(cues))await roll(key,...cue.steps.map(step))

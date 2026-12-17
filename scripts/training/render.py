@@ -47,7 +47,7 @@ def caption(start, part):
             expected = int(len(samples)*len(' '.join(words[:end]))/len(text))
             cut = min(range(expected-4900,expected+4900,200),
                       key=lambda j: np.mean(np.abs(samples[j:j+480]))+abs(j-expected)/65)
-        lines = textwrap.fill(' '.join(words[cursor:end]), width=40)
+        lines = textwrap.fill(' '.join(words[cursor:end]), width=40, break_on_hyphens=False)
         track.append(f'{stamp(start+sample/rate)} --> {stamp(start+cut/rate)} position:66% size:66%\n{lines}')
         cursor, sample = end, cut
 

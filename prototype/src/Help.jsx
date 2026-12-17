@@ -56,7 +56,7 @@ export default function Help({topic,navigate,role,playbook,page,close}) {
       {videos}
       {!playbook && !filter && resources.map(([name,ids])=>{
         const guides=sections.filter(row=>ids.includes(row.module))
-        return guides.length>0 && <section key={name}><h3>{name}</h3>
+        return guides.length>0 && <section key={name}><h3>{name} guides</h3>
           <div className="help-actions">Written guides
             {guides.map(row=><Button key={row.title} onClick={()=>setSearch(row.title)}>{row.title}</Button>)}
           </div></section>

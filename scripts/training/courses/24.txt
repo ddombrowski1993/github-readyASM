@@ -1,0 +1,20 @@
+Site Visits
+Plan a store visit, move an appointment, record checklist findings and download visit history.
+# Plan coverage
+intro|Which stores still need a visit this year? Let's plan a visit and keep a record of what we found.
+open|Choose Site Visits under Additional Tools. Start in Year plan. Compare active stores with completed visits and the stores still due.|reveal|~500|+b:Additional Tools|+b:Site Visits|?h:Annual store visit coverage|?c:main .stats
+find|Find store 4101. Check the last completed visit and the next planned date before creating a new appointment.|#l:Find a store=>4101|+b:Search|?c:main table tbody tr
+plan|Clear the search. Plan visits works from the eligible list. The search you just used doesn't select a store for the planner.|+b:Clear search|+b:Plan visits|?l:Start date
+pace|Check the starting date and working days. We'll plan one visit per day for two days. Review the saved count.|%l:Visits per day=>1|%l:Work days to plan=>2|+b:Create visit plan|?r:Planned 2 site visits
+# Change a date
+list|Open Visit list and check the proposed appointments. To change one, choose Reschedule on its row.|+b:Visit list|?c:main table tbody tr|+u:Reschedule store
+move|Choose the revised date. Confirm the move and save. That preserves the existing notes and checklist.|%l:New scheduled date=>2027-01-20|+l:Move visit to 2027-01-20|+b:Save scheduled date|~550
+# Record the visit
+record|After visiting a location, choose Complete visit. Select its planned entry if you have one. For a separate walk in, use Unscheduled store.|+b:Complete visit|?l:Planned visit|=l:Unscheduled store=>4106
+date|Verify the actual visit date and select the type. We'll record a landscaping audit and mark the visit completed.|?l:Visit date|>l:Visit type=>Landscaping Audit|>l:Status=>Completed
+check|The audit found a problem with the grounds. Choose Needs Attention for landscaping and leave unrelated checks at Not Checked.|>l:Landscaping=>Needs Attention|?l:Equipment
+notes|Describe the observation and the next action separately. A note here doesn't confirm a repair or dispatch a vendor.|#l:Visit comments=>Debris near entrance|#l:Next action / follow-up needed=>Request cleanup
+save|Choose Save site visit. Look for confirmation before you leave this page.|+b:Save site visit|?t:Site visit saved.
+# Verify history
+history|Return to Visit list and search by store number. Check the date and recorded findings against your notes.|+b:Visit list|#l:Find a visit=>4106|+b:Search|?c:main table tbody tr
+report|Download the filtered history as a CSV file. Under Original files you can also choose Excel or PDF. Send the action to the responsible person and check back.|$a:CSV|+t:Original files|$a:PDF

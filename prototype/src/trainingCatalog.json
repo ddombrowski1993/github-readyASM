@@ -1,0 +1,33 @@
+{
+  "Getting Started": [
+    ["01","Getting Started","Standard"], ["02","Stores","Standard"],
+    ["03","Employees","Standard"], ["04","Areas & Maps","Standard"]
+  ],
+  "Scheduling": [
+    ["06","PMT Monthly Scheduler","Standard"], ["07","BET Scheduler","Standard"],
+    ["08","Calibration","Standard"], ["09","Published schedules","Standard"],
+    ["10","Schedule reconciliation","Standard"], ["11","Carryover & Backlog","Standard"]
+  ],
+  "Daily Operations": [
+    ["18","Call-Off & PTO","Standard"], ["19","Weather","Standard"],
+    ["24","Site Visits","Standard"], ["28","Landscaping","Standard"],
+    ["35","Follow-Ups","Standard"], ["36","Deferred Work Orders","Standard"],
+    ["37","Brand Enhancement","Standard"], ["39","dashboard","Standard"]
+  ],
+  "Reporting & Analytics": [
+    ["20","equipment","Standard"], ["21","Work Order Analytics","Standard"],
+    ["22","GPS Activity & Store Visits","Standard"], ["23","Report generation","Standard"]
+  ],
+  "Advanced Operations": [
+    ["12","Stores","Advanced"], ["13","Employees","Advanced"], ["14","Areas & Maps","Advanced"],
+    ["05","Areas & Maps","Advanced","Territory scenarios"], ["15","PMT Monthly Scheduler","Advanced"],
+    ["16","PMT Monthly Scheduler","Advanced","PMT draft route editing"], ["17","Published schedules","Advanced"],
+    ["30","equipment","Advanced"], ["31","Work Order Analytics","Advanced"],
+    ["32","GPS Activity & Store Visits","Advanced"], ["33","Report generation","Advanced"]
+  ],
+  "Manager & Administrator Training": [
+    ["25","Manager tools","Standard"], ["34","Manager tools","Advanced","equipment"],
+    ["26","Admin controls","Standard"], ["27","Admin controls","Advanced"], ["38","Settings","Advanced"]
+  ],
+  "Personal Settings": [["29","My profile","Standard"]]
+}

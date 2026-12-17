@@ -1,0 +1,20 @@
+{
+  "id": "28",
+  "title": "Field Planner — Landscaping Management",
+  "description": "Import a vendor list, check territory coverage and correct a store assignment and service schedule.",
+  "duration": 112.5,
+  "chapters": [
+    {
+      "title": "Find vendor coverage",
+      "start": 0.0
+    },
+    {
+      "title": "Check the map",
+      "start": 45.708
+    },
+    {
+      "title": "Correct an assignment",
+      "start": 68.542
+    }
+  ]
+}

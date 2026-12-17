@@ -24,7 +24,10 @@ def test_studio(api_environment, monkeypatch, private_postgres):
             number = {12:2,13:3,14:4,15:6,16:6,17:9}.get(number,number)
             if number == 1:
                 conn.exec_driver_sql("delete from fp_outside.teams")
-        if number >= 3:
+        if number >= 18:
+            from operations import populate
+            populate(conn, number, api_environment, monkeypatch)
+        elif number >= 3:
             from seed import prepare
             prepare(conn, number)
     script = 'playback.cjs' if os.environ.get('FILM_VERIFY') else 'record.cjs'

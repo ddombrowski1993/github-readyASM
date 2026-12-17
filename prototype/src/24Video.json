@@ -1,0 +1,24 @@
+{
+  "id": "24",
+  "title": "Field Planner — Site Visits",
+  "description": "Plan a store visit, move an appointment, record checklist findings and download visit history.",
+  "duration": 115.375,
+  "chapters": [
+    {
+      "title": "Plan coverage",
+      "start": 0.0
+    },
+    {
+      "title": "Change a date",
+      "start": 39.708
+    },
+    {
+      "title": "Record the visit",
+      "start": 54.208
+    },
+    {
+      "title": "Verify history",
+      "start": 95.25
+    }
+  ]
+}

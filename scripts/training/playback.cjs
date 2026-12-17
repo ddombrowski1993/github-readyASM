@@ -18,15 +18,17 @@ async function verify(browser,width){
   p.on('pageerror',e=>errors.push(e.message))
   p.on('request',r=>{if(r.url().includes('/training/'))requests.push(r.url())})
   await p.goto(origin+'/?page=Help&workspace=4')
-  await p.locator('[name=identifier]').fill('outside')
+  await p.locator('[name=identifier]').fill('admin')
   await p.locator('[name=password]').fill('test-password')
   await p.getByRole('button',{name:'Sign in'}).click()
   const list=p.locator('.training summary')
   await list.first().waitFor()
   assert.deepEqual(requests,[])
   const total=await list.count()
-  assert.equal(total,Number(process.env.FILM_COUNT||17))
-  const order=process.env.FILM_ORDER?process.env.FILM_ORDER.split(','):['01','02','03','04','06','07','08','09','10','11','12','13','14','05','15','16','17'].filter(n=>Number(n)<=total)
+  const order=process.env.FILM_ORDER?.split(',') || [
+    '01','02','03','04','06','07','08','09','10','11','18','19','24','28','35','36','37','39',
+    '20','21','22','23','12','13','14','05','15','16','17','30','31','32','33','25','34','26','27','38','29']
+  assert.equal(total,order.length)
   for(let lesson=0;lesson<total;lesson++){
     const summary=list.nth(lesson)
     const title=await summary.innerText()

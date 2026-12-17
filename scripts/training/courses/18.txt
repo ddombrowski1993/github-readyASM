@@ -1,0 +1,22 @@
+Call-Off & PTO Management
+Record four types of absence, correct an entry and check upcoming availability before planning work.
+# Check the day
+intro|Who can cover today's visits? Let's check the attendance calendar and record a change for Maya.
+open|Open Daily Operations and choose Call-Off and PTO. Check the workspace first, especially if you manage several areas.|reveal|~500|+b:Daily Operations|+b:Call-Off & PTO|?l:From
+period|Set From and Through to the same day for a daily check. The cards count days in the selected range, so a longer absence can contribute more than one.|%l:From=>2027-01-12|?l:Through|?c:.compact-summary
+# Record and correct an absence
+add|Choose Add event, then select Maya. Check the name before you save anything.|+b:Add event|>l:Employee=>Maya Reed
+type|Choose Call Off. Set the status to Logged for this example. Use the status that reflects your actual approval process.|>l:Event type=>Call Off|>l:Status=>Logged
+save|Check both dates. Add a short operational note without private medical details, then save.|?l:Start date|?l:End date|#l:Notes=>Cover morning route|+b:Save entry
+check|Look for the saved entry in the list. If the coverage changes, choose Edit on that row.|?t:Cover morning route|+e:Maya Reed
+edit|Correct the note and save again. Check the revised text to confirm you updated the original entry.|#l:Notes=>Cover full route|+b:Save entry|?t:Cover full route
+# Plan time off
+pto|For planned time off, add a separate event. Choose Jordan, select PTO and record the approved status.|+b:Add event|>l:Employee=>Jordan Lane|>l:Event type=>PTO|>l:Status=>Approved
+dates|Jordan will be away on the fourteenth and fifteenth. Set the end date first, then the start. Both days count.|%l:End date=>2027-01-15|%l:Start date=>2027-01-14|+b:Save entry|?t:Attendance entry saved.
+early|If someone started work and left before the end of the day, use Left Early. We'll log that for Eli.|+b:Add event|>l:Employee=>Eli Park|>l:Event type=>Left Early|>l:Status=>Logged|+b:Save entry
+absent|Use No Call No Show only after checking the facts. Here we've confirmed Avery's absence and can log the event.|+b:Add event|>l:Employee=>Avery Bell|>l:Event type=>No Call No Show|>l:Status=>Logged|+b:Save entry
+# Review and download
+range|Saving focuses the list on the start day. Extend Through to Friday and open the calendar to check upcoming absences.|%l:Through=>2027-01-15|+b:Show calendar|?c:.attendance-calendar
+one|Filter to Jordan. Check for conflicts before assigning cover. An empty day means no matching event, so verify availability with the team.|>l:Employee=>Jordan Lane|?r:Jordan Lane · PTO
+summary|Open Employee Summary for monthly totals. Review absences when building schedules that avoid time off. Recording an event doesn't move existing published visits.|+b:Employee Summary|?l:Report month|?c:main table
+file|For a workspace copy, open Import and Export and choose Excel. Denied and cancelled entries are excluded. This record doesn't update an external payroll system.|+b:Import / Export|$a:Excel|?a:PDF

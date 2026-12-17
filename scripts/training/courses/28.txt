@@ -1,0 +1,19 @@
+Landscaping Management
+Import a vendor list, check territory coverage and correct a store assignment and service schedule.
+# Find vendor coverage
+intro|An area manager needs to know which contractor covers a store. We'll load the vendor list and correct one location.
+open|Under Additional Tools choose Landscaping. Check the workspace and look at the number of stores without a vendor.|reveal|~450|+b:Additional Tools|+b:Landscaping|?h:Landscaping assignments
+file|Open Import landscaping assignments. Choose a file with store numbers and vendors. Include a service schedule if you have one.|+t:Import landscaping assignments|@l:Landscaping workbook=>Grounds.csv|+b:Detect worksheets
+sheet|Check the worksheet and column matches before choosing Preview assignments.|?l:Workbook sheet|+b:Preview assignments
+review|Compare current and uploaded vendors. Resolve unexpected matches first. Blank vendor cells preserve existing assignments.|?r:Blank vendors preserve|?c:main details table tbody tr
+apply|Import the reviewed list. Check Last import for changes and unmatched stores before closing the panel.|+b:Import landscaping workbook|?h:Last import|+t:Import landscaping assignments
+# Check the map
+filter|Filter by Lake Grounds. Check state and market if you manage more than one area.|>l:Landscaping vendor=>Lake Grounds|?l:State|?l:Market
+map|Match the vendor color to the map legend. Territory shading helps show coverage. Check the individual store row for responsibility.|?l:Vendor territory shading|?c:.leaflet-viewport|?c:[aria-label="Vendor map legend"]
+overview|Review Vendor overview for the current selection. Clear the vendor filter to see the wider list again.|?h:Vendor overview|>l:Landscaping vendor=>All
+# Correct an assignment
+gaps|Select Unassigned. Before adding a contractor, confirm the store is actually covered by your agreement.|>l:Assignment status=>Unassigned|?b:Edit store 4106
+find|Return to All and find store 4106. A store search checks active locations across this workspace.|>l:Assignment status=>All|#l:Find store on map=>4106|+b:Find store|+b:Edit store 4106
+vendor|Choose an existing vendor. Use New vendor name only for a different contractor, so a spelling variation doesn't split your list.|>l:Assigned vendor=>Lake Grounds|?l:New vendor name
+schedule|Record the agreed seasonal schedule and save the assignment. This describes expected service. It doesn't document a completed visit.|#l:Landscaping schedule=>Monday in summer|+b:Save landscaping assignment|~700|?r:Monday in summer
+export|Clear the search and filter back to Lake Grounds. Download Excel for review. Record any observed grounds issues separately during a site visit.|+b:Clear search|>l:Landscaping vendor=>Lake Grounds|~500|$a:Excel

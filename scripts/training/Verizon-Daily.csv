@@ -1,0 +1,7 @@
+Vehicle Number,Driver Name,Date,Start Time,Start Time Zone,Arrival Time,Arrival Time Zone,Departure Time,Travel Time Seconds,Time There (Seconds),Time There,Idle Time (Seconds),Distance,Start Location,Stop Location,Store Number
+004,Maya Reed,01/11/2027,7:00 AM,EST,7:30 AM,EST,8:30 AM,1800,3600,1h,300,12,Depot,Harbor,4101
+004,Maya Reed,01/11/2027,8:30 AM,EST,8:50 AM,EST,9:00 AM,1200,600,10m,60,8,Harbor,Park,4104
+004,Maya Reed,01/11/2027,9:00 AM,EST,9:20 AM,EST,9:50 AM,1200,1800,30m,60,8,Park,Harbor,4101
+004,Maya Reed,01/11/2027,9:50 AM,EST,10:20 AM,EST,10:40 AM,1800,1200,20m,180,12,Harbor,Parts Depot,
+004,Maya Reed,01/12/2027,7:00 AM,EST,8:00 AM,EST,9:00 AM,3600,3600,1h,300,34,Depot,Center,4102
+004,Maya Reed,01/14/2027,7:00 AM,EST,7:30 AM,EST,8:30 AM,1800,3600,1h,300,12,Depot,Harbor,4101

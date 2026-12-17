@@ -44,8 +44,8 @@ for line in lines:
     for sentence in re.split(r'(?<=[.!?]) ', script):
         spoken = sentence.replace('2.0', 'two point oh').replace('4106', 'forty one oh six')
         if revised:
-            spoken = spoken.replace('ASM','Ay Ess Em').replace('4101','forty one oh one').replace('4102','forty one oh two').replace('4103','forty one oh three').replace('4104','forty one oh four')
-        for acronym in ['PMT', 'BET', 'CSV', 'PDF', 'HTML', 'ASM', 'PTO', 'COCM']:
+            spoken = spoken.replace('ASM','area service manager').replace('RSM','regional service manager').replace('4101','forty one oh one').replace('4102','forty one oh two').replace('4103','forty one oh three').replace('4104','forty one oh four')
+        for acronym in ['PMT', 'BET', 'CSV', 'PDF', 'HTML', 'ASM', 'PTO', 'COCM', 'GPS', 'ID']:
             spoken = spoken.replace(acronym, ' '.join(acronym))
         spoken = spoken.replace('CODO', 'Co-doe').replace('ZIP', 'zip')
         name = hashlib.sha256((('heart-093-' if revised else '')+spoken).encode()).hexdigest()[:16] + '.pcm'
