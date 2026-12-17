@@ -17,7 +17,7 @@ function Contact({row}) {
 function Card({row,edit,selected}) {
   const [copied,notify] = useState('')
   return <details className="panel support-card" open={selected || undefined}>
-    <summary>{[[row.kind,row.number].filter(Boolean).join(' '),row.name,priority(row),
+    <summary>{[row.kind,row.name,priority(row),
       row.availability!=='Current' && row.availability].filter(Boolean).join(' · ')}</summary>
     {row.relationship?.length>0 && <p>{row.relationship.map(role=>role==='Assigned'?'Direct assignment':role).join(' · ')}</p>}
     <p><Contact row={row}/></p>
@@ -27,7 +27,7 @@ function Card({row,edit,selected}) {
       try {await navigator.clipboard.writeText(address(row));notify('Address copied')}
       catch {notify('Select the address to copy it manually.')}
     }}>Copy address</Button> {copied}</p>}
-    <p>{[row.reference && 'Company reference '+row.reference,row.area,row.services.join(', ') || 'All services',row.hours,row.start && 'From '+row.start,row.end && 'Through '+row.end].filter(Boolean).join(' · ')}</p>
+    <p>{(row.kind==='Warehouse'?[row.area,row.hours]:[row.area,row.services.join(', ') || 'All services',row.start && 'From '+row.start,row.end && 'Through '+row.end]).filter(Boolean).join(' · ')}</p>
     {row.links.map(link=><p key={link.id}>{link.roles.join(' · ')} · <Contact row={link}/></p>)}
     {row.facilities.length>0 && <p>Facilities · {row.facilities.join(', ')}</p>}
     {row.base_label && <p>GPS work base · {row.base_label}</p>}
@@ -63,6 +63,19 @@ function Links({title,choices,value,change,existing}) {
   </details>
 }
 
+function draftRecord(initial,data){
+  const row={assignments:[],associates:[],services:[],coverage:initial.kind==='RMT'?'Primary':'',active:true,...initial}
+  if(row.kind!=='Warehouse')return row
+  const assigned=new Set(row.assignments)
+  const activeTeams=new Set(data.teams.map(t=>t.id))
+  const current=new Set(data.employees.map(p=>p.id))
+  for(const p of data.rows)if(p.kind==='Contact' && p.availability==='Current')current.add(p.id)
+  return {...row,start:'',end:'',services:[],manager:current.has(row.manager)?row.manager:'',
+    associates:row.associates.filter(id=>current.has(id)),
+    assignments:data.employees.filter(p=>assigned.has(p.id) || (assigned.has('t'+p.team) &&
+      activeTeams.has('t'+p.team))).map(p=>p.id)}
+}
+
 function Editor({workspace,initial,data,save,busy,cancel,message}) {
   const [looking,lookup]=useState(false)
   const [result,describe]=useState('')
@@ -80,7 +93,7 @@ function Editor({workspace,initial,data,save,busy,cancel,message}) {
     } catch(err){describe(err.message)}
     finally {lookup(false)}
   }
-  const [r,set]=useState({assignments:[],associates:[],services:[],coverage:initial.kind==='RMT'?'Primary':'',active:true,...initial})
+  const [r,set]=useState(()=>draftRecord(initial,data))
   const [find,search]=useState('')
   const update=(key,value)=>set({...r,[key]:value})
   const warehouse=r.kind==='Warehouse'
@@ -111,7 +124,7 @@ function Editor({workspace,initial,data,save,busy,cancel,message}) {
   }}>
     <fieldset className="support-editor" disabled={busy||looking}>
       <legend>{r.id?'Edit':'Add'} {kinds[r.kind]}</legend>
-      {warehouse && <p>Facility name and warehouse number are required. Use a unique number for each warehouse.</p>}
+      {warehouse && <p>Only the warehouse name is required.</p>}
       <div className="filterbar">
         {!warehouse && <>
           <label>Find existing employee <input type="search" value={find} onChange={e=>search(e.target.value)}/></label>
@@ -120,11 +133,10 @@ function Editor({workspace,initial,data,save,busy,cancel,message}) {
             ...staff.filter(x=>x.id===r.identity || x.name.toLowerCase().includes(find.toLowerCase())).map(x=>({label:x.name,value:x.id}))]}
             onChange={value=>set({...r,identity:value,name:'',email:'',phone:''})}/>
         </>}
-        {!r.identity && <>{input('name',warehouse?'Facility name':'Business name')}{input('phone','Business phone','tel')}{input('email','Business email','email')}</>}
+        {!r.identity && <>{input('name',warehouse?'Warehouse name':'Business name')}{input('phone','Business phone','tel')}{input('email','Business email','email')}</>}
         {r.kind==='Contact' && input('role','Contact role')}
         {r.kind==='RMT' && <Select label="Coverage priority" options={['Primary','Backup']} value={r.coverage} onChange={v=>update('coverage',v)}/>}
         {warehouse && <>
-          {input('number','Warehouse number')}{input('reference','Company location reference')}
           {input('address','Facility address')}{input('city','Facility city')}{input('state','Facility state')}{input('zip','Facility ZIP')}
           {input('latitude','Facility latitude','number')}{input('longitude','Facility longitude','number')}{input('hours','Business hours')}
           <Button type="button" onClick={coordinates}>{looking?'Looking up…':'Look up facility coordinates'}</Button>
@@ -137,15 +149,19 @@ function Editor({workspace,initial,data,save,busy,cancel,message}) {
             ...(r.manager && !managers.some(p=>p.id===r.manager)?[{value:r.manager,label:(existing.find(p=>p.id===r.manager)?.name||'Manager')+' · Previously linked'}]:[]),
             ...managers.map(p=>({value:p.id,label:p.name}))]} onChange={v=>update('manager',v)}/>
         </>}
-        {input('area','Coverage areas')}{input('start','Coverage starts','date')}{input('end','Coverage ends','date')}
+        {input('area','Coverage areas')}
+        {!warehouse && <>{input('start','Coverage starts','date')}{input('end','Coverage ends','date')}</>}
         {input('notes','Operational notes')}
       </div>
-      <p>Leave services unchecked to cover all services. The first and last dates both count.</p>
+      {!warehouse && <><p>Leave services unchecked to cover all services. The first and last dates both count.</p>
       <div className="filterbar">{services.map(s=><label key={s} className="checkbox-row">
-        <input type="checkbox" checked={r.services.includes(s)} onChange={e=>update('services',e.target.checked?[...r.services,s]:r.services.filter(v=>v!==s))}/>{s}</label>)}</div>
-      {warehouse && <><p>Choose a person as either manager or associate. Assigned technicians and teams receive support from this warehouse.</p>
+        <input type="checkbox" checked={r.services.includes(s)} onChange={e=>update('services',e.target.checked?[...r.services,s]:r.services.filter(v=>v!==s))}/>{s}</label>)}</div></>}
+      {warehouse && <><p>Choose a manager and other associates. Under Assigned technicians, select the people this warehouse supports.</p>
+        {initial.assignments?.some(id=>id.startsWith('t')) && <p role="status">Review the active members selected below. Saving replaces previous team assignments with the checked individuals.</p>}
+        {initial.id && <p>Saving keeps only the people selected here. Inactive links are removed.</p>}
+        {(initial.start || initial.end || initial.services?.length) && <p role="status">Saving removes the previous date and service restrictions for this warehouse.</p>}
         <Links title="Associates" choices={associates} existing={existing} value={r.associates} change={v=>update('associates',v)}/></>}
-      <Links title="Assigned technicians and teams" existing={existing} choices={[...staff,...data.teams.map(t=>({...t,name:'Team · '+t.name}))]}
+      <Links title={warehouse?'Assigned technicians':'Assigned technicians and teams'} existing={existing} choices={warehouse?staff:[...staff,...data.teams.map(t=>({...t,name:'Team · '+t.name}))]}
         value={r.assignments} change={v=>update('assignments',v)}/>
       {message && <p className="support-error" role="alert" tabIndex={-1} ref={errorRef}>{message}</p>}
       <div className="filterbar">
@@ -189,7 +205,7 @@ export default function SupportContacts({workspace,onExpired,employee,initial,vi
   useDraftGuard(()=>!!form)
   const service=filterService ?? data?.service ?? ''
   const rows=data?.rows.filter(r=>(archived||r.active)&&(!kind||r.kind===kind)&&
-    (!service||!r.services.length||r.services.includes(service))&&
+    (r.kind==='Warehouse'||!service||!r.services.length||r.services.includes(service))&&
     [r.name,r.role,r.number,r.reference,r.email,r.phone,r.area,address(r),...r.links.map(p=>p.name)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
   const primary=rows?.filter(r=>r.kind==='RMT'&&r.coverage==='Primary').sort((a,b)=>a.name.localeCompare(b.name))||[]
   const warnings=[...new Set(rows?.flatMap(r=>r.warnings))]
@@ -214,7 +230,7 @@ export default function SupportContacts({workspace,onExpired,employee,initial,vi
     {open && <SectionActions title="Support Contacts" help={employee ? "Check current RMT and warehouse coverage before calling. Choose a service to see direct and team links. If two primaries appear after a team move, verify the assignment with your manager. Changing this filter leaves the directory and schedules unchanged." : "Use business contacts for support and warehouse coverage. Link employees or teams and enter effective dates. For example, select Backup for a second RMT. Saving leaves login roles, assignments and schedules unchanged."}>
       {saved && <div className="support-receipt" tabIndex={-1} ref={notice} role="status">
         {confirmed ? <>
-          <strong>{confirmed.active?'Saved':'Archived'} · {confirmed.name}{confirmed.number && ' · #'+confirmed.number}</strong>
+          <strong>{confirmed.active?'Saved':'Archived'} · {confirmed.name}</strong>
           {confirmed.kind==='Warehouse' && <div>
             {confirmed.assignments.length} direct assignment{confirmed.assignments.length===1?'':'s'} · {confirmed.associates.length} associate{confirmed.associates.length===1?'':'s'}
             <Button onClick={()=>start({kind:'Warehouse'})}>Add another warehouse</Button>

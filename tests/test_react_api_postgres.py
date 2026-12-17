@@ -19026,9 +19026,17 @@ def seed_support_coverage(engine):
         save(**common,name="Future primary",start=(today+timedelta(days=1)).isoformat())
         save(409,**common,name="Overlap",start=today.isoformat())
         alias = save(kind="Contact",identity="e2",role="Supervisor")
-        depot = dict(kind="Warehouse",name="East parts",number="101",manager=alias["id"],assignments=["t2"])
+        depot = dict(kind="Warehouse",name="East parts",number="101",manager=alias["id"])
         save(400,**depot,associates=["e2"])
-        save(**depot)
+        save(400,**depot,assignments=["t2"])
+        saved = save(**depot)
+        # Older workspaces could link whole teams. Exercise those stored records.
+        with engine.begin() as conn:
+            conn.execute(text("""
+                update public.app_metadata
+                set metadata_value=cast(jsonb_set(cast(metadata_value as jsonb),'{assignments}','["t2"]') as text)
+                where metadata_key=:key
+            """),{"key":"hybrid.support.3."+saved["id"]})
         save(kind="Warehouse",name="Old depot",number="102",end=(today-timedelta(days=1)).isoformat(),
              assignments=["e1"])
         save(kind="Warehouse",name="Future depot",number="103",start=(today+timedelta(days=1)).isoformat())
@@ -19122,6 +19130,11 @@ def test_support_directory(api_environment):
         rows = client.get(path).json()["rows"]
         assert len(next(r for r in rows if r["id"]==record["id"])["history"]) == 2
         assert next(r for r in rows if r["name"]=="Desk")["facilities"] == ["Parts"]
+        save(400,kind="Warehouse",name="  ")
+        save(kind="Warehouse",name="West depot")
+        save(kind="Warehouse",name="North depot",assignments=["e1"])
+        results = client.get(path.replace("support","search"),params={"q":"West depot"}).json()["rows"]
+        assert any(r["kind"]=="Warehouse" and r["exact"] and r["title"]=="West depot" for r in results)
         with api_environment.begin() as conn:
             assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
             assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
@@ -19139,7 +19152,7 @@ def test_support_browser(api_environment,monkeypatch):
             values ('Former worker','PMT',false,now(),now()), ('Same Name','PMT',true,now(),now()),
                    ('Same Name','BET',true,now(),now());
             insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
-            values ('Former team','PMT',false,now(),now())
+            values ('Former team','PMT',false,now(),now()),('Field Technician Team','PMT',true,now(),now())
         """)
     run_browser_workflow(monkeypatch,"support.cjs")
 

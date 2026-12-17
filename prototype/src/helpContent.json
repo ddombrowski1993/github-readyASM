@@ -83,7 +83,7 @@
           "text": "Employees perform the work. Adding an employee creates no website login."
         },
         {
-          "text": "Open **Support team** beside **Teams** and choose **Add warehouse**. Enter a facility name and a unique warehouse number. Look up coordinates to show a map pin. Choose a manager, other associates and the active technicians or teams this facility supports. Choose **Save warehouse** and check the name and number under **Saved**. Review the expanded card or use **Add another warehouse** for a blank form. If the form stays open, check the message beside Save. Search by warehouse number to reopen a facility."
+          "text": "Open **Support team** beside **Teams** and choose **Add warehouse**. Only the warehouse name is required. Look up coordinates to show a map pin. Choose a manager and other associates if needed. Under **Assigned technicians**, select the active individuals this warehouse supports. Choose **Save warehouse** and check the name under **Saved**. Review the expanded card or choose **Add another warehouse**. Search by name to reopen a warehouse."
         },
         {
           "text": "Use **Employee list** to add or edit an active worker. Choose a role and check the home location. Use **Additional information** for contact and equipment. For bulk entry, select **Import Employees** and verify the preview before saving."

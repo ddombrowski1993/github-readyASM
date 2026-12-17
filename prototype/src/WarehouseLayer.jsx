@@ -9,7 +9,7 @@ import {Button} from './ui'
 const icon=L.divIcon({className:'warehouse-pin',iconSize:[32,32],iconAnchor:[-8,38],
   html:'<svg width="32" height="32" viewBox="0 0 32 32" fill="#743898" stroke="white" stroke-width="2"><path d="M2 11L16 2L30 11V30H2Z"/><path d="M8 30V14H24V30M8 19H24M8 24H24"/></svg>'})
 const located=r=>Number.isFinite(r.latitude)&&Number.isFinite(r.longitude)
-const title=r=>'Warehouse '+r.number+' · '+r.name
+const title=r=>'Warehouse · '+r.name
 function BusinessLinks({row}) {
   return <>
     {row.phone && <a href={'tel:'+row.phone}>{row.phone}</a>}
@@ -20,8 +20,7 @@ function BusinessLinks({row}) {
 function WarehouseInfo({row,popup}) {
   const [notice,setNotice]=useState('')
   const address=[row.address,row.city,row.state,row.zip].filter(Boolean).join(', ')
-  const coverage=[row.area,row.services.join(', ') || 'All services',row.start && 'From '+row.start,
-    row.end && 'Through '+row.end,row.hours].filter(Boolean).join(' · ')
+  const coverage=[row.area,row.hours].filter(Boolean).join(' · ')
   useLayoutEffect(()=>{popup?.update()},[popup,notice])
   return <div className="warehouse-info">
     {popup && <strong>{title(row)}</strong>}

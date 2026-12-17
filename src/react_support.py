@@ -138,6 +138,9 @@ def read(session, workspace, params, bases=None):
             target = directory.get(key, {})
             state = target.get("availability", "Current" if target.get("active") else "Inactive or unavailable")
             active = state == "Current"
+            # Legacy warehouse team links still resolve to active members.
+            if row["kind"] == "Warehouse" and (not active or key.startswith("t")):
+                continue
             row["links"].append(dict(id=key, name=target.get("name", "Missing contact"),
                                      phone=target.get("phone") if active else None,
                                      email=target.get("email") if active else None,
@@ -221,8 +224,8 @@ def save(session, workspace, data, actor, bases=None):
         if kind == "Warehouse":
             raise ValueError("Choose a manager for the facility.")
         row.update(name=staff[row["identity"]]["name"],phone="",email="")
-    if not row["name"] or kind=="Warehouse" and not row["number"]:
-        raise ValueError("Enter a name and a number for warehouses.")
+    if not row["name"]:
+        raise ValueError("Enter a warehouse name." if kind=="Warehouse" else "Enter a business name.")
     for key,allowed in (("assignments",assignments),("associates",people),("services",set(SERVICES))):
         links = data.get(key,[])
         if (not isinstance(links,list) or any(not isinstance(v,str) or v not in allowed or v == identifier for v in links)
@@ -232,6 +235,9 @@ def save(session, workspace, data, actor, bases=None):
             raise ValueError("Choose only active employees, active teams or current contacts for "+key+".")
         row[key] = links
     if kind == "Warehouse":
+        if any(key.startswith("t") and key not in (old or {}).get("assignments", [])
+               for key in row["assignments"]):
+            raise ValueError("Assign individual technicians to a warehouse.")
         contacts = [*row["associates"], *([row["manager"]] if row["manager"] else [])]
         if len({person_key(key, items) for key in contacts}) != len(contacts):
             raise ValueError("Choose each person only once across the manager and associates.")
@@ -276,7 +282,7 @@ def save(session, workspace, data, actor, bases=None):
     for other in items.values():
         if not row["active"] or not other["active"] or other["id"]==identifier or other["kind"]!=kind:
             continue
-        if kind=="Warehouse" and other["number"].casefold()==row["number"].casefold():
+        if kind=="Warehouse" and row["number"] and other["number"].casefold()==row["number"].casefold():
             raise TerritoryConflict("This warehouse number is already in use.")
         if (kind=="RMT" and other["coverage"]==row["coverage"]=="Primary" and overlaps(row,other)
                 and (not row["services"] or not other["services"] or set(row["services"]).intersection(other["services"]))

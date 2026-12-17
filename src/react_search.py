@@ -39,8 +39,8 @@ def search(session, workspace, slug, enabled, query):
         for kind in ("Warehouse","RMT","Contact"):
             collect(kind,"Employees",f"""
                 select r->>'id' as id,
-                    case when r->>'kind'='Warehouse' then r->>'number' else coalesce(e.full_name,r->>'name') end as title,
-                    concat_ws(' · ',case when r->>'kind'='Warehouse' then r->>'name' end,
+                    case when r->>'kind'='Warehouse' then coalesce(nullif(r->>'number',''),r->>'name') else coalesce(e.full_name,r->>'name') end as title,
+                    concat_ws(' · ',case when r->>'kind'='Warehouse' and r->>'number'<>'' then r->>'name' end,
                         nullif(r->>'area',''),nullif(r->>'role',''),nullif(r->>'phone',''),nullif(r->>'email','')) as subtitle
                 from (select case when metadata_key like :prefix then cast(metadata_value as jsonb) end as r
                       from public.app_metadata where metadata_key like :prefix) entries
