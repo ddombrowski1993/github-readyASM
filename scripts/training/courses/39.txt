@@ -1,0 +1,20 @@
+Daily Dashboard, Search and Undo
+Find a store, investigate schedule exceptions and restore a reviewed change in the current workspace.
+# Start with the dashboard
+intro|Start the day by checking the right area, finding today's scheduled work and reviewing possible conflicts. We'll also practice undo in an isolated workspace.
+open|Choose Dashboard. Verify the workspace at the top. An empty workspace may show setup guidance. This area already has active records.|reveal|~400|+b:Dashboard|?l:Workspace|?h:Operations overview
+active|Select Active PMT runs to see the plans behind the count. Search those records for Winter. Check the dates before choosing a plan.|+c:button.stat:has-text("Active PMT runs")|#c:[placeholder="Find dashboard records…"]=>Winter|+b:Search records|?r:Lake PMT Winter
+health|Close the records. In Operational details, select Schedule health and choose Duplicate open stops. Compare the owner, service, location and date before removing anything.|+b:Close records|+b:Schedule health|=l:Dashboard list=>Duplicate open stops
+check|Look for inactive stores still on a schedule. Investigate any matches with the team responsible for that service.|=l:Dashboard list=>Inactive stores scheduled
+snapshot|Under Equipment work orders, check the snapshot date and explore workload. These figures can be older than today's schedule.|?l:Equipment snapshot|+b:Explore equipment workload|?b:Reset reporting filters
+# Find a specific record
+search|Use Search Field Planner at the top. You can also press Control K, or Command K on a Mac. Enter a store number.|+b:Search Field Planner|#c:input[role=combobox]=>4101
+store|Choose the Store result. Check the address and number. Searching for a record doesn't change it or grant editing rights.|+c:[role=option]:has(small:text-is("Store")):has-text("4101")|?t:Edit store details
+today|Return to Dashboard and choose Today. Check the service and team against your dispatch information. This practice visit was entered in error.|+b:Dashboard|+b:Today|?b:Review removal
+# Review and reverse a change
+preview|Choose Review removal. Read the scope carefully. If a visit simply needs another date, review scheduling options before deleting the stop.|+b:Review removal|?l:Type DELETE to confirm
+remove|For this practice correction only, type DELETE and choose Remove reviewed stop. Check the confirmation before leaving the page.|#l:Type DELETE to confirm=>DELETE|+b:Remove reviewed stop|?r:Stop removed
+undo|To restore this stop, open Undo last change. Verify the action and affected records. Some actions restore whole tables. Later edits may be overwritten or block recovery.|+b:Undo last change|?r:Only records changed by this action
+confirm|Proceed only if the review matches the change you intended to reverse. Type UNDO, choose Run undo and wait for confirmation.|#l:Type UNDO to confirm=>UNDO|+b:Run undo|?r:Restored the reviewed workspace
+verify|Check Today again for the restored stop. If undo isn't available or shows a different action, stop and check with your administrator.|+b:Today|?b:Review removal
+help|Use Help on this page to return to the dashboard instructions. For other tasks, open the full guide and search by topic.|+b:Help on this page

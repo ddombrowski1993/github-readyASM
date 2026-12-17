@@ -1,0 +1,23 @@
+Transferring Stores Between Workspaces
+Preview service effects, send and accept a transfer, then verify ownership and review the handoff history.
+# Confirm authority and scope
+intro|Lake District is handing one store to North Shore. We'll follow both area managers through a practice transfer and check what moves with the store.
+open|Open Stores under Set Up and Maintain. Choose My stores map. Confirm the sending workspace and store number before selecting anything.|reveal|~450|+b:Set Up & Maintain|+b:Stores|+b:My stores map|?b:My Stores
+scope|Choose All Authorized ASM Stores to check existing ownership. Viewing a location here doesn't give you permission to edit another workspace.|+b:All Authorized ASM Stores|#c:[placeholder="Search stores and areas"]=>4101|?r:1 matching
+mode|Return to My Stores. Check Ownership action. Removing a store locally is different from offering it to another area. Sharing requires an authorized group.|+b:My Stores|?l:Ownership action
+selection|Select 4101. Review the totals. Check the selection mode carefully. Selecting stores to keep reverses which locations would leave the area.|+b:Select 4101|?l:Territory totals
+# Send an offer
+pool|Release to Unassigned Stores makes work available for another authorized owner to claim. Use a direct transfer when the receiving area is known.|>l:Ownership action=>Release to Unassigned Stores|?r:These stores will leave
+target|Choose Transfer to Another ASM and select North Shore. Check Retain matching service assignments before requesting a preview.|>l:Ownership action=>Transfer to Another ASM|=l:Receiving ASM=>North Shore|?l:Retain matching service assignments
+preview|Preview the transfer. Review projected counts and the assignment and schedule columns. Matching employees need an active record with the same number and role.|+b:Preview transfer to another asm|?r:Schedules, GPS history
+verify|Teams must match by name and type. Existing schedules, GPS history and prior work stay in the original workspace. Check which service assignments will need attention.|?t:Service assignments|?t:Receiving schedule rows
+send|After reviewing every row, check the acknowledgment and confirm. Pending means the sender still owns the store until the recipient accepts.|+v:I reviewed all|+b:Confirm transfer to another asm|?r:· pending
+# Review the receiving side
+switch|Now we're signed in as the receiving area manager. Check North Shore, open Stores and return to My stores map.|recipient|?l:Workspace|+b:Set Up & Maintain|+b:Stores|+b:My stores map
+incoming|Choose Pending Transfers and open the handoff. Verify the source and store. Decline an incorrect offer instead of accepting it for later correction.|+b:Pending Transfers|+b:Open handoff|?b:Decline transfer
+accept|Choose Accept transfer, then preview acceptance. Verify the matching services again. Ask the sender about any unresolved schedule rows.|+b:Accept transfer|+b:Preview accept transfer|?v:I reviewed all
+save|Check the acknowledgment and confirm acceptance. Look for Accepted before treating North Shore as the new owner.|+v:I reviewed all|+b:Confirm accept transfer|?r:· accepted
+# Verify ownership
+history|Open Transfer history and select the handoff. Review the available reversal option. Later changes can block reversal. Always preview the impact before confirming.|+b:Transfer history|+b:Open handoff|?b:Reverse transfer
+available|Check Unassigned Stores for work available to claim. An accepted transfer belongs to its new owner and should no longer be waiting for a claim.|+b:Unassigned Stores|?r:0 matching
+own|Return to My Stores and locate 4101. Check each service in Areas and Assignments before building new schedules. Coordinate any existing visits with the original owner.|+b:My Stores|?b:Select 4101

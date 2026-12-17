@@ -1,0 +1,21 @@
+Support Contacts and Warehouse Coverage
+Connect a technician with a parts depot and a support contact, verify current coverage and find the warehouse on the map.
+# Add a parts location
+intro|Maya needs parts before a visit. Let's make sure she can find the right warehouse and knows who can help.
+open|Open Employees and Teams under Set Up and Maintain. Choose Support Contacts. Search here before adding a second listing for the same facility.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|+b:Support Contacts|?l:Search support contacts
+add|Choose Add warehouse. Enter the facility name, its unique warehouse number and a business contact. Our practice depot uses fictional details.|+b:Add warehouse|#l:Facility name=>Lake Parts|#l:Warehouse number=>201|#l:Business phone=>555-0111|#l:Business email=>parts@example.test
+address|Add the facility address and city. Check coordinates before using a warehouse on the map. An address alone may leave it unmapped.|#l:Facility address=>24 Sample Quay|#l:Facility city=>Cleveland|#l:Facility state=>OH|#l:Facility ZIP=>44101
+point|We'll enter verified practice coordinates and opening hours. If you use the lookup, review the returned point before saving.|%l:Facility latitude=>41.515|%l:Facility longitude=>-81.672|#l:Business hours=>Weekdays 8 to 4|?b:Look up facility coordinates
+manager|Choose a warehouse manager from the directory. Associates are facility contacts. Assigned technicians and teams are the people this location supports.|=l:Warehouse manager=>Jordan Lane|?r:Associates ·
+link|Expand Assigned technicians and teams. Check Maya and save the warehouse. Verify the warehouse number and name in the directory.|+t:Assigned technicians and teams · 0|+c:label:visible:text-is("Maya Reed · Employee #1")|+b:Save warehouse|?r:Warehouse 201 · Lake Parts
+# Assign support coverage
+rmt|Choose Add RMT. Use Employee identity for a person already in the directory. Choose Avery for this practice assignment.|+b:Add RMT|=l:Employee identity=>Avery Bell
+priority|Check Coverage priority. Specify Primary or Backup. Verify the effective dates if coverage is temporary. Both dates count.|>l:Coverage priority=>Backup|>l:Coverage priority=>Primary|?l:Coverage starts|?l:Coverage ends
+service|Select PMT. Leaving the services unchecked applies coverage to all services. Link Maya directly and save the support record.|+c:fieldset label.checkbox-row:has-text("PMT")|+t:Assigned technicians and teams · 0|+c:label:visible:text-is("Maya Reed · Employee #1")|+b:Save RMT|?r:RMT · Avery Bell
+other|For an independent business contact, choose Add contact and check the role and contact fields. Cancel to leave the directory unchanged.|+b:Add contact|?l:Contact role|+b:Cancel contact edit
+find|Search for Lake Parts. Expand the warehouse and review business hours. Use Edit warehouse for corrections. Check archived records before recreating a missing contact.|#l:Search support contacts=>Lake Parts|+r:Warehouse 201 · Lake Parts|?b:Edit warehouse|?l:Include archived
+# Verify coverage in the field
+employee|Reset filters. Edit Maya in the employee directory and open Support Contacts inside her profile. This view includes current team links as well as direct assignments.|+b:Reset contact filters|+b:Support Contacts|+e:Maya Reed|+c:section.panel:has(button:text-is("Close employee form")) button:text-is("Support Contacts")
+check|Choose PMT. Verify the primary contact and the depot. If coverage overlaps or no primary appears, check service, dates and team membership before calling.|>l:Support service=>PMT|?r:Primary RMT|?r:Lake Parts
+map|Open Areas and Assignments. Turn on Show warehouses. Choose the facility pin to see the warehouse separately from the stores it supports.|+b:Areas & Assignments|+v:Show warehouses|~700|+c:.warehouse-pin
+call|Check the address and business contact before dispatch. A warehouse pin doesn't assign a store or prove that a technician visited the facility.|?c:.leaflet-popup-content:has-text("Lake Parts") a[href^=tel]|?u:Copy address

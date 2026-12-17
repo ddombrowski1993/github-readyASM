@@ -1,0 +1,20 @@
+{
+  "id": "39",
+  "title": "Field Planner — Daily Dashboard, Search and Undo",
+  "description": "Find a store, investigate schedule exceptions and restore a reviewed change in the current workspace.",
+  "duration": 144.333,
+  "chapters": [
+    {
+      "title": "Start with the dashboard",
+      "start": 0.0
+    },
+    {
+      "title": "Find a specific record",
+      "start": 59.417
+    },
+    {
+      "title": "Review and reverse a change",
+      "start": 85.667
+    }
+  ]
+}

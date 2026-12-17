@@ -39,7 +39,7 @@ def verify(app, course):
     with av.open(str(base.with_suffix(".mp4"))) as movie:
         video, = movie.streams.video
         audio, = movie.streams.audio
-        assert (video.name, video.width, video.height, audio.name) == ("h264", 1920, 1080, "aac")
+        assert (video.name, video.codec_context.width, video.codec_context.height, audio.name) == ("h264", 1920, 1080, "aac")
         assert abs(movie.duration / av.time_base - meta["duration"]) < 0.15
         for mark, chapter in zip(movie.chapters(), chapters, strict=True):
             assert mark["metadata"]["title"] == chapter["title"]

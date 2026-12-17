@@ -23,14 +23,14 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 35 · Follow-Ups | Follow-Ups | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:45 | 3.58 | Optional, off by default |
 | 36 · Deferred Work Orders | Deferred Work Orders | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:48 | 3.64 | Optional, off by default |
 | 37 · BET Service Tracker | Brand Enhancement | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:00 | 4.26 | Reviewed |
-| 39 · Daily Dashboard and Recovery | dashboard | Standard | — — — — — — | | | Resume at first unverified stage |
+| 39 · Daily Dashboard, Search and Undo | dashboard | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:24 | 6.24 | Reviewed |
 | 20 · Equipment Reporting | equipment | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 4:05 | 11.98 | Reviewed |
 | 21 · Work Order Analytics | Work Order Analytics | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:27 | 5.02 | Reviewed |
 | 22 · GPS Reporting and Technician Activity | GPS Activity & Store Visits | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:51 | 11.06 | Reviewed |
 | 23 · Report Generation and Downloads | Report generation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:13 | 4.77 | Reviewed |
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
-| 41 · Store Transfers | Stores | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 40 · Support Contacts | Employees | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
+| 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:42 | 6.34 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:53 | 13.47 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
@@ -40,9 +40,9 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 30 · Advanced Equipment Reporting and Performance Analysis | equipment | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 4:07 | 12.46 | Reviewed |
 | 31 · Advanced Work Order Analytics | Work Order Analytics | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:15 | 7.46 | Reviewed |
 | 32 · Advanced GPS Analysis and Schedule Comparisons | GPS Activity & Store Visits | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:59 | 13.33 | Reviewed |
-| 33 · Custom Reports | Report generation | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 33 · Custom Reports and Export Configuration | Report generation | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:16 | 8.62 | Reviewed |
 | 25 · Manager Tools and Managed Workspaces | Manager tools | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:35 | 6.28 | Reviewed |
-| 34 · Organizational Performance | Manager tools | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 34 · Organizational Performance and Manager Reporting | Manager tools | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:23 | 7.41 | Reviewed |
 | 26 · Administration and User Account Management | Admin controls | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:55 | 6.40 | Reviewed |
 | 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 1:57 | 3.79 | Reviewed |
 | 38 · Workspace Settings and Backup Review | Settings | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 4.91 | Reviewed |
@@ -55,3 +55,43 @@ Use the [production guide](../scripts/training/README.md) and the existing priva
 ## Scope and limits
 
 The private test fixture explicitly enables Follow-Ups and Deferred Work Orders. They are disabled by default and remain hidden wherever disabled. No production flags were read or changed. The Lake District data and weather observations are fictional. The real client processes the inputs. Browser checks use Chromium at 1440 pixels and touch emulation at 390 pixels. Physical phones, production throughput and subjective listener feedback are outside these checks.
+
+## Coverage audit
+
+The [catalog](training-library.md) lists every video, chapter, duration, file size and Help location. Review a standard workflow first. For a particular option, use the chapter buttons or search the written guide. The register includes 25 standard and 16 advanced recordings. Each account sees the subset permitted for its role and enabled modules.
+
+| Where to start | Lessons | What to check |
+|---|---|---|
+| Dashboard, search and recovery | 01, 39 | Verify the area and review affected records before undo. Different changes have different recovery scopes. |
+| Set Up & Maintain | 02–05, 12–14, 40–41 | Check employee identity, coverage dates, assignments and map layers. The scenario lesson remains 05. Store ownership, technical assignments and warehouse contacts are separate. |
+| Schedule Planning | 06–11, 15–17 | Follow draft, publication, history, change review and carryover. Use 09 for published downloads and 17 or 33 for Excel options. |
+| Daily Operations | 18–19, 37 | Attendance is separate from payroll. Weather does not reschedule visits. The service tracker records completion separately from BET planning. |
+| Additional Tools | 24, 28, 35–36 | Site visit findings, vendor coverage, dated follow-ups and deferred repairs have different records and queues. |
+| Reports & Analytics | 20–23, 30–33 | Check the source period, assignment basis and units before comparing totals. Lessons 22 and 32 use the manager import controls. |
+| Administration | 25–27, 29, 34, 38 | Check the reporting relationship, account permissions and global availability separately. Workspace Settings requires an administrator. My Profile is personal. |
+| Help & How To | 29, 39 | Use the full library or contextual help. Written guidance and the manager playbook remain available within their existing permissions. |
+
+### Evidence from the practice files
+
+- Equipment reporting used six orders. Excluding one cancellation gave three of five eligible orders complete on February 15 and four of five on February 22. Store 4101's workbook shows the ice maker order 51002 closed in the newer extract. The manager comparison used a separate January 31 snapshot with one of two closed at North Shore and two of two at Lake District.
+- The daily changes export identifies WO-801 as newly completed. The filtered file also contains WO-802, which was already closed. The default category view is limited to planned maintenance. Switch to All work types to include the example's other tickets.
+- The vehicle file shows three arrivals, two returns and 150 measured minutes at 4101. No records were supplied for January 13. Missing coverage cannot establish a missed service. Distances and observed spans cannot establish payroll hours. Current assignment may be used when historical ownership is unavailable.
+- The January schedule detail has three visits for Maya. Expanding through February gives five. The custom full-team workbook includes four columns and the full preset includes ten. Report packages select sections separately. The weekly PM import is a different workflow from Equipment Reporting.
+- The account demonstration uses public registration for a fictional user. Administrators review roles, manager links and login status separately. There is no self-service password change on the profile form. Account suspension retains the record. A workspace wipe does not serve as a way to remove logins.
+- Transfer offers require enrolled workspaces. Enabling Stores alone does not enroll an owner. The sender retains ownership until acceptance. The recording shows pending and accepted states under two different fictional users. It leaves reversal at review. The backup lesson stops at restore preview. Neither exercise changes any production setting.
+
+### Boundaries
+
+No enabled sidebar area identified in the audit lacks an instructional path. Follow-Ups and Deferred Work Orders remain conditional. There is no lesson for deploying infrastructure, supplying real credentials or running destructive administrative maintenance. The lessons explain safeguards for those controls. The recordings do not execute a workspace wipe, permanent account deletion or global bulk activation. Verify availability in the current workspace before following a conditional workflow.
+
+The 24 new lessons use separate disposable sessions with a recurring fictional roster. Each session illustrates a separate task. Equipment totals and assignments can differ between lessons. Forecast values are test observations processed by the application. No private GPS history, actual employee home locations or operational exports were used.
+
+### Verification record
+
+The complete static library occupies 294.06 MB including posters and captions. The 24 new sets account for 162.72 MB. Files stay on the current static delivery path. Opening Help does not fetch the videos, and expanding a lesson does not start playback. The application requires no live speech service.
+
+The media audit compared every script with the English WebVTT words, verified monotonic cue timing, checked every chapter against the MP4 chapter clock, and verified H.264 video at 1920 × 1080, AAC audio and 960 × 540 posters. The 24 new recordings use the revised Kokoro voice. The decoded audio was checked against the source at all 1,206 new caption intervals. Minimum correlation exceeded 0.991. Overall RMS levels ranged from −20.89 to −20.50 dBFS. Review included a decoded frame from each of 397 new narration cues and offline speech recognition at the beginning, middle and last chapter of each new video. These are sampled visual and speech checks. They do not measure subjective listener preference or first-time learner comprehension.
+
+The complete build passed separate accelerated playback to the end of every MP4. The guide, keyboard navigation, optional module controls, all-disabled state, dashboard undo, warehouse contacts and store handoffs passed seven regression tests. Empty and established workspace scheduling journeys passed as well.
+
+All 41 lessons passed in Help at both 1440 px and 390 px with touch emulation. Checks covered byte ranges, no autoplay, speed, mute, volume, pause, full screen, caption counts, all chapters, search and contextual Help. A separate access check confirmed role-based visibility and removal of disabled lessons.

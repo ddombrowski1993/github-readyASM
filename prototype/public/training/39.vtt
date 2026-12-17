@@ -1,0 +1,163 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.541 position:66% size:66%
+Start the day by checking the right
+area,
+
+00:00:02.541 --> 00:00:06.429 position:66% size:66%
+finding today's scheduled work and
+reviewing possible conflicts.
+
+00:00:06.669 --> 00:00:09.869 position:66% size:66%
+We'll also practice undo in an isolated
+workspace.
+
+00:00:11.125 --> 00:00:12.266 position:66% size:66%
+Choose Dashboard.
+
+00:00:12.506 --> 00:00:14.394 position:66% size:66%
+Verify the workspace at the top.
+
+00:00:14.634 --> 00:00:17.258 position:66% size:66%
+An empty workspace may show setup
+guidance.
+
+00:00:17.498 --> 00:00:19.718 position:66% size:66%
+This area already has active records.
+
+00:00:21.000 --> 00:00:25.224 position:66% size:66%
+Select Active PMT runs to see the plans
+behind the count.
+
+00:00:25.464 --> 00:00:27.224 position:66% size:66%
+Search those records for Winter.
+
+00:00:27.464 --> 00:00:29.520 position:66% size:66%
+Check the dates before choosing a plan.
+
+00:00:30.792 --> 00:00:31.902 position:66% size:66%
+Close the records.
+
+00:00:32.142 --> 00:00:35.056 position:66% size:66%
+In Operational details, select Schedule
+health
+
+00:00:35.056 --> 00:00:37.497 position:66% size:66%
+and choose Duplicate open stops.
+
+00:00:37.737 --> 00:00:42.174 position:66% size:66%
+Compare the owner, service, location and
+date before removing anything.
+
+00:00:43.458 --> 00:00:46.095 position:66% size:66%
+Look for inactive stores still on a
+schedule.
+
+00:00:46.335 --> 00:00:50.346 position:66% size:66%
+Investigate any matches with the team
+responsible for that service.
+
+00:00:51.625 --> 00:00:53.678 position:66% size:66%
+Under Equipment work orders, check the
+
+00:00:53.678 --> 00:00:56.038 position:66% size:66%
+snapshot date and explore workload.
+
+00:00:56.278 --> 00:00:58.905 position:66% size:66%
+These figures can be older than today's
+schedule.
+
+00:01:00.167 --> 00:01:02.115 position:66% size:66%
+Use Search Field Planner at the top.
+
+00:01:02.355 --> 00:01:05.854 position:66% size:66%
+You can also press Control K, or Command
+K on a Mac.
+
+00:01:06.094 --> 00:01:07.247 position:66% size:66%
+Enter a store number.
+
+00:01:08.500 --> 00:01:09.932 position:66% size:66%
+Choose the Store result.
+
+00:01:10.172 --> 00:01:11.705 position:66% size:66%
+Check the address and number.
+
+00:01:11.945 --> 00:01:15.615 position:66% size:66%
+Searching for a record doesn't change it
+or grant editing rights.
+
+00:01:16.875 --> 00:01:18.879 position:66% size:66%
+Return to Dashboard and choose Today.
+
+00:01:19.119 --> 00:01:22.632 position:66% size:66%
+Check the service and team against your
+dispatch information.
+
+00:01:22.872 --> 00:01:25.150 position:66% size:66%
+This practice visit was entered in
+error.
+
+00:01:26.417 --> 00:01:27.789 position:66% size:66%
+Choose Review removal.
+
+00:01:28.029 --> 00:01:29.474 position:66% size:66%
+Read the scope carefully.
+
+00:01:29.714 --> 00:01:31.910 position:66% size:66%
+If a visit simply needs another date,
+
+00:01:31.910 --> 00:01:34.984 position:66% size:66%
+review scheduling options before
+deleting the stop.
+
+00:01:36.250 --> 00:01:38.628 position:66% size:66%
+For this practice correction only, type
+
+00:01:38.628 --> 00:01:41.059 position:66% size:66%
+DELETE and choose Remove reviewed stop.
+
+00:01:41.299 --> 00:01:44.049 position:66% size:66%
+Check the confirmation before leaving
+the page.
+
+00:01:45.333 --> 00:01:48.238 position:66% size:66%
+To restore this stop, open Undo last
+change.
+
+00:01:48.478 --> 00:01:51.038 position:66% size:66%
+Verify the action and affected records.
+
+00:01:51.278 --> 00:01:53.386 position:66% size:66%
+Some actions restore whole tables.
+
+00:01:53.626 --> 00:01:56.717 position:66% size:66%
+Later edits may be overwritten or block
+recovery.
+
+00:01:58.000 --> 00:02:02.106 position:66% size:66%
+Proceed only if the review matches the
+change you intended to reverse.
+
+00:02:02.346 --> 00:02:05.786 position:66% size:66%
+Type UNDO, choose Run undo and wait for
+confirmation.
+
+00:02:07.042 --> 00:02:09.355 position:66% size:66%
+Check Today again for the restored stop.
+
+00:02:09.595 --> 00:02:12.254 position:66% size:66%
+If undo isn't available or shows a
+different
+
+00:02:12.254 --> 00:02:15.126 position:66% size:66%
+action, stop and check with your
+administrator.
+
+00:02:16.417 --> 00:02:19.937 position:66% size:66%
+Use Help on this page to return to the
+dashboard instructions.
+
+00:02:20.177 --> 00:02:23.821 position:66% size:66%
+For other tasks, open the full guide and
+search by topic.

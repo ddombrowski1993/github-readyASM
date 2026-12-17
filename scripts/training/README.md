@@ -6,7 +6,7 @@ The original Piper scripts and lessons are preserved. For historical captures us
 
 ## Local dependencies
 
-Use the repository's Python test environment, the React production build, Playwright Chromium, PostgreSQL test binaries and an H.264-capable Chromium for playback. Install kokoro-onnx 0.6.1, imageio-ffmpeg, Pillow and PyAV in an isolated production environment. For optional speech recognition use faster-whisper with a local English model. Use a fresh folder for each recording session and keep all voice weights, downloaded workbooks, frames and audio caches out of Git.
+Use the repository's Python test environment, the React production build, Playwright Chromium, PostgreSQL test binaries and an H.264-capable Chromium for playback. Install kokoro-onnx 0.6.1, imageio-ffmpeg, Pillow and PyAV 19 in an isolated production environment. For optional speech recognition use faster-whisper with a local English model. Use a fresh folder for each recording session and keep all voice weights, downloaded workbooks, frames and audio caches out of Git.
 
 Download [Kokoro ONNX model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) into KOKORO_MODELS. Check SHA-256 before use.
 
@@ -24,13 +24,19 @@ export PYTHONPATH="$PWD/tests${PYTHONPATH:+:$PYTHONPATH}"
 export FIELD_PLANNER_DISPOSABLE_POSTGRES=1 FIELD_PLANNER_COURSES=1
 unset FIELD_PLANNER_REACT_TEST_URL FILM_VERIFY FILM_RESUME
 export FIELD_PLANNER_BROWSER_DIST="$PWD/prototype/dist"
-export LESSON=02
+export LESSON=18
 export FILM="$(mktemp -d)"
+python3 scripts/training/prepare.py
+FILM_REHEARSE=1 python3 -m pytest -sq scripts/training/studio.py
 python3 scripts/training/voice.py
 python3 -m pytest -sq scripts/training/studio.py
 python3 scripts/training/render.py "$OUTPUT"
 python3 scripts/training/check.py "$OUTPUT"
 ```
+
+The revised voice is Kokoro af_heart at speed 0.93. Preserve the model hashes and the pronunciation rules in voice.py. The direct.cjs action codes select real controls by role, label, text or CSS. A plus clicks, a question mark highlights, a hash types, a percent fills then blurs, an equals sign selects a partial label and a greater-than sign selects an exact label. An at sign chooses a local file. A dollar sign waits for the resulting download. For a later upload of the same file, give the download a fixed local filename after the arrow.
+
+The demo data comes from seed.py and operations.py. The database is recreated by the temporary test fixture. The fictitious account switch for lesson 41 stays behind the title card. Lesson 26 generates random values in password fields. Never export raw browser state, cookies, credentials or capture folders. For a new course, register its number, parent, level and any additional required feature in prototype/src/trainingCatalog.json and update the independent expected order in playback.cjs.
 
 Keep the same FILM folder after an interruption. Set FILM_RESUME to the failed cue key to replay prior actions against a fresh test fixture and capture from there. If a previous action or locator changes, restart at the first affected cue. Rendering reuses the saved timeline. Inspect the decoded contact sheet and caption intervals, listen to samples and check the result for authentication screens, private data and unexpected overlays. The checksum and alignment tests cannot judge teaching quality. For the introduction, publish the verified 01 assets and metadata using the existing setup filename and id to keep old direct links working.
 
@@ -41,9 +47,13 @@ Run the two repeatable setup journeys against the built client with the same dis
 ```bash
 python3 -m pytest -sq scripts/training/journey.py
 unset LESSON FILM_RESUME
-export FILM_VERIFY=1 FILM_COUNT=17
+unset FILM_ONLY FILM_ORDER FILM_ACCESS_ONLY
+python3 scripts/training/verify_catalog.py prototype
+export FILM_VERIFY=1
 python3 -m pytest -sq scripts/training/studio.py
 ```
+
+The catalog check compares scripts with delivered captions and embedded MP4 chapters, checks branding, metadata, audio and video formats, dimensions and poster sizes. It requires no recording cache. A complete playback run also exercises User, Manager and Admin visibility and disables selected optional modules only in its own disposable fixture. FILM_ACCESS_ONLY=1 isolates that last check.
 
 The playback test checks 1440 px desktop and 390 px emulated touch, caption counts against the served VTT, playback settings, every chapter, byte ranges, search, contextual help and end playback. Set FILM_FULL=1 for accelerated playback from beginning to end on desktop. Use FILM_ONLY with comma-separated numbers only for interim checks. With ASR_MODEL set, use listen.py with the client source folder and lesson numbers for additional offline speech checks.
 

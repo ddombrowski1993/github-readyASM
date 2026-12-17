@@ -1,0 +1,25 @@
+Organizational Performance and Manager Reporting
+Compare two managed areas, check monthly store coverage and explain a weighted equipment completion rate.
+# Compare areas consistently
+intro|North Shore and Lake District have different workloads. Let's check how each measure counts their work before comparing results.
+open|Open Administration and Manager Tools. Check Reporting manager. All managed areas covers the accounts you can oversee and excludes your own workspace.|reveal|~450|+b:Administration|+b:Manager Tools|?l:Reporting manager
+counts|Review active stores and employees. The cards count shared identifiers once. Adding separate area totals can double count a person who works in both areas.|?r:Active stores · managed areas only|?t:Active employee records
+column|In Managed area comparison, choose PMT progress. Sort by most unfinished. Check the scheduled workload before comparing the number remaining.|>l:Comparison columns=>PMT progress|>l:Area ranking=>Most unfinished
+services|Choose Field teams to review Brand Enhancement and Calibration. Their service counts and reporting windows differ from the monthly PMT columns.|>l:Comparison columns=>Field teams|?h:Managed area comparison
+health|Switch to Schedule health. Look for inactive stores, duplicate stops and missing home locations that may affect schedule quality.|>l:Comparison columns=>Schedule health|$b:Download Managed area comparison as Excel
+# Distinguish visits from locations
+trend|Expand Monthly PMT store coverage. Set Coverage through to January. Read the selected month's stores and scheduled visits separately.|+t:Monthly PMT store coverage|%l:Coverage through=>2027-01|?r:Stores with completion
+month|Move to February. Each numbered store counts once per month. One recorded completion can cover the location even when another visit remains unfinished.|%l:Coverage through=>2027-02|?r:Stores with both completed and unfinished visits
+# Follow the reporting hierarchy
+load|Open Compare equipment snapshots. Use January thirty first in the first half cycle. Confirm both areas have source records for that date.|+b:Compare equipment snapshots|=l:Snapshot date and cycle=>2027-01-31|?r:Source snapshots
+eligibility|Read the duplicate count and check for conflicting ticket numbers. Identical copies count once. Conflicting versions are excluded and need source review.|?r:matching copies|?r:Eligible completion
+combined|The combined benchmark here is three closed orders out of four eligible, or seventy five percent. Use total closed divided by total eligible even when the two areas have different sizes.|?c:.equipment-counts
+director|Select Great Lakes. Each regional service manager appears separately. Compare open counts with the eligible volume. A small denominator makes each ticket matter more.|+c:.equipment-rank:has-text("Great Lakes")|?l:Compare equipment by
+region|Choose North Region and then North Shore to move from the regional manager to the area manager and the reported assignee.|+c:.equipment-rank:has-text("North Region")|+c:.equipment-rank:has-text("North Shore")|?c:.equipment-rank:has-text("Kai Morgan")
+tech|Select Kai to check the equipment category. One open order in a small group can explain a large percentage gap. Verify the ticket before assigning more work.|+c:.equipment-rank:has-text("Kai Morgan")|?l:Equipment ranking
+all|Clear equipment scope and compare by Assignee. Sort by lowest completion. Check for shared names and vendor queues before treating a row as a technician evaluation.|+b:Clear equipment scope|>l:Compare equipment by=>Assignee|>l:Equipment ranking=>Lowest completion
+sources|Expand Source snapshots. Check both workspace names, cycle and date. Open a source for full details if an area appears to be missing work.|+r:Source snapshots ·|?c:.managed-equipment details button
+# Prepare the management review
+export|Download Managed equipment performance as Excel. Keep the date and grouping with your findings. The report reflects the selected evidence.|$b:Download Managed equipment performance as Excel
+period|For the broader operations report, choose Manager roll up report. Select January through February. Verify that the managed scope is still selected.|+b:Manager roll-up report|>l:Date range=>Custom Date Range|%l:Start=>2027-01-01|%l:End=>2027-02-28|?l:Report scope
+report|Generate the report and download the PDF. Keep monthly schedule results distinct from point in time equipment completion. Agree on the specific exceptions each manager will check.|+b:Generate report|$b:Download PDF

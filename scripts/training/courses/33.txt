@@ -1,0 +1,26 @@
+Custom Reports and Export Configuration
+Import weekly PM results, build a focused report package and save separate Excel column preferences for a published schedule.
+# Validate a weekly source
+intro|A supervisor wants a weekly completion report and a smaller schedule workbook. We'll build both and check which settings carry over.
+open|Open Generate Reports under Reports and Analytics. Confirm the workspace. If you have a managed view, keep this upload in the area that owns the records.|reveal|~450|+b:Reports & Analytics|+b:Generate Reports|?h:Generate an operations report
+upload|Expand Upload weekly PM report. Enter the week ending January fifteenth. Choose the completion file with technician, ticket, store and status columns.|+t:Upload weekly PM report|%l:Week ending=>2027-01-15|@l:Weekly PM workbook=>Weekly.csv
+preview|Preview the import. Inspect the detected columns, matches and any skipped rows. Fix unexpected matches before confirming.|+b:Preview PM import|?l:Confirm importing matched PM work orders
+commit|Confirm and choose Import PM report. Check the created and updated counts. Repeating a matching import can update existing records.|+l:Confirm importing matched PM work orders|+b:Import PM report|?r:Imported 3 rows
+# Build a focused package
+preset|Choose the PM Weekly Completion template. Review the report type and suggested date range. A preset may point to the current week.|>l:Report template=>PM Weekly Completion|?l:Report type|?l:PM upload week
+week|Choose Custom Date Range. Enter the dates for this review and match the upload week to the saved extract.|>l:Date range=>Custom Date Range|%l:Start=>2027-01-09|%l:End=>2027-01-15|%l:PM upload week=>2027-01-15
+run|Generate the report. Check its scope and review Key findings. Use a section's PDF button for an individual brief.|+b:Generate report|?h:Key findings|$b:Download Key findings as PDF
+full|Under Report downloads, use Download Full Report Excel for a complete package. This includes more than the detail table currently on screen.|?h:Report downloads|$b:Download Full Report Excel
+custom|Choose Customize Report and Clear All. Select only Summary metrics and Key findings. Check the section count before downloading.|+b:Customize Report|+b:Clear All|+l:Summary metrics|+l:Key findings
+remember|Check Remember My Selection and download the selected reports as a PDF. Saved choices help repeat the same review. They don't freeze the data.|+l:Remember My Selection|$b:Download selected reports as PDF
+# Change the scope
+other|Return to the builder and select Schedule Completion. Set January through February. This broader range can include visits outside the weekly report.|+b:Cancel|>l:Report type=>Schedule Completion|>l:Date range=>Custom Date Range|%l:Start=>2027-01-01|%l:End=>2027-02-28
+employee|Choose PMT and select Maya. Generate a fresh preview. Select Schedule Detail and verify dates and store numbers for that technician.|=l:Work group=>PMT|=l:Employee=>Maya Reed|+b:Generate report|=l:Detail table=>Schedule Detail
+table|Use the table's Excel button to keep just this detail. Verify the resulting workbook before passing it to the recipient.|$b:Download Schedule Detail as Excel
+snapshot|For equipment, open Equipment Reporting and verify the snapshot date and cycle. Choose the area manager scope before exporting a chart's supporting data.|+b:Open Equipment Reporting|?l:Reporting cycle|?l:Snapshot|=l:ASM=>Area Manager
+chart|The Excel control for a chart exports its underlying figures. Check the release months. The schedule's date range doesn't set these months.|?h:Work order completion by release month|$b:Download Work order completion by release month as Excel
+# Save a schedule layout
+schedule|For individual schedule columns, open PMT Scheduler, choose Download Schedule and select the published winter plan.|+b:Schedule Planning|+b:PMT Scheduler|+b:Download Schedule|=l:New or updated schedule=>Lake PMT Winter
+columns|Open Download Full Team Excel. Compare Full Schedule with Basic Schedule. Start with Basic and add one extra field. Limited selections omit route images.|+b:Download Full Team Excel|+b:Full Schedule|+b:Basic Schedule|+c:.excel-fields input:not(:checked)
+persist|Choose Remember My Selection and download Excel. This preference is separate from report sections. Neither changes a scheduled stop.|+l:Remember My Selection|$b:Download Excel
+restore|Reopen the dialog to check the saved fields. To reset them, choose Full Schedule, clear Remember My Selection and download again.|+b:Download Full Team Excel|?l:Remember My Selection|+b:Full Schedule|+l:Remember My Selection|$b:Download Excel=>Full.xlsx

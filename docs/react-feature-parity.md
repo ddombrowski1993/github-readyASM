@@ -628,3 +628,22 @@ The dashboard again offers service selection in a multi-service workspace withou
 Four isolated checks passed against the rebuilt client. They covered setup navigation, [matching PMT inputs and outputs](usability.md#follow-up-comparison-with-the-original-client) across two builds, and publication through Excel export in empty and 426-store workspaces. The frontend comparison used the same API and scheduling logic for both builds. It covered one- and two-month recommended cycles.
 
 All 17 lessons passed another Help playback run at 1440 and 390 pixels. The 51 delivered MP4, JPEG and VTT files matched the reviewed copies byte for byte. The recording checker accepts both the numbered introduction during production and its published setup filename. A fresh decode of the published introduction matched the original mix across all 71 caption intervals. On narrow screens, use full screen in landscape to read dense map and schedule labels.
+
+## December 16, 2026 · Operations and reporting training
+
+The [complete chapter index](training-library.md) and [production tracker and coverage audit](training-verification.md) extend the 17-lesson revision with 24 recordings. All original identifiers and recordings are preserved. The additional Help catalog uses the existing page permissions and module switches. It filters by title, description, number, chapter and level, and supplies contextual lessons without adding operational access. Written Help and the manager playbook retain their own links.
+
+### Observations from the walkthroughs
+
+- Several workflows cross pages. Weekly PM files go to Generate Reports. Equipment snapshots go to Equipment Reporting. Work Order Analytics compares ticket uploads. The category breakdown starts on Planned Maintenance, so a valid ticket can disappear until the user changes the work type. Lessons 20–23 and 30–33 show how to check the active scope.
+- Scheduled visits, completed stores and eligible work orders use different denominators. Missing data and unknown completion credit require separate review. The GPS comparison can use current assignment as a fallback. Its coverage warnings matter when a report only covers part of a month.
+- A workspace claim, a store transfer and a technician assignment change different relationships. Transfers require sharing group enrollment. The two owners in lesson 41 use an isolated group. The website role screen cannot register a new user. Lesson 26 shows registration at sign-in. Lesson 29 separates personal preferences from administrator Settings.
+- Follow-Ups and Deferred Work Orders use the existing optional module switches. Both were enabled in the test fixture. No production settings or operational data changed.
+
+### Verification
+
+The Vite production build passed with the existing large chunk advisory. The complete static training folder occupies 294,062,774 bytes, including 292,482,010 bytes of MP4. Video data stays out of application JavaScript and PostgreSQL. The Help page requests no training assets on initial load. Browser playback checks include range responses, poster and player behavior, chapter selection, caption loading and playback controls.
+
+All 41 files passed the script, caption, embedded chapter and codec audit. A separate accelerated Chromium playback run reached the end of every file. Role and module visibility passed in an independent disposable session. Seven isolated regressions passed for the guide, keyboard navigation, module controls, disabled modules, dashboard undo, support contacts and transfers. Both scheduling journeys passed against the final build, including the established and empty workspaces. Physical devices, production startup and network bandwidth were not measured.
+
+The final Help run passed for every lesson at 1440 px and 390 px with touch emulation. It checked lazy loading, pause, speed, volume, mute, full screen, every chapter, caption counts and playback to the end after seeking. All 157 chapter markers and 1,967 caption cues match the delivery files. The two player sizes ran against the same final build.

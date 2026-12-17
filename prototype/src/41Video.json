@@ -1,0 +1,24 @@
+{
+  "id": "41",
+  "title": "Field Planner — Transferring Stores Between Workspaces",
+  "description": "Preview service effects, send and accept a transfer, then verify ownership and review the handoff history.",
+  "duration": 176.125,
+  "chapters": [
+    {
+      "title": "Confirm authority and scope",
+      "start": 0.0
+    },
+    {
+      "title": "Send an offer",
+      "start": 51.583
+    },
+    {
+      "title": "Review the receiving side",
+      "start": 103.75
+    },
+    {
+      "title": "Verify ownership",
+      "start": 142.042
+    }
+  ]
+}
