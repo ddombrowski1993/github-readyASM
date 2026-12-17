@@ -1,0 +1,24 @@
+{
+  "id": "23",
+  "title": "Field Planner — Report Generation and Downloads",
+  "description": "Generate a PMT schedule report for one employee, check the preview and download Excel, PDF and detail CSV.",
+  "duration": 133.333,
+  "chapters": [
+    {
+      "title": "Choose the question",
+      "start": 0.0
+    },
+    {
+      "title": "Limit the audience",
+      "start": 38.625
+    },
+    {
+      "title": "Read the preview",
+      "start": 66.625
+    },
+    {
+      "title": "Choose a format",
+      "start": 89.958
+    }
+  ]
+}

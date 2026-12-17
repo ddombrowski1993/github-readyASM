@@ -1,0 +1,21 @@
+Work Order Analytics
+Validate an Excel upload, isolate work by technician and store, and export a focused investigation.
+# Load the source
+intro|Which open repairs need a call today? Work Order Analytics follows individual tickets. Equipment Reporting focuses on preventive maintenance performance.
+open|Open Reports and Analytics and choose Work Order Analytics. Check the workspace before importing a file.|reveal|~500|+b:Reports & Analytics|+b:Work Order Analytics
+upload|Expand Upload work-order workbook. Choose the Excel extract for the period you want to investigate. Our first file covers January.|+r:Upload work-order workbook|@l:Work-order Excel file=>January.xlsx
+validate|Validate the file. Check the selected worksheet, work order numbers and status fields. A repeated number may represent additional rows for one ticket.|+b:Validate work-order workbook|?r:Previewing 5 of 5
+save|When the preview matches the source, import and compare. A first upload creates a baseline. Later uploads can show changes relative to it.|+b:Import and compare work orders|?r:Baseline created
+history|Open Upload history and load the list. Check the filename and upload date. The import date can be later than the period the file covers.|+c:#order-history summary|+b:Load upload history|?r:January.xlsx
+# Understand the current workload
+overview|Choose Overview. Check the total in the current snapshot. A newly closed count compares uploads, so it's different from all completed orders.|+b:Overview|?h:Work order overview|?r:Closed since last upload
+status|Open Status diagnostics to see how source labels are grouped. A status tells you what was reported. A scheduled visit alone doesn't prove completion.|+t:Status diagnostics|?r:Closed Complete
+explore|Find Work Order Explorer. Select Maya as the technician and apply the filters. Check the active selection before using the results.|?h:Work Order Explorer|=l:PM technician=>Maya Reed|+b:Apply filters
+store|Enter 4101 in Store search. Add Cooling in Category search, then apply. Two different tickets at one location deserve a closer look.|#l:Store search=>4101|#l:Category search=>Cooling|+b:Apply filters|?b:View WO-801
+# Investigate one ticket
+openorder|Open the first ticket. Compare its created date, status and description. Time since creation measures age. It isn't time spent working.|+b:View WO-801|?h:Work order WO-801
+closed|Close the detail and open the second ticket. Check who closed it and the recorded duration. Missing minutes don't mean zero work.|+b:Close work order|+b:View WO-802|?h:Work order WO-802
+compare|A completion status and a recorded duration answer separate questions. Check the original record before drawing conclusions about labor or a repeat visit.|?b:Close work order|+b:Close work order
+# Share the exceptions
+export|Export filtered Excel detail. Check the store, technician and ticket numbers in the file before sharing it with the person investigating.|$a:Export filtered Excel detail
+clear|Clear filters to return to the full snapshot. On your next review, compare a newer upload to see whether the open ticket changed.|+b:Clear filters|?h:Work Order Explorer

@@ -1,0 +1,32 @@
+{
+  "id": "20",
+  "title": "Field Planner — Equipment Reporting",
+  "description": "Import equipment records and review completion by technician, release month, equipment type and scheduled store.",
+  "duration": 245.0,
+  "chapters": [
+    {
+      "title": "Import the weekly file",
+      "start": 0.0
+    },
+    {
+      "title": "Read the totals",
+      "start": 50.375
+    },
+    {
+      "title": "Review one technician",
+      "start": 91.375
+    },
+    {
+      "title": "Investigate open orders",
+      "start": 135.833
+    },
+    {
+      "title": "Compare with the schedule",
+      "start": 185.292
+    },
+    {
+      "title": "Share a weekly review",
+      "start": 223.333
+    }
+  ]
+}

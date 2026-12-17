@@ -1,0 +1,32 @@
+Equipment Reporting
+Import equipment records and review completion by technician, release month, equipment type and scheduled store.
+# Import the weekly file
+intro|Three completed work orders don't necessarily mean three completed stores. Let's check what our weekly report really tells us.
+open|Open Reports and Analytics, then Equipment Reporting. For an existing report, choose the reporting cycle and snapshot. Check the date before comparing results.|reveal|~450|+b:Reports & Analytics|+c:button.nav-link[title="Equipment Reporting"]|?l:Reporting cycle|?l:Snapshot
+upload|For new evidence, expand Upload and validate a reporting workbook. Select the source extract. Ours contains six equipment work orders.|+t:Upload and validate a reporting workbook|@c:#equipment-import input[type=file]=>Lake-Review.csv
+validate|Choose Validate workbook. Check the detected cycle, row count, store matches and assignment names. Correct unexpected results in the source before importing.|+b:Validate workbook|?r:Detected cycle|?c:#equipment-import .import-counts
+save|Use the date the data represents. Our extract is current through February fifteenth. Import the snapshot and verify the selection at the top.|%l:As-of date=>2027-02-15|+b:Import snapshot|~1100|?l:Snapshot
+# Read the totals
+scope|Check the reporting scope and the linked schedule. Choose Lake District to limit the review to one area service manager.|=l:ASM=>Lake District|~650|?l:Reporting schedule
+counts|Look at the total, closed complete and outstanding counts together. Accepted and work in progress are open. Cancelled work stays outside the completion calculation.|?t:Total work orders|?t:Closed complete|?t:Outstanding
+rate|Three closed orders out of five eligible orders give us sixty percent. Count the eligible orders before comparing this rate with a different team.|?t:Completion|?h:Reporting coverage
+units|An asset is a piece of equipment. An order is a task. One store can have several tasks, even on the same asset. Use Unique stores for a location count.|?r:Unique stores
+# Review one technician
+tech|Check Technician performance. Active staff filters can omit historical employees. Compare open counts as well as percentages. A small assignment list can make a single order look unusually important.|?h:Technician performance|?c:.rankings button:has-text("Maya Reed")
+select|Select Maya in Overview technician. Her personal results narrow the overview. Some comparison panels still show the whole team for context.|>l:Overview technician=>Maya Reed|~550|?r:Technician selection narrows
+month|Find Work order completion by release month. Compare January with February. These months come from dispatch information in the file, not the date of a planned visit.|?h:Work order completion by release month|?l:Reported technician for release
+release|Review Maya's monthly values. A blank or missing record calls for a source check before you treat the work as unfinished.|?u:Maya Reed,|$b:Download Work order completion by release month as Excel
+# Investigate open orders
+all|Return to all teams before changing questions. Choose Ice Maker under Equipment. Check the outstanding count again.|+b:Back to all teams|~500|>l:Equipment=>Ice Maker|~600|?t:Outstanding
+openwork|Choose Outstanding equipment. Change the population from partially completed stores to all outstanding orders. Otherwise you can miss locations where nothing has been completed.|+b:Outstanding equipment|>l:Analysis population=>All outstanding work orders in reporting scope
+detail|Use the outstanding equipment list to find Maya's open orders. Check the order number, store and status before arranging a visit.|?h:Outstanding equipment work orders|=l:Equipment technician drill-down=>Maya Reed|~600|?r:51002
+store|Open Find a store in Equipment Reporting. Enter 4101, then choose Find equipment store. Check the work orders behind that location's totals.|+t:Find a store in Equipment Reporting|#l:Equipment store number=>4101|+b:Find equipment store|?a:Download Store Excel
+file|Download Store Excel to investigate this one location. Check whether equipment filters are still active before sharing any totals.|$a:Download Store Excel
+# Compare with the schedule
+reset|Clear the filters, check the winter run and choose Schedule and store progress. Here we're asking about published visits.|+b:Back to all teams|~650|?l:Reporting schedule|+b:Schedule & store progress|?l:Schedule source
+scheduled|Choose Maya and January. Check which stores have all eligible work completed. One completed order at a store can still leave other equipment open.|>l:Scheduled technician filter=>Maya Reed|=l:Scheduled month filter=>Jan|?h:Scheduled store details
+missing|Separate partial completion from missing evidence. If the file has no matching work, check the reporting period and store number before calling the visit missed.|?l:Scheduled detail
+jobs|Switch to Outstanding work orders to identify the specific task. Confirm who owns it and whether another visit is needed.|>l:Scheduled detail=>Outstanding work orders|?h:Outstanding work at scheduled stores
+# Share a weekly review
+full|For a broader review, use Download Full Report Excel. Confirm the snapshot and scope. Use the download beside a section when that's all the reader needs.|$b:Download Full Report Excel
+close|Each week, verify the source, compare completion and agree on specific open orders. Check the next snapshot for progress before escalating an exception.|+b:Overview|?l:Snapshot

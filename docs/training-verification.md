@@ -24,10 +24,10 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 36 · Deferred Work Orders | Deferred Work Orders | Standard | — — — — — — | | | Resume at first unverified stage |
 | 37 · BET Service Tracker | Brand Enhancement | Standard | — — — — — — | | | Resume at first unverified stage |
 | 39 · Daily Dashboard and Recovery | dashboard | Standard | — — — — — — | | | Resume at first unverified stage |
-| 20 · Equipment Reporting | equipment | Standard | — — — — — — | | | Resume at first unverified stage |
-| 21 · Work Order Analytics | Work Order Analytics | Standard | — — — — — — | | | Resume at first unverified stage |
+| 20 · Equipment Reporting | equipment | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 4:05 | 11.98 | Reviewed |
+| 21 · Work Order Analytics | Work Order Analytics | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:27 | 5.02 | Reviewed |
 | 22 · GPS Reporting | GPS Activity & Store Visits | Standard | — — — — — — | | | Resume at first unverified stage |
-| 23 · Report Generation | Report generation | Standard | — — — — — — | | | Resume at first unverified stage |
+| 23 · Report Generation and Downloads | Report generation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:13 | 4.77 | Reviewed |
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:53 | 13.47 | Reviewed |

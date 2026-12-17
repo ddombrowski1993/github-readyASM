@@ -37,6 +37,9 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
+| [20 · Equipment Reporting](../prototype/public/training/20.mp4) | Standard | 4:05 | 11.98 | [75](../prototype/public/training/20.vtt) | 0:00 Import the weekly file · 0:50 Read the totals · 1:31 Review one technician · 2:15 Investigate open orders · 3:05 Compare with the schedule · 3:43 Share a weekly review |
+| [21 · Work Order Analytics](../prototype/public/training/21.mp4) | Standard | 2:27 | 5.02 | [46](../prototype/public/training/21.vtt) | 0:00 Load the source · 0:58 Understand the current workload · 1:38 Investigate one ticket · 2:08 Share the exceptions |
+| [23 · Report Generation and Downloads](../prototype/public/training/23.mp4) | Standard | 2:13 | 4.77 | [40](../prototype/public/training/23.vtt) | 0:00 Choose the question · 0:38 Limit the audience · 1:06 Read the preview · 1:29 Choose a format |
 
 ## Advanced Operations
 
@@ -60,6 +63,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 
-**21 videos** · 14 standard · 7 advanced · 50:15 total · 151.63 MB of MP4 files · 913 captions.
+**24 videos** · 17 standard · 7 advanced · 59:00 total · 173.41 MB of MP4 files · 1074 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)
