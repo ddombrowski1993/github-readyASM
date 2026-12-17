@@ -22,6 +22,14 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
         await pause(350)()
       }
     }
+    if(code==='privateSignup')return async()=>{
+      const secret=require('node:crypto').randomUUID()
+      await q('[name=secret_question]').selectOption({index:1})
+      for(const key of ['password','confirmation','secret_answer']){
+        const input=q('input[type=password][name='+key+']')
+        await input.fill(key==='secret_answer'?require('node:crypto').randomUUID():secret)
+      }
+    }
     if(code==='map')return showMap
     if(code==='reveal')return ()=>p.evaluate(()=>slate.style.opacity=0)
     if(code.startsWith('~'))return pause(Number(code.slice(1)))
@@ -35,6 +43,7 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
       case '?':return aim(loc)
       case '+':return click(loc)
       case '=':return aim(loc,async el=>{
+        await el.locator('option').filter({hasText:value}).first().waitFor({state:'attached',timeout:6000})
         const label=await el.evaluate((el,value)=>Array.from(el.options).find(o=>o.label.includes(value))?.label,value)
         if(!label)throw Error('No option matching '+value+' on '+code)
         await el.selectOption({label})
@@ -49,7 +58,7 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
       case '$':return aim(loc,async el=>{
         const [download]=await Promise.all([p.waitForEvent('download',{timeout:30000}),el.click()])
         if(await download.failure())throw Error(await download.failure())
-        await download.saveAs(path.join(process.env.FILM,download.suggestedFilename()))
+        await download.saveAs(path.join(process.env.FILM,value||download.suggestedFilename()))
       })
       default:throw Error(code)}
     }

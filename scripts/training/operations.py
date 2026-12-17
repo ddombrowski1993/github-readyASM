@@ -6,23 +6,34 @@ from seed import prepare
 
 def populate(conn, n, engine, monkeypatch):
     prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34) else 6)
-    if n in (26,27,29,38):
+    if n in (25,26,27,29,34,38):
         conn.exec_driver_sql("""
             alter table public.app_users add column updated_at timestamp, add column street_address text,
                 add column position_title text, add column s_number text, add column city text,
                 add column state text, add column zip_code text, add column secret_question text, add column secret_answer_hash text;
             select setval('public.app_users_id_seq', 5);
         """)
-        if n != 29:
+        if n in (26,27,38):
             conn.exec_driver_sql("update public.app_users set account_role='Admin' where id=4")
     if n in (25,34):
         conn.exec_driver_sql("update public.app_users set account_role='Manager' where id=4")
-        conn.exec_driver_sql("update public.app_users set manager_user_id=4, first_name='North', last_name='Shore' where id=3")
+        conn.exec_driver_sql("update public.app_users set manager_user_id=null, first_name='North', last_name='Shore' where id=3")
+    if n == 34:
+        monkeypatch.setenv("FILM_ROLE", "manager")
+        conn.exec_driver_sql("""
+            update public.app_users set manager_user_id=2,account_role='User' where id in (3,4);
+            update fp_member.equipment_reporting_work_orders set director='Great Lakes', rsm='North Region',
+             asm='North Shore',asm_key='north shore', technician='Kai Morgan', technician_key='kai morgan';
+            update equipment_reporting_work_orders set director='Great Lakes', rsm='Central Region',
+             asm='Lake District',asm_key='lake district',wo=concat('Lake-',wo),status='Closed Complete',raw_status='Closed Complete';
+        """)
     if n in (22,32):
         conn.exec_driver_sql("update public.app_users set account_role='Manager' where id=4")
         conn.exec_driver_sql("update stores set assigned_pmt_employee_id=4 where store_number='4104'")
         from sqlalchemy import text
         conn.execute(text(Path("database_migrations/gps.sql").read_text()))
+    if n == 30:
+        conn.exec_driver_sql("update employees set active=false where id=4")
     if n in (21,31):
         orders()
     if n in (19,25):

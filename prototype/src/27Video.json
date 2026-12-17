@@ -1,0 +1,20 @@
+{
+  "id": "27",
+  "title": "Field Planner — Module and Feature Management",
+  "description": "Find a global switch, check dependencies and verify that a restored tool appears in navigation.",
+  "duration": 117.333,
+  "chapters": [
+    {
+      "title": "Check the global scope",
+      "start": 0.0
+    },
+    {
+      "title": "Hide one tool",
+      "start": 44.292
+    },
+    {
+      "title": "Restore access and check history",
+      "start": 78.208
+    }
+  ]
+}

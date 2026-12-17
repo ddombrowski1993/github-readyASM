@@ -1,0 +1,24 @@
+{
+  "id": "25",
+  "title": "Field Planner — Manager Tools and Managed Workspaces",
+  "description": "Claim an authorized area, compare coverage, inspect published work and generate a management report.",
+  "duration": 155.75,
+  "chapters": [
+    {
+      "title": "Establish the reporting relationship",
+      "start": 0.0
+    },
+    {
+      "title": "Compare areas and open one dashboard",
+      "start": 47.875
+    },
+    {
+      "title": "Review stores and schedules",
+      "start": 86.125
+    },
+    {
+      "title": "Check risk and share a report",
+      "start": 126.25
+    }
+  ]
+}

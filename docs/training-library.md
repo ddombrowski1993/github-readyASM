@@ -61,12 +61,16 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
+| [25 · Manager Tools and Managed Workspaces](../prototype/public/training/25.mp4) | Standard | 2:35 | 6.28 | [47](../prototype/public/training/25.vtt) | 0:00 Establish the reporting relationship · 0:47 Compare areas and open one dashboard · 1:26 Review stores and schedules · 2:06 Check risk and share a report |
+| [26 · Administration and User Account Management](../prototype/public/training/26.mp4) | Standard | 2:55 | 6.40 | [53](../prototype/public/training/26.vtt) | 0:00 Verify the account · 0:45 Choose access and supervision · 1:27 Handle access problems · 2:02 Register a new user |
+| [27 · Module and Feature Management](../prototype/public/training/27.mp4) | Advanced | 1:57 | 3.79 | [36](../prototype/public/training/27.vtt) | 0:00 Check the global scope · 0:44 Hide one tool · 1:18 Restore access and check history |
 
 ## Personal Settings
 
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
+| [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 1:58 | 4.58 | [40](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:48 Adjust your display · 1:22 Choose export preferences |
 
-**28 videos** · 21 standard · 7 advanced · 68:27 total · 195.94 MB of MP4 files · 1250 captions.
+**32 videos** · 24 standard · 8 advanced · 77:54 total · 216.99 MB of MP4 files · 1426 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

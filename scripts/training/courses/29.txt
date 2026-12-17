@@ -1,0 +1,19 @@
+My Profile and Personal Preferences
+Update your work information, adjust the display and choose which fields to keep in a schedule export.
+# Update your account
+intro|Let's set up Field Planner for your workday. Have your staff number and work address ready before you start.
+open|Open the account menu in the top corner. Choose My own profile. This is your website account, separate from the list of field employees.|reveal|~450|+b:Account menu|+b:My own profile|?h:Login information
+login|Check the username and email. These are read only here. For a forgotten password, use the recovery option on the sign in screen.|?l:Username|?l:Email
+identity|We'll update this demonstration profile with a name, job title and staff number. Check the spelling against your records.|#c:[name=first_name]=>Casey|#c:[name=last_name]=>Lake|#c:[name=position_title]=>Planner|#c:[name=s_number]=>S437
+office|Complete the address, including a two letter state and ZIP code. We're using a fictional Cleveland office.|#c:[name=street_address]=>10 Sample Quay|#c:[name=city]=>Cleveland|#c:[name=state]=>OH|#c:[name=zip_code]=>44101
+save|Choose Save profile and check for Profile updated. Editing a job title doesn't grant manager access.|+b:Save profile|?t:Profile updated.
+# Adjust your display
+theme|Try the theme button. Dark mode can help in low light. Use the same control to return to light mode.|+b:Switch to dark mode|~2400|+b:Switch to light mode
+side|Collapse the sidebar to make room for wider tables. Expand it to read the full labels. Your browser can remember navigation preferences.|+b:Collapse sidebar|~1500|+c:button[title="Expand sidebar"]
+maps|Under Set Up and Maintain, open Areas and Assignments. For crowded maps, adjust the size of the store markers independently of zoom.|+b:Set Up & Maintain|+b:Areas & Assignments|map|+b:Increase marker size
+reset|Use Reset marker size to return to the default. This doesn't move the stores or change their assignments.|+b:Reset marker size
+# Choose export preferences
+schedule|If you have a published plan, open PMT Scheduler and choose Download Schedule. Pick the run you need.|+b:Schedule Planning|+b:PMT Scheduler|+b:Download Schedule|=l:New or updated schedule=>Lake PMT Winter
+columns|Open Download Full Team Excel. Basic Schedule gives you a compact set of columns. Choose Full Schedule to restore the complete list.|+b:Download Full Team Excel|+b:Basic Schedule|~1200|+b:Full Schedule
+keep|Check Remember My Selection before downloading if you want to reuse those fields. This preference affects the workbook only.|?l:Remember My Selection|$b:Download Excel
+guide|For more help, open Help and How To. Personal preferences are separate from administrator settings that can affect an entire workspace.|+b:Help & How To

@@ -1,0 +1,23 @@
+Administration and User Account Management
+Review website roles, manager relationships and sign-in status, then follow the separate registration process.
+# Verify the account
+intro|A coordinator needs access to Field Planner. We'll check an existing account first, then show where a new colleague registers.
+open|Sign in as an authorized administrator. Open Administration and choose Admin Controls. Account access lists website users.|reveal|~450|+b:Administration|+b:Admin Controls|?h:Account access
+lookup|Open Login account lookup. Check the username before issuing another account. We're using a fictional login called member.|+t:Login account lookup|#l:Username or email=>member|+b:Check login account|?r:Normalized search
+status|Check for a match, active status and recovery information. Keep these details private. Close the lookup when you've identified the correct person.|?t:Recovery set|+t:Login account lookup
+filter|Find member in Account access. Account details helps verify identity. Manager assignments shows who oversees the workspace.|#c:[placeholder="Find an account…"]=>member|+b:Account details|+b:Manager assignments
+# Choose access and supervision
+role|Return to Access and choose Manage account. A User normally works in their own area. Their login alone doesn't assign any field work.|+b:Access|+b:Manage account|?l:New role
+manager|For an approved supervisor, choose Manager. Managers can review authorized areas. Reserve Admin for global responsibilities such as managing accounts and features.|>l:New role=>Manager|?l:Manager for this user
+assign|Check the reporting manager, then choose Update role. This changes website access. It doesn't change store ownership or anyone's service duties.|=l:Manager for this user=>manager@example.test|+b:Update role|~900|?c:p[role=status]
+person|Open Manager assignment to review the relationship. Remove an existing assignment before using Assign manager to create a different one.|+t:Manager assignment|?b:Remove manager assignment|+t:Manager assignment
+# Handle access problems
+reset|For approved recovery, Temporary password lets an administrator set a replacement after verifying identity. Never include passwords in shared reports or recordings.|?t:Temporary password
+off|To suspend access, expand Account status. Verify the login again, type DISABLE and select Disable user. The account record remains available.|+t:Account status|#l:Type DISABLE to confirm=>DISABLE|+b:Disable user|~1000
+back|With authorization, choose Reactivate user and verify the active status. These controls don't permanently delete a login. Never wipe a workspace to suspend access.|+t:Account status|+b:Reactivate user|~900|?c:p[role=status]
+# Register a new user
+logout|New users register from the sign in screen. We'll sign out of the training account and choose Create an account.|+b:Account menu|+b:Sign out|+b:Create an account
+name|Enter the new user's name, position and staff number. Use accurate work information. All the details here are fictional.|#c:[name=first_name]=>Casey|#c:[name=last_name]=>Lane|#c:[name=position_title]=>Coordinator|#c:[name=s_number]=>S205
+address|Complete the address fields. Then choose a unique username and provide an email address the user can access.|#c:[name=street_address]=>10 Sample Quay|#c:[name=city]=>Cleveland|#c:[name=state]=>OH|#c:[name=zip_code]=>44101|#c:[name=username]=>caseylane|#c:[name=email]=>casey@example.test
+secure|The user sets a private password, confirms it and completes recovery. Keep these answers private. Choose Create account once the information is correct.|privateSignup|+b:Create account
+confirm|Check the new workspace. Registration starts a User account. Use Employees separately for technicians and service roles. Adding an employee doesn't create a login either.|?b:Account menu|?l:Workspace

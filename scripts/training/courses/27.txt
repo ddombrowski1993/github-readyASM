@@ -1,0 +1,17 @@
+Module and Feature Management
+Find a global switch, check dependencies and verify that a restored tool appears in navigation.
+# Check the global scope
+intro|We'll temporarily hide Landscaping in a private practice environment. In normal use, get approval first. These switches apply across accounts and workspaces.
+open|As a global administrator, open Administration and select Admin Controls. Under Module and Feature Management, choose Manage modules.|reveal|~450|+b:Administration|+b:Admin Controls|+b:Manage modules
+counts|Read the total, enabled and disabled counts. The list groups related features together. Changing the status filter narrows this list without changing availability.|?r:total ·|>l:Module status=>Enabled
+depends|Check for a Requires message before making changes. For example, the import tool depends on the PMT scheduler. Enabling a child alone may leave it unavailable.|?r:Requires
+# Hide one tool
+find|Return to All and search for Landscaping. Check the description and current switch before clicking.|>l:Module status=>All|#c:[placeholder="Search modules"]=>Landscaping|?c:[role=switch][aria-label=Landscaping]
+before|Expand Additional Tools to see the current link. We'll keep this group open so we can check the change.|+b:Additional Tools|?b:Landscaping
+off|Click Enabled and wait for Disabled. The link disappears. Existing landscaping records stay in place. Sign in and module management remain protected.|+c:[role=switch][aria-label=Landscaping]|?c:[aria-label=Landscaping][aria-checked=false]
+filter|Filter for Disabled. If a colleague has changed availability, refresh and check the current state before you try again.|>l:Module status=>Disabled|+b:Refresh|?c:[role=switch][aria-label=Landscaping]
+# Restore access and check history
+bulk|Enable All Modules opens a global confirmation. Only confirm if every disabled feature should return. We'll use one switch instead.|?b:Enable All Modules
+restore|Return to All. Click Disabled to restore Landscaping. Check that the switch reads Enabled and the navigation link returns.|>l:Module status=>All|+c:[role=switch][aria-label=Landscaping]|?c:[aria-label=Landscaping][aria-checked=true]
+history|Expand Change history. Check the actor, time, feature and direction of each change. The most recent two hundred changes are available here.|+r:Change history ·|?r:Disabled → Enabled
+check|Open Landscaping again and check that the assignments panel loads. Each person still needs the appropriate workspace permissions to use it.|+b:Landscaping|?h:Landscaping assignments

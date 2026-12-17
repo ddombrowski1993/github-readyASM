@@ -1,0 +1,20 @@
+{
+  "id": "29",
+  "title": "Field Planner — My Profile and Personal Preferences",
+  "description": "Update your work information, adjust the display and choose which fields to keep in a schedule export.",
+  "duration": 118.208,
+  "chapters": [
+    {
+      "title": "Update your account",
+      "start": 0.0
+    },
+    {
+      "title": "Adjust your display",
+      "start": 48.208
+    },
+    {
+      "title": "Choose export preferences",
+      "start": 82.75
+    }
+  ]
+}

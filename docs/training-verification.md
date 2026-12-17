@@ -39,12 +39,12 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 31 · Work Order Investigations | Work Order Analytics | Advanced | — — — — — — | | | Resume at first unverified stage |
 | 32 · GPS Comparisons | GPS Activity & Store Visits | Advanced | — — — — — — | | | Resume at first unverified stage |
 | 33 · Custom Reports | Report generation | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 25 · Managed Workspaces | Manager tools | Standard | — — — — — — | | | Resume at first unverified stage |
+| 25 · Manager Tools and Managed Workspaces | Manager tools | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:35 | 6.28 | Reviewed |
 | 34 · Organizational Performance | Manager tools | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 26 · User Accounts | Admin controls | Standard | — — — — — — | | | Resume at first unverified stage |
-| 27 · Module Management | Admin controls | Advanced | — — — — — — | | | Resume at first unverified stage |
+| 26 · Administration and User Account Management | Admin controls | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:55 | 6.40 | Reviewed |
+| 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 1:57 | 3.79 | Reviewed |
 | 38 · Workspace Settings | Settings | Advanced | — — — — — — | | | Resume at first unverified stage |
-| 29 · My Profile | My profile | Standard | — — — — — — | | | Resume at first unverified stage |
+| 29 · My Profile and Personal Preferences | My profile | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:58 | 4.58 | Reviewed |
 
 ## Resume and evidence
 
