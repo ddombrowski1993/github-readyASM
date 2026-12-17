@@ -31,8 +31,16 @@ const origin = 'http://127.0.0.1:' + port
  await label('First name').fill('Keep this')
  await button('− Collapse Employee Form').click()
  await button('Teams').click()
+ await p.getByText('No teams yet. Choose Add team to get started.').waitFor()
  await button('+ Add team').click()
  await label('Team name').fill('Draft group')
+ assert(await button('Save team').isDisabled())
+ if(user==='member'){
+   await label('Field Technician · PMT').check()
+   assert(await button('Save team').isDisabled())
+   await label('Second PMT · PMT').check()
+   assert(await button('Save team').isEnabled())
+ }
  await button('− Collapse team form').click()
  await button('Employee list').click()
  await button('Teams').click()

@@ -1,5 +1,11 @@
 # Field Planner React feature parity
 
+**Employees & Teams → Teams** starts empty. Only groups created through Add team with at least two distinct active employees appear in the employee directory, its filters and team search. Saving a PMT employee profile no longer creates a team. Workspace metadata identifies deliberate pairings and employee records hold the member links. A team disappears from this directory if active membership falls below two. Saving a pairing replaces the selected employees’ previous team links.
+
+The reset applies to the employee directory. Existing assignment destinations, Calibration area setup, store assignments and published schedules retain their records. No production cleanup or schema migration was run.
+
+The React production build passed. Isolated PostgreSQL and Chromium checks covered the empty state, active roster, minimum membership, stale edits, workspace access, search, imports and exports, employee status, BET destinations, Calibration and support records.
+
 Light streets and full screen also show a red × Exit button directly over the upper-right corner of the street map. Switching to Light streets brings an offscreen map back into view on short screens. The earlier header X remains available. The production build and isolated assignment appearance and BET destination tests passed, including a desktop full-screen click and a phone-sized touch exit with a selected store.
 
 Light streets and full screen have a sticky top-right X that restores the regular street map and preserves selected stores. The street style now changes on the wrapper so Leaflet keeps its positioning and clipping classes. The toolbar follows browser full-screen changes. Escape also closes the expanded view on devices without native full screen.

@@ -1526,7 +1526,7 @@ def employee_teams(request):
 
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return safe_json(list_teams(session))
+        return safe_json(list_teams(session, calibration=request.query_params.get("calibration") == "1"))
 
 
 async def employee_team_write(request):

@@ -1770,7 +1770,8 @@ def test_employee_register_and_managed_exports_match_filters(api_environment):
                 assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
                 filters = {"role": "PMT", "q": "555-0199"}
                 assert [row["full_name"] for row in client.get(path, params=filters).json()["rows"]] == ["Field Technician"]
-                assert client.get(path, params={"team": "Existing BET team"}).json()["total"] == 1
+                assert client.get(path, params={"team": "Existing BET team"}).json()["total"] == 0
+                assert client.get(path).json()["options"]["teams"] == []
                 response = client.get(path, params={**filters, "format": "xlsx"})
                 heading, row = list(load_workbook(BytesIO(response.content)).active.values)
                 assert dict(zip(heading, row))["drop_ship_store"] == "101"
@@ -1907,6 +1908,10 @@ def test_employee_teams_create_edit_and_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
+    seed_bet_destinations(api_environment)
+    with api_environment.begin() as connection:
+        # Even a pre-existing operational destination with multiple people starts outside Teams.
+        connection.exec_driver_sql("update fp_member.employees set team_id=1 where id=4")
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     path = "/api/workspaces/3/employee-teams"
@@ -1916,18 +1921,31 @@ def test_employee_teams_create_edit_and_scope(api_environment):
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
         assert client.post(path.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
         assert client.post(path, json=payload).status_code == 403
+        initial = client.get(path).json()
+        assert initial["rows"] == []
+        assert {p["id"] for p in initial["people"]} == {1,2,3,4}
+        payload.update(roster_version=initial["roster_version"], members=[3,4])
+        for invalid in ([],[3],[3,3],[3,5],[3,999],[True,3]):
+            assert client.post(path, headers=headers, json=dict(payload,members=invalid)).status_code == 400
         saved = client.post(path, headers=headers, json=payload)
         assert saved.is_success, saved.text
         identifier = saved.json()["id"]
         row = next(row for row in client.get(path).json()["rows"] if row["id"] == identifier)
         assert row["active"] is True and row["notes"] == "Test team"
         assert client.post(path, headers=headers, json=payload).status_code == 409
-        update = {**payload, "version": row["updated_at"], "city": "Toledo"}
+        assert row["members"] == [3,4]
+        update = {**payload, "version": row["updated_at"], "city": "Toledo",
+                  "roster_version":client.get(path).json()["roster_version"]}
+        assert client.patch(f"{path}/{identifier}", headers=headers, json=dict(update,members=[4])).status_code == 400
         assert client.patch(f"{path}/{identifier}", headers=headers, json=update).is_success
         assert client.patch(f"{path}/{identifier}", headers=headers, json=update).status_code == 409
         assert next(row for row in client.get(path).json()["rows"] if row["id"] == identifier)["city"] == "Toledo"
         options = client.get("/api/workspaces/3/employee-profile").json()["teams"]
         assert {"value": str(identifier), "label": "Fixture Crew"} in options
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.employees set active=false where id=4")
+        assert client.get(path).json()["rows"] == []
+        assert client.get("/api/workspaces/3/employee-profile").json()["teams"] == []
     with api_environment.connect() as connection:
         assert connection.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
@@ -1949,8 +1967,11 @@ def test_calibration_scheduler_team_and_area(api_environment):
             assert client.post(path, headers=headers, json={**fields, **invalid}).status_code == 400
         team_id = client.post(path, headers=headers, json=fields).json()["id"]
         def team(key):
-            return next(row for row in client.get(path).json()["rows"] if row["id"] == key)
-        assert client.patch(path + "/1", headers=headers, json=dict(fields, version=team(1)["updated_at"])).status_code == 400
+            return next(row for row in client.get(path+"?calibration=1").json()["rows"] if row["id"] == key)
+        assert client.get(path).json()["rows"] == []
+        with api_environment.connect() as c:
+            version = c.scalar(text("select updated_at from fp_member.teams where id=1")).isoformat()
+        assert client.patch(path + "/1", headers=headers, json=dict(fields, version=version)).status_code == 400
         with api_environment.begin() as c:
             area = c.execute(text("select color, home_base from fp_member.map_areas where team_id=:id"), dict(id=team_id)).one()
             assert area == (stable_color("South"), "Austin, TX")
@@ -2336,7 +2357,9 @@ def test_employee_profile_create_edit_and_validate_workspace_references(api_envi
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
         assert client.post(path.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
         options = client.get(path).json()
-        assert options["teams"] == [{"value": "1", "label": "Existing BET team"}]
+        assert options["teams"] == []
+        assert client.post(path, headers=headers, json=payload).status_code == 400
+        payload["team_id"] = ""
         assert client.post(path, headers=headers, json={**payload, "team_id": "99999"}).status_code == 400
         assert client.post(path, headers=headers, json={**payload, "monthly_pmt_store_target": "101"}).status_code == 400
         saved = client.post(path, headers=headers, json=payload)
@@ -2344,7 +2367,7 @@ def test_employee_profile_create_edit_and_validate_workspace_references(api_envi
         assert client.post(path, headers=headers, json=payload).status_code == 409
         profile = path + "/" + str(saved.json()["id"])
         data = client.get(profile).json()["employee"]
-        assert (data["drop_ship_store_id"], data["team_id"], data["monthly_pmt_store_target"]) == (1, 1, 8)
+        assert (data["drop_ship_store_id"], data["team_id"], data["monthly_pmt_store_target"]) == (1, None, 8)
         assert (data["home_latitude"], data["hire_date"]) == (39.76, "2024-01-02")
         update = {**payload, "version": data["updated_at"], "phone": "555-0101", "active": False}
         assert client.patch(profile, headers=headers, json=update).is_success
@@ -2383,7 +2406,7 @@ def test_map_technician_profiles(api_environment):
         assert client.get(base + "/map?roster=calibration").json()[0]["base_city"] == "Houston"
         assert client.post(profile,json={"first_name":"New PMT","role":"PMT","map_profile":True}).is_success
         with api_environment.connect() as c:
-            assert c.scalar(text("select count(*) from fp_member.teams where team_name='New PMT' and team_type='PMT'")) == 1
+            assert c.scalar(text("select count(*) from fp_member.teams where team_name='New PMT'")) == 0
 
 
 def seed_bet_destinations(engine):
@@ -19250,6 +19273,9 @@ def test_search_browser(api_environment,monkeypatch):
     with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
         assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
         assert client.post("/api/workspaces/3/support",json=dict(kind="Warehouse",name="Parts depot",number="101")).is_success
+        path = "/api/workspaces/3/employee-teams"
+        assert client.post(path,json=dict(team_name="Sample crew", team_type="PMT",members=[1,2],
+                                          roster_version=client.get(path).json()["roster_version"])).is_success
     seed_search_schedules(api_environment)
     run_browser_workflow(monkeypatch,"search.cjs")
 

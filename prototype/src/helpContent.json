@@ -83,6 +83,9 @@
           "text": "Employees perform the work. Adding an employee creates no website login."
         },
         {
+          "text": "Adding a person leaves them on the **Employee list**. To pair people, open **Teams**, choose **Add team**, enter a name and select a type. Check at least two active employees, choose **Save team** and verify the names under **Members**. Use **Edit team** to change the group. The list shows manually created teams with at least two active members. Individual assignments and existing schedules remain available in their own tools."
+        },
+        {
           "text": "Open **Support team** beside **Teams** and choose **Add warehouse**. Only the warehouse name is required. Look up coordinates to show a map pin. Choose a manager and other associates if needed. Under **Assigned technicians**, select the active individuals this warehouse supports. Choose **Save warehouse** and check the name under **Saved**. Review the expanded card or choose **Add another warehouse**. Search by name to reopen a warehouse."
         },
         {

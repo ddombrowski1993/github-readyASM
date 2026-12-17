@@ -35,7 +35,8 @@ def search(session, workspace, slug, enabled, query):
             select id,full_name as title,concat_ws(' · ',employee_number,role) as subtitle
             from employees where active
         """)
-        collect("Team","Employees","select id,team_name as title,team_type as subtitle from teams where active")
+        from src.react_employees import DIRECTORY_IDS
+        collect("Team","Employees",f"select id,team_name as title,team_type as subtitle from teams where id in ({DIRECTORY_IDS})")
         for kind in ("Warehouse","RMT","Contact"):
             collect(kind,"Employees",f"""
                 select r->>'id' as id,

@@ -1,5 +1,5 @@
 """Workspace employee profiles and form options."""
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 
 import pandas as pd
@@ -15,6 +15,15 @@ from src.react_territories import TerritoryConflict
 
 ROLES = ("Brand Enhancement", "PMT", "Calibration")
 TEAM_TYPES = (*ROLES, "Deferred Work", "Other")
+# Maps and schedules share the teams table, including legacy single-person
+# destinations. Only deliberate pairings belong in the employee directory.
+DIRECTORY_IDS = """
+    select t.id from teams t
+    join public.app_metadata m on m.metadata_key='hybrid.employee-team.'||current_schema()||'.'||t.id
+        and m.metadata_value=t.created_at::text
+    join employees e on e.team_id=t.id and e.active
+    where t.active group by t.id having count(*) >= 2
+"""
 FIELDS = ("first_name", "last_name", "employee_number", "phone", "email", "truck_number",
           "home_address", "home_city", "home_state", "home_zip", "notes", "inactive_reason")
 BET_TEAM = or_(Team.team_type == "Brand Enhancement",
@@ -22,11 +31,11 @@ BET_TEAM = or_(Team.team_type == "Brand Enhancement",
                     select(Store.id).where(Store.active.is_(True), Store.assigned_brand_team_id == Team.id).exists()))
 EMPLOYEE_EXPORT_COLUMNS = """full_name, employee_number, role, team_name, phone, email,
     truck_number, home_city, home_state, home_latitude, home_longitude, active"""
-EMPLOYEE_LIST = """
+EMPLOYEE_LIST = f"""
     select e.id, e.full_name, e.employee_number, e.role, t.team_name, e.phone, e.email,
            e.truck_number, e.home_city, e.home_state, e.home_latitude, e.home_longitude,
            e.active, ds.store_number as drop_ship_store, e.inactive_reason, e.updated_at
-    from employees e left join teams t on t.id = e.team_id
+    from employees e left join teams t on t.id = e.team_id and t.id in ({DIRECTORY_IDS})
     left join stores ds on ds.id = e.drop_ship_store_id
 """
 
@@ -97,10 +106,10 @@ def employee_register(session, filters, page, order="active desc, full_name, id"
         select *
         {source} {order} limit 25 offset :offset
     """), {**filters, "offset": (page - 1) * 25}).mappings()
-    choices = session.execute(text("""
+    choices = session.execute(text(f"""
         select array_agg(distinct e.role order by e.role) as roles,
                array_agg(distinct t.team_name order by t.team_name) as teams
-        from employees e left join teams t on t.id = e.team_id
+        from employees e left join teams t on t.id = e.team_id and t.id in ({DIRECTORY_IDS})
         where (:activity <> 'inactive' or e.active is false)
           and (:activity <> 'active' or e.active is true)
     """), filters).mappings().one()
@@ -181,7 +190,7 @@ def employee_form(session, identifier):
     team = employee.team_id if employee else None
     store = employee.drop_ship_store_id if employee else None
     teams = session.scalars(select(Team).where(or_(BET_TEAM, Team.id == team),
-                                              True if employee else Team.active.is_(True)).order_by(Team.team_name))
+                                              Team.id.in_(text(DIRECTORY_IDS))).order_by(Team.team_name)).all()
     stores = session.scalars(select(Store).where(or_(Store.active.is_(True), Store.id == store)).order_by(Store.store_number))
     profile = None
     if employee:
@@ -192,6 +201,8 @@ def employee_form(session, identifier):
         for index, field in enumerate(("first_name", "last_name")):
             profile[field] = profile[field] or (names[index] if len(names) > index else "")
         profile.update(clearing_impact(session, employee))
+        if not any(t.id == team for t in teams):
+            profile["team_id"] = None
         if not employee.active:
             profile["related_records_count"] = related_employee_count(session, employee.id)
     return {
@@ -232,12 +243,15 @@ def save_profile(session, identifier, payload, actor):
     if role not in ROLES and not (employee and employee.role and role == employee.role):
         raise ValueError("Choose an employee role.")
     team = related_identifier(payload.get("team_id"))
-    allowed_team = team is not None and session.scalar(select(Team.id).where(
-        Team.id == team, or_(BET_TEAM, Team.id == (employee.team_id if employee else None)),
-        True if employee else Team.active.is_(True),
-    ))
+    allowed_team = team is not None and (employee and employee.team_id == team or
+        session.scalar(select(Team.id).where(Team.id == team, BET_TEAM, Team.id.in_(text(DIRECTORY_IDS)))))
     if team is not None and (role != "Brand Enhancement" or not allowed_team):
         raise ValueError("Choose a Brand Enhancement team from this workspace.")
+    if employee and role == employee.role and employee.team_id and team is None:
+        # An unrelated profile edit must not clear a hidden assignment destination.
+        if role != "Brand Enhancement" or not session.scalar(select(Team.id).where(
+                Team.id == employee.team_id, Team.id.in_(text(DIRECTORY_IDS)))):
+            team = employee.team_id
     store = related_identifier(payload.get("drop_ship_store_id"))
     existing_store = session.get(Store, store) if store is not None else None
     if store is not None and (not existing_store or (not existing_store.active and not (employee and employee.drop_ship_store_id == store))):
@@ -275,9 +289,6 @@ def save_profile(session, identifier, payload, actor):
                                     Employee.email == values["email"] if values["email"] else False)
     )):
         raise TerritoryConflict("A matching technician exists. Open their profile to edit or reactivate them.")
-    sync_team = map_profile and role == "PMT" and active
-    if sync_team and session.scalar(select(Team.id).where(Team.team_name == full_name, Team.team_type != role)):
-        raise TerritoryConflict("This name already belongs to another service team.")
     track_directory_changes(session, "Employee profile saved")
     if employee is None:
         employee = Employee(**values)
@@ -286,9 +297,6 @@ def save_profile(session, identifier, payload, actor):
         for key, value in values.items():
             setattr(employee, key, value)
     session.flush()
-    if sync_team:
-        from src.territory_assignments import ensure_technician_team
-        ensure_technician_team(session, employee, role)
     session.add(AuditLog(action_type="employee updated" if identifier is not None else "employee added",
                          table_name="employees", record_id=employee.id, description=f"{full_name}; saved by {actor}."))
     return {"id": employee.id}
@@ -381,10 +389,23 @@ def delete_inactive_employee(session, identifier, payload, actor):
     return {"id": identifier}
 
 
-def list_teams(session):
-    rows = session.scalars(select(Team).order_by(Team.team_name, Team.id))
+def roster_version(people):
+    return sha256(repr([(p.id, p.team_id, p.updated_at) for p in people]).encode()).hexdigest()
+
+
+def list_teams(session, calibration=False):
+    scope = Team.team_type == "Calibration" if calibration else Team.id.in_(text(DIRECTORY_IDS))
+    rows = session.scalars(select(Team).where(scope).order_by(Team.team_name, Team.id))
     fields = ("id", "team_name", "team_type", "city", "state", "notes", "active", "updated_at")
-    return {"rows": [{field: getattr(row, field) for field in fields} for row in rows], "types": TEAM_TYPES}
+    result = {"rows": [{field: getattr(row, field) for field in fields} for row in rows], "types": TEAM_TYPES}
+    if not calibration:
+        people = session.scalars(select(Employee).where(Employee.active.is_(True)).order_by(Employee.id)).all()
+        result["roster_version"] = roster_version(people)
+        result["people"] = [dict(id=p.id, name=p.full_name, role=p.role, number=p.employee_number,
+                                 team_id=p.team_id) for p in people]
+        for row in result["rows"]:
+            row["members"] = [p.id for p in people if p.team_id == row["id"]]
+    return result
 
 
 def save_team(session, identifier, payload, actor):
@@ -405,6 +426,24 @@ def save_team(session, identifier, payload, actor):
     if not values["team_name"] or (team_type not in TEAM_TYPES and not (team and team_type == team.team_type)):
         raise ValueError("Enter a team name and choose a team type.")
     values["team_type"] = team_type
+    if not calibration_area:
+        members = payload.get("members")
+        if (not isinstance(members, list) or any(type(i) is not int for i in members)
+                or len(members) < 2 or len(set(members)) != len(members)):
+            raise ValueError("Choose at least two different active employees.")
+        people = session.scalars(select(Employee).where(Employee.active.is_(True))
+                                 .order_by(Employee.id).with_for_update()).all()
+        if not set(members).issubset(p.id for p in people):
+            raise ValueError("Choose only active employees in this workspace.")
+        if payload.get("roster_version") != roster_version(people):
+            raise TerritoryConflict("Employee membership changed. Refresh Teams and review your selection.")
+        directory = set(session.scalars(text(DIRECTORY_IDS)))
+        if team and team.id not in directory:
+            raise TerritoryConflict("Open a current employee team before editing.")
+        if any(p.id in members and p.team_id in directory and p.team_id != identifier for p in people):
+            raise TerritoryConflict("Remove the employee from their current team before pairing them again.")
+        if any(p.full_name.casefold() == values["team_name"].casefold() for p in people):
+            raise ValueError("Choose a team name different from an individual employee's name.")
     if calibration_area:
         if team_type != "Calibration" or (team and team.team_type != "Calibration"):
             raise ValueError("Choose a Calibration team. Other service teams cannot be converted here.")
@@ -423,7 +462,21 @@ def save_team(session, identifier, payload, actor):
     else:
         for field, value in values.items():
             setattr(team, field, value)
+    team.updated_at = datetime.utcnow()
     session.flush()
+    if not calibration_area:
+        if identifier is None:
+            session.execute(text("""
+                insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+                select 'hybrid.employee-team.'||current_schema()||'.'||id,created_at::text,now()
+                from teams where id=:id
+                on conflict(metadata_key) do update set metadata_value=excluded.metadata_value,updated_at=now()
+            """), {"id":team.id})
+        for person in people:
+            if person.id in members:
+                person.team_id = team.id
+            elif person.team_id == team.id:
+                person.team_id = None
     if calibration_area:
         from src.maps import stable_color
 
