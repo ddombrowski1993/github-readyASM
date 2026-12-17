@@ -1,8 +1,8 @@
 {
   "id": "04",
   "title": "Field Planner — Assigning Stores to Technicians",
-  "description": "Assign one store, select a geographic group and confirm saved PMT coverage on the live map.",
-  "duration": 106.458,
+  "description": "Assign individual PMT stores, select a group, then review and save a Brand Enhancement team boundary.",
+  "duration": 176.417,
   "chapters": [
     {
       "title": "Choose the right layer",
@@ -14,7 +14,11 @@
     },
     {
       "title": "Assign a group",
-      "start": 65.167
+      "start": 63.792
+    },
+    {
+      "title": "Draw a BET team boundary",
+      "start": 105.417
     }
   ]
 }

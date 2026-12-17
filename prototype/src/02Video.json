@@ -1,8 +1,8 @@
 {
   "id": "02",
   "title": "Field Planner — Importing and Managing Stores",
-  "description": "Prepare a workbook, check the import, fix a location and find a store again.",
-  "duration": 117.583,
+  "description": "Import a workbook, correct a location, combine store types and filter them on the assignment map.",
+  "duration": 165.083,
   "chapters": [
     {
       "title": "Prepare your workbook",
@@ -14,7 +14,15 @@
     },
     {
       "title": "Find and edit a store",
-      "start": 84.0
+      "start": 84.083
+    },
+    {
+      "title": "Update types in bulk",
+      "start": 117.167
+    },
+    {
+      "title": "Filter map markers",
+      "start": 146.458
     }
   ]
 }

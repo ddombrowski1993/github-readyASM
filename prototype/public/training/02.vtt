@@ -54,79 +54,140 @@ Check the totals, then read the rows.
 Look for duplicates, missing numbers or
 locations that need attention.
 
-00:00:50.333 --> 00:00:53.486 position:66% size:66%
+00:00:50.375 --> 00:00:53.528 position:66% size:66%
 Here one store has an address but no map
 location.
 
-00:00:53.726 --> 00:00:57.140 position:66% size:66%
+00:00:53.768 --> 00:00:57.181 position:66% size:66%
 Turn on the lookup to fill missing
 coordinates and addresses.
 
-00:00:57.380 --> 00:00:58.895 position:66% size:66%
+00:00:57.421 --> 00:00:58.936 position:66% size:66%
 Allow time for the results.
 
-00:01:00.167 --> 00:01:02.672 position:66% size:66%
+00:01:00.208 --> 00:01:02.714 position:66% size:66%
 Keep Fill missing fields only if you
 want
 
-00:01:02.672 --> 00:01:05.661 position:66% size:66%
+00:01:02.714 --> 00:01:05.702 position:66% size:66%
 to preserve values that are already in
 your directory.
 
-00:01:06.917 --> 00:01:08.338 position:66% size:66%
+00:01:06.958 --> 00:01:08.379 position:66% size:66%
 Select Import stores.
 
-00:01:08.578 --> 00:01:11.452 position:66% size:66%
+00:01:08.619 --> 00:01:11.494 position:66% size:66%
 Check how many were created, updated or
 skipped.
 
-00:01:11.692 --> 00:01:15.006 position:66% size:66%
+00:01:11.734 --> 00:01:15.048 position:66% size:66%
 If there are errors, fix those rows
 before you try again.
 
-00:01:16.250 --> 00:01:19.279 position:66% size:66%
+00:01:16.333 --> 00:01:19.363 position:66% size:66%
 Open Import details to check the lookup
 results.
 
-00:01:19.519 --> 00:01:23.478 position:66% size:66%
+00:01:19.603 --> 00:01:23.562 position:66% size:66%
 Review any unresolved locations before
 you rely on the map.
 
-00:01:24.750 --> 00:01:26.199 position:66% size:66%
+00:01:24.833 --> 00:01:26.282 position:66% size:66%
 Return to the directory.
 
-00:01:26.439 --> 00:01:28.654 position:66% size:66%
+00:01:26.522 --> 00:01:28.737 position:66% size:66%
 Enter a store number to find the record.
 
-00:01:28.894 --> 00:01:30.482 position:66% size:66%
+00:01:28.977 --> 00:01:30.566 position:66% size:66%
 Here we'll check Center Market.
 
-00:01:32.458 --> 00:01:34.623 position:66% size:66%
+00:01:31.833 --> 00:01:33.998 position:66% size:66%
 Verify the address and coordinates.
 
-00:01:34.863 --> 00:01:37.153 position:66% size:66%
+00:01:34.238 --> 00:01:36.528 position:66% size:66%
 If the address needs a correction,
 update
 
-00:01:37.153 --> 00:01:39.898 position:66% size:66%
+00:01:36.528 --> 00:01:39.273 position:66% size:66%
 it and use Find coordinates before
 saving.
 
-00:01:41.167 --> 00:01:42.656 position:66% size:66%
+00:01:40.542 --> 00:01:42.048 position:66% size:66%
+Store types can overlap.
+
+00:01:42.288 --> 00:01:44.455 position:66% size:66%
+Check Restaurant and Truck Stop
+together.
+
+00:01:44.695 --> 00:01:46.192 position:66% size:66%
+Leave Turnpike clear here.
+
+00:01:46.432 --> 00:01:50.125 position:66% size:66%
+These labels are separate from the
+service type, including CODO.
+
+00:01:51.375 --> 00:01:52.864 position:66% size:66%
 Let's correct the store name.
 
-00:01:42.896 --> 00:01:46.143 position:66% size:66%
+00:01:53.104 --> 00:01:56.351 position:66% size:66%
 Keep the store number the same so you're
 editing the right record.
 
-00:01:48.167 --> 00:01:50.917 position:66% size:66%
-Reset the filters to see the full
-inventory.
+00:01:57.917 --> 00:01:59.091 position:66% size:66%
+Reset the filters.
 
-00:01:51.157 --> 00:01:54.093 position:66% size:66%
-Check the count of active stores missing
-coordinates.
+00:01:59.331 --> 00:02:00.944 position:66% size:66%
+Choose Import store types.
 
-00:01:54.333 --> 00:01:57.067 position:66% size:66%
-When the locations are ready, add your
-employees.
+00:02:01.184 --> 00:02:04.678 position:66% size:66%
+Download the Excel template and use
+existing store numbers.
+
+00:02:04.918 --> 00:02:06.707 position:66% size:66%
+Keep leading zeros as text.
+
+00:02:07.958 --> 00:02:10.645 position:66% size:66%
+Enter Yes to add a type, No to remove
+it,
+
+00:02:10.645 --> 00:02:13.389 position:66% size:66%
+or leave a cell blank to keep the
+current value.
+
+00:02:13.629 --> 00:02:16.537 position:66% size:66%
+Drop or choose an Excel or CSV file.
+
+00:02:17.792 --> 00:02:19.943 position:66% size:66%
+Compare Current types with After import.
+
+00:02:20.183 --> 00:02:21.671 position:66% size:66%
+Unknown stores are skipped.
+
+00:02:21.911 --> 00:02:25.935 position:66% size:66%
+Check the counts, choose Apply store
+types and verify the saved total.
+
+00:02:27.208 --> 00:02:28.888 position:66% size:66%
+Open Areas and Assignments.
+
+00:02:29.128 --> 00:02:30.551 position:66% size:66%
+Choose Show store types.
+
+00:02:30.791 --> 00:02:32.450 position:66% size:66%
+Look for letters on the markers.
+
+00:02:32.690 --> 00:02:34.535 position:66% size:66%
+The color still shows the assignment.
+
+00:02:35.792 --> 00:02:37.538 position:66% size:66%
+Check Restaurant and Truck Stop.
+
+00:02:37.778 --> 00:02:39.865 position:66% size:66%
+A store must have both to stay visible.
+
+00:02:40.105 --> 00:02:42.621 position:66% size:66%
+Clear the checkboxes to show all stores
+again.
+
+00:02:42.861 --> 00:02:44.574 position:66% size:66%
+Next, set up your employees.

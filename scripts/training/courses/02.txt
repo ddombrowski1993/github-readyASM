@@ -1,5 +1,5 @@
 Importing and Managing Stores
-Prepare a workbook, check the import, fix a location and find a store again.
+Import a workbook, correct a location, combine store types and filter them on the assignment map.
 # Prepare your workbook
 intro|Before you assign work, put each store in your directory once. Here's how to bring in a list and check it.
 open|Open Set Up and Maintain, then Stores. Check the area you're working in before you upload anything.|reveal|~450|+b:Set Up & Maintain|+b:Stores
@@ -15,5 +15,12 @@ result|Open Import details to check the lookup results. Review any unresolved lo
 # Find and edit a store
 find|Return to the directory. Enter a store number to find the record. Here we'll check Center Market.|+b:Return to directory|#l:Search stores…=>4106|~600|+e:Center Market
 edit|Verify the address and coordinates. If the address needs a correction, update it and use Find coordinates before saving.|?c:input[name="address"]|?b:Find coordinates|?c:input[name="latitude"]
+types|Store types can overlap. Check Restaurant and Truck Stop together. Leave Turnpike clear here. These labels are separate from the service type, including CODO.|+l:Restaurant|+l:Truck Stop|?l:Turnpike
 rename|Let's correct the store name. Keep the store number the same so you're editing the right record.|#c:input[name="store_name"]=>Center Street Market|+b:Save store|?t:Center Street Market
-finish|Reset the filters to see the full inventory. Check the count of active stores missing coordinates. When the locations are ready, add your employees.|+b:Reset directory filters|?r:active stores missing coordinates
+# Update types in bulk
+template|Reset the filters. Choose Import store types. Download the Excel template and use existing store numbers. Keep leading zeros as text.|+b:Reset directory filters|+b:Import store types|$a:Download Excel template
+upload|Enter Yes to add a type, No to remove it, or leave a cell blank to keep the current value. Drop or choose an Excel or CSV file.|?r:Use Store Number|@l:Store types workbook=>Types.csv
+reviewtypes|Compare Current types with After import. Unknown stores are skipped. Check the counts, choose Apply store types and verify the saved total.|?r:After import|+b:Apply store types|?r:Store types saved
+# Filter map markers
+badges|Open Areas and Assignments. Choose Show store types. Look for letters on the markers. The color still shows the assignment.|+b:Areas & Assignments|+l:Show store types|~600|map
+combined|Check Restaurant and Truck Stop. A store must have both to stay visible. Clear the checkboxes to show all stores again. Next, set up your employees.|+v:Restaurant|+v:Truck Stop|~600|map|+v:Restaurant|+v:Truck Stop

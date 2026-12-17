@@ -30,6 +30,15 @@ def prepare(conn, number):
                      tech=None if excluded else tech,team=None if excluded else 1,cal=None if excluded else 3))
     if number == 4:
         import os
+        if os.environ.get("LESSON") == "04":
+            conn.exec_driver_sql("""
+                insert into teams (team_name, team_type, active, created_at, updated_at)
+                values ('Harbor', 'Brand Enhancement', true, now(), now());
+                insert into map_areas (area_name, area_type, team_id, geometry_json, color, active, created_at, updated_at)
+                values ('Lakeside', 'Brand Enhancement', 1,
+                    '{"type":"Polygon","coordinates":[[[-81.68,41.50],[-81.65,41.50],[-81.65,41.52],[-81.68,41.52],[-81.68,41.50]]]}',
+                    '#007d57', true, now(), now());
+            """)
         from openpyxl import Workbook
         book = Workbook()
         book.active.append(['Store Number','Assigned PMT'])

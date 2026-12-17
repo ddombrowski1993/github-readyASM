@@ -7,9 +7,9 @@ For each row the six stages in order are **recording, narration, captions, encod
 | Lesson and title | Module | Level | Six stages | Time | MB | Issue or next step |
 |---|---|---|---|---:|---:|---|
 | 01 · Getting Started with Field Planner | Getting Started | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:32 | 10.68 | Reviewed |
-| 02 · Importing and Managing Stores | Stores | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:57 | 4.50 | Reviewed |
+| 02 · Importing and Managing Stores | Stores | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:45 | 7.21 | Reviewed |
 | 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:51 | 4.10 | Reviewed |
-| 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:46 | 7.07 | Reviewed |
+| 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 14.08 | Reviewed |
 | 06 · Creating Your First PMT Schedule | PMT Monthly Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:31 | 7.38 | Reviewed |
 | 07 · Brand Enhancement and BET Scheduling | BET Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:54 | 5.51 | Reviewed |
 | 08 · Calibration Scheduling | Calibration | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:48 | 4.85 | Reviewed |
