@@ -46,3 +46,13 @@ python3 -m pytest -sq scripts/training/studio.py
 ```
 
 The playback test checks 1440 px desktop and 390 px emulated touch, caption counts against the served VTT, playback settings, every chapter, byte ranges, search, contextual help and end playback. Set FILM_FULL=1 for accelerated playback from beginning to end on desktop. Use FILM_ONLY with comma-separated numbers only for interim checks. With ASR_MODEL set, use listen.py with the client source folder and lesson numbers for additional offline speech checks.
+
+### Compare the original and revised PMT screens
+
+For an optional comparison, point FIELD_PLANNER_BASELINE_DIST at a separate production build of prototype from 8850b60. Use the same Python environment, disposable fixture and current FIELD_PLANNER_BROWSER_DIST as for the journeys. Run this from the repository root.
+
+```bash
+python3 -m pytest -sq scripts/training/equivalence.py
+```
+
+The baseline requires selecting saved technician targets. The revised client must select them automatically for the same valid profiles. The test compares the submitted settings and the resulting stops, targets, routes, conflicts and unscheduled work in two planning periods. It uses one private workspace and the same API for both clients. It never publishes either draft.

@@ -96,7 +96,12 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
       !options.some(id=>data.services[id].people) && (!data.services.pmt || enabled('Published schedules'))
     const started=choices.started && !choices.dismissed
     const welcome=!choices.dismissed && !started && !draft && !pendingImports.length
-    const create=options.length===1?options[0]:key
+    // A suggested guide service isn't a saved choice for a multi-service area.
+    const activeServices=options.filter(id=>{
+      const item=data.services[id]
+      return item.draft || item.published || item.coverage?.assigned || item.people
+    })
+    const create=options.includes(choices.service) || activeServices.length<2 ? key : ''
     return <Panel className="setup-home" title={welcome ? empty ? "Let’s set up your area" : "Your workspace" : "Continue your work"} subtitle={heading}>
       {overview}
       {['Manager','Admin'].includes(session.user.role) && enabled('Manager tools') &&

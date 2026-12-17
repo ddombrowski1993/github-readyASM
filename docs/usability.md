@@ -61,3 +61,9 @@ The [course catalog](training-library.md) includes all 17 replacements with runt
 ### Remaining usability questions
 
 Ask a first-time manager to find the technician release list and explain how changing the common target affects saved targets. The release controls remain in technician rows, and the advanced PMT summary still contains several routing settings. A workbook with uncertain headings requires review. Keep the evidence and confirmation steps even where they add a click. Future reporting work could group diagnostic filters below the scope selection in Equipment, Work Order Analytics and GPS. Keep the workspace and date visible while browsing results. Reporting and manager training have written guides pending separate video work.
+
+### Follow-up comparison with the original client
+
+Built the client at 8850b60 and the revised client independently and served them against the same disposable Lake District workspace. Five assigned stores, a saved monthly target of three and the recommended route produced the same results. The older form needed one additional action to select saved targets. The revised form used them automatically. With January and February selected, all five stops fit. With January alone, three fit and two remained unscheduled. The requests, draft rows, routes, targets, conflicts and unscheduled records matched in both cases. The [repeatable comparison](../scripts/training/equivalence.py) exercises the original and revised clients against the same scheduling engine.
+
+The automatic service suggestion in the four-step guide had also replaced the dashboard service picker for managers with multiple active services. The dashboard now offers the enabled service choices when several services are in use and no guide preference is saved. A saved choice restores the direct shortcut. The guide can still suggest a service independently.
