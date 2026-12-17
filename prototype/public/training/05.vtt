@@ -1,276 +1,195 @@
 WEBVTT
 
-00:00:00.200 --> 00:00:02.632 position:66% size:66%
-Field Planner lets managers test future
-coverage
+00:00:00.200 --> 00:00:03.201 position:66% size:66%
+A new hire might take over the west side
+next year.
 
-00:00:02.632 --> 00:00:05.479 position:66% size:66%
-while crews keep working their existing
-assignments.
+00:00:03.441 --> 00:00:06.875 position:66% size:66%
+Let's test that idea without changing
+today's assignments.
 
-00:00:05.719 --> 00:00:07.856 position:66% size:66%
-Bring your roster and a proposed start
-date.
+00:00:08.125 --> 00:00:09.805 position:66% size:66%
+Open Areas and Assignments.
 
-00:00:09.125 --> 00:00:12.073 position:66% size:66%
-Open Areas and Assignments under Set Up
-and Maintain.
+00:00:10.045 --> 00:00:12.275 position:66% size:66%
+The live map shows who owns the work
+now.
 
-00:00:12.313 --> 00:00:13.472 position:66% size:66%
-Check Assignment map.
+00:00:12.515 --> 00:00:15.754 position:66% size:66%
+Use the Assignment map menu to plan an
+alternative.
 
-00:00:13.712 --> 00:00:16.333 position:66% size:66%
-Live means changes here can affect
-operations.
-
-00:00:17.583 --> 00:00:19.371 position:66% size:66%
+00:00:17.042 --> 00:00:18.563 position:66% size:66%
 Choose Create New Scenario.
 
-00:00:19.611 --> 00:00:23.215 position:66% size:66%
-Give the proposal a recognizable name
-and describe the staffing change.
+00:00:18.803 --> 00:00:22.154 position:66% size:66%
+Give the plan a name and describe the
+change you're considering.
 
-00:00:24.458 --> 00:00:26.644 position:66% size:66%
-Enter the anticipated implementation
-date.
+00:00:26.167 --> 00:00:27.467 position:66% size:66%
+Add a proposed date.
 
-00:00:26.884 --> 00:00:30.181 position:66% size:66%
-Empty assignments retains current stores
-for a fresh layout.
+00:00:27.707 --> 00:00:29.885 position:66% size:66%
+You can start empty, but here we'll copy
 
-00:00:30.421 --> 00:00:33.976 position:66% size:66%
-We'll start from live assignments to see
-just the impact of our change.
+00:00:29.885 --> 00:00:33.019 position:66% size:66%
+the live assignments so we can compare
+the difference.
 
-00:00:35.250 --> 00:00:36.357 position:66% size:66%
+00:00:34.292 --> 00:00:35.532 position:66% size:66%
 Create the scenario.
 
-00:00:36.597 --> 00:00:37.968 position:66% size:66%
-Check the Planning only badge and
+00:00:35.772 --> 00:00:37.141 position:66% size:66%
+Look for Planning only.
 
-00:00:37.968 --> 00:00:40.162 position:66% size:66%
-the initial comparison with live
-coverage.
+00:00:37.381 --> 00:00:39.919 position:66% size:66%
+This date won't publish your work
+automatically.
 
-00:00:40.402 --> 00:00:41.700 position:66% size:66%
-There are no changes yet.
+00:00:41.208 --> 00:00:42.895 position:66% size:66%
+Each service has its own layer.
 
-00:00:42.958 --> 00:00:45.027 position:66% size:66%
-Each service has an independent plan.
+00:00:43.135 --> 00:00:46.733 position:66% size:66%
+We'll work in PMT and leave the other
+services alone.
 
-00:00:45.267 --> 00:00:47.253 position:66% size:66%
-Brand Enhancement proposes teams.
+00:00:48.000 --> 00:00:49.493 position:66% size:66%
+Add a planning technician.
 
-00:00:47.493 --> 00:00:50.118 position:66% size:66%
-Calibration and PMT use technicians.
+00:00:49.733 --> 00:00:52.390 position:66% size:66%
+We'll call this proposed position West
+Hire and
 
-00:00:50.358 --> 00:00:52.403 position:66% size:66%
-Return to PMT for this example.
+00:00:52.390 --> 00:00:54.192 position:66% size:66%
+give it a base near the stores.
 
-00:00:53.667 --> 00:00:55.471 position:66% size:66%
-Expand Add planning technician.
+00:00:56.458 --> 00:01:00.042 position:66% size:66%
+Enter the proposed coordinates and
+monthly target, then save.
 
-00:00:55.711 --> 00:00:57.984 position:66% size:66%
-Enter a working name and a proposed
-base.
+00:01:00.282 --> 00:01:03.529 position:66% size:66%
+This person won't appear in the live
+workforce or schedules.
 
-00:00:58.224 --> 00:01:01.792 position:66% size:66%
-This placeholder stays out of the
-operating roster and live schedules.
+00:01:04.917 --> 00:01:07.741 position:66% size:66%
+Open the store list and select 4104.
 
-00:01:03.042 --> 00:01:05.392 position:66% size:66%
-Set the proposed latitude and longitude.
-
-00:01:05.632 --> 00:01:07.488 position:66% size:66%
-Give this technician a monthly target
-
-00:01:07.488 --> 00:01:09.352 position:66% size:66%
-of three and save the planning profile.
-
-00:01:10.625 --> 00:01:13.545 position:66% size:66%
-Expand the store list to include
-unmapped locations.
-
-00:01:13.785 --> 00:01:15.706 position:66% size:66%
-Select Lake Market by number, choose
-
-00:01:15.706 --> 00:01:18.464 position:66% size:66%
-West Hire, and save the proposed
+00:01:07.981 --> 00:01:11.003 position:66% size:66%
+Choose West Hire and save the proposed
 assignment.
 
-00:01:19.708 --> 00:01:22.275 position:66% size:66%
-For a geographic change, choose Draw
-rectangle.
+00:01:14.958 --> 00:01:18.855 position:66% size:66%
+For the nearby group, draw a rectangle
+and select the stores inside.
 
-00:01:22.515 --> 00:01:24.516 position:66% size:66%
-Click opposite corners around the
-western
+00:01:25.167 --> 00:01:27.627 position:66% size:66%
+Check the count, choose West Hire and
+save.
 
-00:01:24.516 --> 00:01:26.327 position:66% size:66%
-group and select the enclosed stores.
+00:01:27.867 --> 00:01:31.569 position:66% size:66%
+All five proposed changes are still
+private to the scenario.
 
-00:01:27.583 --> 00:01:28.466 position:66% size:66%
-Review the count.
+00:01:32.833 --> 00:01:34.308 position:66% size:66%
+Open the changed stores.
 
-00:01:28.706 --> 00:01:31.202 position:66% size:66%
-Choose West Hire again and save four
-assignments.
+00:01:34.548 --> 00:01:37.008 position:66% size:66%
+Compare previous and proposed owners,
+and
 
-00:01:31.442 --> 00:01:33.691 position:66% size:66%
-These edits are still confined to the
+00:01:37.008 --> 00:01:39.177 position:66% size:66%
+check who's gaining or losing work.
+
+00:01:40.458 --> 00:01:43.957 position:66% size:66%
+Compare PMT workload for the expected
+start date.
+
+00:01:44.197 --> 00:01:48.263 position:66% size:66%
+Check the workdays and capacity before
+you commit to a staffing plan.
+
+00:01:49.542 --> 00:01:53.673 position:66% size:66%
+To test another option, duplicate the
+scenario under a different name.
+
+00:01:58.250 --> 00:02:00.797 position:66% size:66%
+Here we'll give the same area to Avery,
+
+00:02:00.797 --> 00:02:04.053 position:66% size:66%
+an existing technician, and save the
+alternative.
+
+00:02:05.333 --> 00:02:09.600 position:66% size:66%
+Compare with Future Lake PMT, then
+switch back to live assignments.
+
+00:02:09.840 --> 00:02:13.168 position:66% size:66%
+Check the comparison source before
+interpreting the changes.
+
+00:02:14.458 --> 00:02:17.701 position:66% size:66%
+Reopen the first proposal and expand
+West Hire.
+
+00:02:17.941 --> 00:02:21.164 position:66% size:66%
+You can't publish assignments to a
+hypothetical employee.
+
+00:02:22.417 --> 00:02:24.776 position:66% size:66%
+Choose a real, eligible recipient.
+
+00:02:25.016 --> 00:02:26.094 position:66% size:66%
+We'll use Avery.
+
+00:02:26.334 --> 00:02:29.206 position:66% size:66%
+Resolve the placeholder and recheck the
 proposal.
 
-00:01:34.958 --> 00:01:37.264 position:66% size:66%
-Compare the assigned and unassigned
-totals.
-
-00:01:37.504 --> 00:01:39.717 position:66% size:66%
-Gained and Lost show which technician
-picks
-
-00:01:39.717 --> 00:01:41.218 position:66% size:66%
-up work and who gives it up.
-
-00:01:41.458 --> 00:01:44.138 position:66% size:66%
-Expand Changed stores to check each
-transfer.
-
-00:01:45.417 --> 00:01:47.855 position:66% size:66%
-Open the PMT workload comparison.
-
-00:01:48.095 --> 00:01:50.586 position:66% size:66%
-Select the start date and compare
-workload.
-
-00:01:50.826 --> 00:01:52.348 position:66% size:66%
-Check available workdays and
-
-00:01:52.348 --> 00:01:54.635 position:66% size:66%
-capacity before accepting the
-distribution.
-
-00:01:54.875 --> 00:01:57.733 position:66% size:66%
-Mileage here estimates straight line
-distance from base.
-
-00:01:59.000 --> 00:02:00.995 position:66% size:66%
-Choose Edit or duplicate scenario.
-
-00:02:01.235 --> 00:02:03.919 position:66% size:66%
-Give the alternative a different name
-and duplicate it.
-
-00:02:04.159 --> 00:02:06.802 position:66% size:66%
-This preserves our first proposal for
-comparison.
-
-00:02:08.083 --> 00:02:11.685 position:66% size:66%
-In the copy, select the visible stores
-and propose Avery instead.
-
-00:02:11.925 --> 00:02:14.522 position:66% size:66%
-Save those changes before comparing
-alternatives.
-
-00:02:15.792 --> 00:02:18.338 position:66% size:66%
-Under Compare with, choose the first
-proposal.
-
-00:02:18.578 --> 00:02:21.013 position:66% size:66%
-Review the differences between saved
-plans.
-
-00:02:21.253 --> 00:02:24.715 position:66% size:66%
-Return to Live assignments in this
-comparison field to resume editing.
-
-00:02:25.958 --> 00:02:28.599 position:66% size:66%
-Reopen the first scenario through
-Assignment map.
-
-00:02:28.839 --> 00:02:31.077 position:66% size:66%
-Find the unresolved planning profile.
-
-00:02:31.317 --> 00:02:32.703 position:66% size:66%
-Every placeholder needs an
-
-00:02:32.703 --> 00:02:35.172 position:66% size:66%
-active operational recipient before
-publication.
-
-00:02:36.417 --> 00:02:40.120 position:66% size:66%
-Select Avery as the actual recipient and
-resolve the placeholder.
-
-00:02:40.360 --> 00:02:43.724 position:66% size:66%
-Confirm only if the proposed stores
-should move to that person.
-
-00:02:43.964 --> 00:02:46.309 position:66% size:66%
-Their own availability and team will
-apply.
-
-00:02:47.583 --> 00:02:49.446 position:66% size:66%
+00:02:30.458 --> 00:02:32.452 position:66% size:66%
 Review PMT publication.
 
-00:02:49.686 --> 00:02:52.227 position:66% size:66%
-Inspect the affected stores and
-employees.
+00:02:32.692 --> 00:02:34.626 position:66% size:66%
+Verify every affected store.
 
-00:02:52.467 --> 00:02:55.060 position:66% size:66%
-If a live assignment changed, compare it
-with your
+00:02:34.866 --> 00:02:37.804 position:66% size:66%
+If a live assignment has changed,
+reconcile it
 
-00:02:55.060 --> 00:02:57.804 position:66% size:66%
-proposal and choose which to keep before
-reviewing again.
+00:02:37.804 --> 00:02:39.901 position:66% size:66%
+with the current map and review again.
 
-00:02:59.083 --> 00:03:01.033 position:66% size:66%
-Existing schedules are preserved.
+00:02:41.167 --> 00:02:43.180 position:66% size:66%
+Check existing schedules separately.
 
-00:03:01.273 --> 00:03:04.193 position:66% size:66%
-Check related visits separately for any
-needed repairs.
+00:02:43.420 --> 00:02:46.766 position:66% size:66%
+Publishing an assignment doesn't rewrite
+scheduled visits.
 
-00:03:04.433 --> 00:03:07.383 position:66% size:66%
-Publication updates live assignments
-immediately, even
+00:02:48.042 --> 00:02:50.187 position:66% size:66%
+In this practice workspace, we'll
+confirm
 
-00:03:07.383 --> 00:03:09.332 position:66% size:66%
-with a future implementation date.
+00:02:50.187 --> 00:02:52.063 position:66% size:66%
+and publish the reviewed layer.
 
-00:03:10.583 --> 00:03:13.083 position:66% size:66%
-Only in this practice workspace,
-acknowledge
+00:02:52.303 --> 00:02:54.265 position:66% size:66%
+The difference count returns to zero.
 
-00:03:13.083 --> 00:03:15.140 position:66% size:66%
-the review and publish the reviewed
-layer.
+00:02:55.542 --> 00:02:59.126 position:66% size:66%
+Open publication history and view the
+saved changes.
 
-00:03:15.380 --> 00:03:18.185 position:66% size:66%
-Check that the proposal now matches live
-assignments.
+00:02:59.366 --> 00:03:01.289 position:66% size:66%
+Keep this record for comparison.
 
-00:03:19.458 --> 00:03:21.731 position:66% size:66%
-Open publication and rollback history.
+00:03:02.917 --> 00:03:05.088 position:66% size:66%
+Preview rollback to see what would
+change.
 
-00:03:21.971 --> 00:03:25.401 position:66% size:66%
-View changes to inspect the recorded
-assignments from the publication.
+00:03:05.328 --> 00:03:09.338 position:66% size:66%
+Only an authorized user should confirm
+after checking later edits.
 
-00:03:26.667 --> 00:03:29.263 position:66% size:66%
-Preview rollback to check what would be
-restored.
-
-00:03:29.503 --> 00:03:32.935 position:66% size:66%
-Only an authorized, confirmed rollback
-changes live work.
-
-00:03:33.175 --> 00:03:34.105 position:66% size:66%
-Close the review.
-
-00:03:34.345 --> 00:03:36.601 position:66% size:66%
-Remember, a scenario stays hypothetical
-
-00:03:36.601 --> 00:03:38.553 position:66% size:66%
-until you explicitly publish it.
+00:03:09.578 --> 00:03:12.255 position:66% size:66%
+We'll close the preview and keep the
+publication.

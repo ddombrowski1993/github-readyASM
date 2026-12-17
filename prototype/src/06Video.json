@@ -1,40 +1,24 @@
 {
   "id": "06",
-  "title": "Field Planner — Building, Reviewing & Publishing PMT Schedules",
-  "description": "Release stores against capacity, compare route methods, reverse and customize stops, edit a draft and publish a PMT cycle.",
-  "duration": 434.917,
+  "title": "Field Planner — Creating Your First PMT Schedule",
+  "description": "Use current assignments and saved monthly targets to generate, review and publish a recommended PMT cycle.",
+  "duration": 151.792,
   "chapters": [
     {
-      "title": "Prepare a preventive maintenance cycle",
+      "title": "Choose the months",
       "start": 0.0
     },
     {
-      "title": "Choose how routes progress",
-      "start": 61.5
+      "title": "Check capacity",
+      "start": 35.458
     },
     {
-      "title": "Release stores and test capacity",
-      "start": 103.333
+      "title": "Review the recommendation",
+      "start": 65.208
     },
     {
-      "title": "Generate and inspect a draft",
-      "start": 167.083
-    },
-    {
-      "title": "Reverse and restore a recommendation",
-      "start": 243.833
-    },
-    {
-      "title": "Build a custom route",
-      "start": 283.125
-    },
-    {
-      "title": "Adjust stops and resolve exceptions",
-      "start": 351.125
-    },
-    {
-      "title": "Review and publish",
-      "start": 391.542
+      "title": "Publish and find the result",
+      "start": 118.25
     }
   ]
 }

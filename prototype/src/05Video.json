@@ -1,28 +1,24 @@
 {
   "id": "05",
-  "title": "Field Planner — Planning Future Territories & Assignments",
-  "description": "Model a future hire, compare coverage and workload, resolve a placeholder, and review publication and rollback.",
-  "duration": 219.083,
+  "title": "Field Planner — Territory Scenario Planning",
+  "description": "Test a future hire, compare staffing alternatives and review a single service layer for publication or rollback.",
+  "duration": 192.792,
   "chapters": [
     {
-      "title": "Start from live assignments",
+      "title": "Create a proposal",
       "start": 0.0
     },
     {
-      "title": "Model staffing",
-      "start": 42.208
+      "title": "Model a new hire",
+      "start": 40.458
     },
     {
-      "title": "Change proposed coverage",
-      "start": 69.875
+      "title": "Compare alternatives",
+      "start": 92.083
     },
     {
-      "title": "Preserve an alternative",
-      "start": 118.25
-    },
-    {
-      "title": "Publish and review history",
-      "start": 166.833
+      "title": "Resolve and publish",
+      "start": 133.708
     }
   ]
 }

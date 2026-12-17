@@ -1,28 +1,24 @@
 {
   "id": "09",
-  "title": "Field Planner — Published Schedules, History & Exports",
-  "description": "Search service agendas, inspect PMT routes, correct a published stop, compare saved versions and prepare team or technician downloads.",
-  "duration": 235.417,
+  "title": "Field Planner — Viewing and Downloading Published Schedules",
+  "description": "Find a saved run, filter stops to one technician or month and download team and individual schedules.",
+  "duration": 105.792,
   "chapters": [
     {
-      "title": "Find a service agenda",
+      "title": "Find the right schedule",
       "start": 0.0
     },
     {
-      "title": "Review a saved run",
-      "start": 55.625
+      "title": "Download a team workbook",
+      "start": 43.792
     },
     {
-      "title": "Correct published work",
-      "start": 104.458
+      "title": "Send one technician a schedule",
+      "start": 61.75
     },
     {
-      "title": "History and individual exports",
-      "start": 145.708
-    },
-    {
-      "title": "Customize team downloads",
-      "start": 180.125
+      "title": "Create the full team PDF",
+      "start": 87.5
     }
   ]
 }

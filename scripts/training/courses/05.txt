@@ -1,0 +1,29 @@
+Territory Scenario Planning
+Test a future hire, compare staffing alternatives and review a single service layer for publication or rollback.
+# Create a proposal
+intro|A new hire might take over the west side next year. Let's test that idea without changing today's assignments.
+open|Open Areas and Assignments. The live map shows who owns the work now. Use the Assignment map menu to plan an alternative.|reveal|~450|+b:Set Up & Maintain|+b:Areas & Assignments|?l:Assignment map
+create|Choose Create New Scenario. Give the plan a name and describe the change you're considering.|>l:Assignment map=>Create New Scenario|#l:Scenario name=>Future Lake PMT|#l:Description=>West side hire
+start|Add a proposed date. You can start empty, but here we'll copy the live assignments so we can compare the difference.|%l:Implementation date (optional)=>2027-01-05|>c:select[name="initial"]=>Empty assignments with current stores|>c:select[name="initial"]=>Live assignments
+save|Create the scenario. Look for Planning only. This date won't publish your work automatically.|+b:Create scenario|?t:Planning only|?t:0 proposed assignment changes
+# Model a new hire
+service|Each service has its own layer. We'll work in PMT and leave the other services alone.|>l:Planning service=>Brand Enhancement|~500|>l:Planning service=>Calibration|~500|>l:Planning service=>PMT
+profile|Add a planning technician. We'll call this proposed position West Hire and give it a base near the stores.|+t:+ Add planning technician|#l:Planning name=>West Hire|#l:Home or base=>West Lake
+base|Enter the proposed coordinates and monthly target, then save. This person won't appear in the live workforce or schedules.|#l:Latitude=>41.49|#l:Longitude=>-81.72|#l:Proposed monthly target=>3|+b:Save planning profile
+one|Open the store list and select 4104. Choose West Hire and save the proposed assignment.|+t:Store list including unmapped locations|+b:Select store 4104|=l:Proposed recipient=>West Hire|+b:Save 1 proposed assignments
+bulk|For the nearby group, draw a rectangle and select the stores inside.|+b:Draw rectangle|map|draw:lt,rb|+b:Select stores
+recipient|Check the count, choose West Hire and save. All five proposed changes are still private to the scenario.|=l:Proposed recipient=>West Hire|+b:Save 4 proposed assignments|~600|?t:5 proposed assignment changes
+# Compare alternatives
+compare|Open the changed stores. Compare previous and proposed owners, and check who's gaining or losing work.|?r:Before ·|+t:Changed stores and recipients|?r:Previous assignment
+workload|Compare PMT workload for the expected start date. Check the workdays and capacity before you commit to a staffing plan.|+t:Compare PMT workload and capacity|%l:Workload start=>2027-01-05|+b:Compare workload|?r:Estimated capacity
+copy|To test another option, duplicate the scenario under a different name.|+b:Edit or duplicate scenario|#l:Scenario name=>Lake Alternative|+b:Duplicate scenario
+second|Here we'll give the same area to Avery, an existing technician, and save the alternative.|+b:Select visible stores|=l:Proposed recipient=>Avery Bell|+b:Save 5 proposed assignments
+versus|Compare with Future Lake PMT, then switch back to live assignments. Check the comparison source before interpreting the changes.|>l:Compare with=>Future Lake PMT|?r:Comparing saved proposals|>l:Compare with=>Live assignments
+# Resolve and publish
+reopen|Reopen the first proposal and expand West Hire. You can't publish assignments to a hypothetical employee.|>l:Assignment map=>Future Lake PMT|~950|+c:summary:has-text("West Hire")|?c:select[name="target"]:visible
+resolve|Choose a real, eligible recipient. We'll use Avery. Resolve the placeholder and recheck the proposal.|=c:select[name="target"]:visible=>Avery Bell|+b:Resolve placeholder|~650|?r:Planning profiles
+review|Review PMT publication. Verify every affected store. If a live assignment has changed, reconcile it with the current map and review again.|+b:Review PMT publication|?c:.scenario-review h3|+t:Changed stores and recipients
+impact|Check existing schedules separately. Publishing an assignment doesn't rewrite scheduled visits.|?r:visible schedule records|?b:Publish reviewed layer
+publish|In this practice workspace, we'll confirm and publish the reviewed layer. The difference count returns to zero.|+c:.scenario-review input[type="checkbox"]|+b:Publish reviewed layer|?t:0 proposed assignment changes
+history|Open publication history and view the saved changes. Keep this record for comparison.|+t:Assignment publications and rollback history|+b:View changes|?c:[aria-label="Recorded assignment changes"] h3
+rollback|Preview rollback to see what would change. Only an authorized user should confirm after checking later edits. We'll close the preview and keep the publication.|+b:Preview rollback|?b:Confirm rollback|+b:Close review

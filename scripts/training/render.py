@@ -96,6 +96,9 @@ for shot in raw['timeline']:
         audio.extend(bytes(round(start*rate)*2-len(audio)))
         audio.extend((work/part['file']).read_bytes())
         start += part['seconds']+.24
+    if key == "finishRun":
+        # Let the viewer read the saved run number after publication.
+        duration += 2*fps
     print(key,stamp(time/fps),duration/fps,flush=True)
     time += duration
 

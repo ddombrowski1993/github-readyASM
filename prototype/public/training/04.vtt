@@ -1,339 +1,119 @@
 WEBVTT
 
-00:00:00.200 --> 00:00:03.299 position:66% size:66%
-In Field Planner, area managers connect
-eligible stores
+00:00:00.200 --> 00:00:01.785 position:66% size:66%
+Let's assign stores to Maya.
 
-00:00:03.299 --> 00:00:05.027 position:66% size:66%
-to the people who will service them.
+00:00:02.025 --> 00:00:04.160 position:66% size:66%
+You can start with one location, then
 
-00:00:05.267 --> 00:00:07.605 position:66% size:66%
-Start with active staff and mapped
-stores.
+00:00:04.160 --> 00:00:06.418 position:66% size:66%
+give her a group of nearby stores.
 
-00:00:08.875 --> 00:00:12.077 position:66% size:66%
-Open Set Up and Maintain, then Areas and
-Assignments.
+00:00:07.708 --> 00:00:11.058 position:66% size:66%
+Open Set Up and Maintain and choose
+Areas and Assignments.
 
-00:00:12.317 --> 00:00:15.951 position:66% size:66%
-Check that Assignment map says Live
-before changing operational work.
+00:00:11.298 --> 00:00:13.113 position:66% size:66%
+Check that the assignment map is
 
-00:00:17.208 --> 00:00:18.518 position:66% size:66%
-Choose an assignment layer.
+00:00:13.113 --> 00:00:15.884 position:66% size:66%
+live before you make operational
+changes.
 
-00:00:18.758 --> 00:00:21.271 position:66% size:66%
-PMT uses individual technicians.
+00:00:17.167 --> 00:00:18.898 position:66% size:66%
+Choose the service you're assigning.
 
-00:00:21.511 --> 00:00:23.889 position:66% size:66%
-Switch to Brand Enhancement to see team
-coverage.
+00:00:19.138 --> 00:00:20.609 position:66% size:66%
+We're using PMT.
 
-00:00:24.129 --> 00:00:26.857 position:66% size:66%
-Solid colors correspond to the owners in
-the legend.
+00:00:20.849 --> 00:00:22.903 position:66% size:66%
+Changing these assignments leaves
 
-00:00:28.125 --> 00:00:30.163 position:66% size:66%
-Choose Lakeside in the Technician
-filter.
+00:00:22.903 --> 00:00:25.628 position:66% size:66%
+Brand Enhancement and Calibration alone.
 
-00:00:30.403 --> 00:00:31.990 position:66% size:66%
-Here the recipient is a team.
+00:00:26.917 --> 00:00:30.031 position:66% size:66%
+Use the technician filter to see
+unassigned stores.
 
-00:00:32.230 --> 00:00:35.328 position:66% size:66%
-Clear filters and selection before
-moving to another service.
+00:00:30.271 --> 00:00:32.538 position:66% size:66%
+Black targets mark eligible stores.
 
-00:00:36.583 --> 00:00:38.582 position:66% size:66%
-Calibration has its own technicians.
-
-00:00:38.822 --> 00:00:40.309 position:66% size:66%
-Switch back to PMT.
-
-00:00:40.549 --> 00:00:43.904 position:66% size:66%
-A store assigned on one layer can still
-need an owner on another.
-
-00:00:45.167 --> 00:00:47.465 position:66% size:66%
-On this layer black targets need an
-assignment.
-
-00:00:47.705 --> 00:00:49.968 position:66% size:66%
+00:00:32.778 --> 00:00:35.152 position:66% size:66%
 Gray targets are excluded from service.
 
-00:00:50.208 --> 00:00:51.947 position:66% size:66%
-The diamond marks a CODO store.
+00:00:36.417 --> 00:00:38.035 position:66% size:66%
+Search for 4104.
 
-00:00:52.187 --> 00:00:54.367 position:66% size:66%
-Check the legend whenever you switch
-layers.
+00:00:38.275 --> 00:00:41.624 position:66% size:66%
+Click its marker to check the store
+number and current assignment.
 
-00:00:55.625 --> 00:00:59.207 position:66% size:66%
-Show technician bases to compare
-coverage with starting locations.
+00:00:44.250 --> 00:00:45.688 position:66% size:66%
+Choose Add to selection.
 
-00:00:59.447 --> 00:01:01.785 position:66% size:66%
-Fit stores and bases brings both into
-view.
+00:00:45.928 --> 00:00:48.234 position:66% size:66%
+Look below the map for the selected
+store
 
-00:01:02.025 --> 00:01:03.914 position:66% size:66%
-Turn bases off before sharing a map with
+00:00:48.234 --> 00:00:50.418 position:66% size:66%
+and choose Maya as the new technician.
 
-00:01:03.914 --> 00:01:06.180 position:66% size:66%
-anyone who should not see those
-locations.
+00:00:51.708 --> 00:00:52.845 position:66% size:66%
+Preview the change.
 
-00:01:07.458 --> 00:01:08.809 position:66% size:66%
-Drag the map to pan.
+00:00:53.085 --> 00:00:56.661 position:66% size:66%
+Read the current and proposed
+assignments before you confirm.
 
-00:01:09.049 --> 00:01:11.445 position:66% size:66%
-Use zoom to change the geographic scale.
-
-00:01:11.685 --> 00:01:14.553 position:66% size:66%
-Fit stores brings the visible inventory
-back into view.
-
-00:01:16.000 --> 00:01:18.813 position:66% size:66%
-Increase marker size to make pins easier
-to
-
-00:01:18.813 --> 00:01:21.537 position:66% size:66%
-see, or reduce it to separate close
-locations.
-
-00:01:21.777 --> 00:01:24.163 position:66% size:66%
-Reset marker size restores the default.
-
-00:01:24.403 --> 00:01:27.383 position:66% size:66%
-These controls leave coordinates and
-assignments alone.
-
-00:01:28.625 --> 00:01:30.526 position:66% size:66%
-Use full screen for detailed work.
-
-00:01:30.766 --> 00:01:34.058 position:66% size:66%
-Select the same control again to return
-to the assignment panel.
-
-00:01:35.708 --> 00:01:38.518 position:66% size:66%
-Search by store number to isolate a
-crowded location.
-
-00:01:38.758 --> 00:01:41.040 position:66% size:66%
-Where pins share coordinates, expand the
-
-00:01:41.040 --> 00:01:43.334 position:66% size:66%
-shared location list and choose by
-number.
-
-00:01:44.583 --> 00:01:45.600 position:66% size:66%
-Click Lake Market.
-
-00:01:45.840 --> 00:01:49.004 position:66% size:66%
-Read the store number, service and
-current owner in the popup.
-
-00:01:49.244 --> 00:01:50.356 position:66% size:66%
-Add it to the selection.
-
-00:01:50.596 --> 00:01:52.109 position:66% size:66%
-Orange marks the selection.
-
-00:01:53.375 --> 00:01:55.252 position:66% size:66%
-Choose Maya Reed under New assignment.
-
-00:01:55.492 --> 00:01:57.199 position:66% size:66%
-Preview the change and verify the
-
-00:01:57.199 --> 00:01:59.715 position:66% size:66%
-previous and proposed recipients before
-saving.
-
-00:02:00.958 --> 00:02:02.153 position:66% size:66%
+00:00:57.917 --> 00:00:59.121 position:66% size:66%
 Confirm and save.
 
-00:02:02.393 --> 00:02:03.999 position:66% size:66%
-Clear the filters and check the
+00:00:59.361 --> 00:01:02.437 position:66% size:66%
+Clear the filters to bring assigned
+stores back into view.
 
-00:02:03.999 --> 00:02:05.994 position:66% size:66%
-solid marker against Maya's legend
-color.
+00:01:02.677 --> 00:01:04.647 position:66% size:66%
+The marker now carries Maya's color.
 
-00:02:06.234 --> 00:02:08.517 position:66% size:66%
-Selection alone never transfers a store.
+00:01:05.917 --> 00:01:08.484 position:66% size:66%
+For the remaining stores, choose Draw
+rectangle.
 
-00:02:09.792 --> 00:02:13.154 position:66% size:66%
-To release just this assignment, select
-the same store again.
-
-00:02:13.394 --> 00:02:15.142 position:66% size:66%
-Choose Unassigned and preview.
-
-00:02:15.382 --> 00:02:17.420 position:66% size:66%
-This leaves the store in inventory.
-
-00:02:18.667 --> 00:02:20.977 position:66% size:66%
-Confirm the change, then clear the
-selection.
-
-00:02:21.217 --> 00:02:23.985 position:66% size:66%
-Verify the store has returned to an
-unassigned target.
-
-00:02:25.333 --> 00:02:27.539 position:66% size:66%
-Choose Draw selection for an irregular
+00:01:08.724 --> 00:01:11.046 position:66% size:66%
+Click two opposite corners around the
 group.
 
-00:02:27.779 --> 00:02:30.215 position:66% size:66%
-Precision mode shrinks markers while
-drawing.
-
-00:02:30.455 --> 00:02:33.033 position:66% size:66%
-Click around the stores to place at
-least three points.
-
-00:02:35.625 --> 00:02:38.846 position:66% size:66%
-Drag a handle to refine the shape or
-remove the last point.
-
-00:02:39.086 --> 00:02:41.147 position:66% size:66%
+00:01:14.792 --> 00:01:17.048 position:66% size:66%
 Choose Select stores and check the
 count.
 
-00:02:41.387 --> 00:02:44.282 position:66% size:66%
-Export the selection for review before
-any bulk update.
+00:01:17.288 --> 00:01:19.136 position:66% size:66%
+If you caught a store outside your
 
-00:02:45.542 --> 00:02:47.273 position:66% size:66%
-Clear the selection to try a circle.
+00:01:19.136 --> 00:01:21.429 position:66% size:66%
+area, clear the selection and draw
+again.
 
-00:02:47.513 --> 00:02:49.837 position:66% size:66%
-Click once for the center and again at
-the edge.
+00:01:22.708 --> 00:01:25.392 position:66% size:66%
+Choose Maya and preview all four
+changes.
 
-00:02:50.077 --> 00:02:53.014 position:66% size:66%
-Check the radius and select stores to
-inspect the result.
+00:01:25.632 --> 00:01:28.930 position:66% size:66%
+You can assign the stores without
+drawing a permanent boundary.
 
-00:02:54.833 --> 00:02:55.573 position:66% size:66%
-Clear again.
+00:01:30.208 --> 00:01:31.457 position:66% size:66%
+Save the assignments.
 
-00:02:55.813 --> 00:02:59.318 position:66% size:66%
-For a rectangle, choose opposite corners
-and select stores.
+00:01:31.697 --> 00:01:35.346 position:66% size:66%
+Clear the selection and filter by Maya
+to check her coverage.
 
-00:02:59.558 --> 00:03:02.649 position:66% size:66%
-Review the four western locations before
-assigning them together.
+00:01:38.333 --> 00:01:42.344 position:66% size:66%
+These live assignments are now available
+to the PMT scheduler.
 
-00:03:06.042 --> 00:03:07.362 position:66% size:66%
-Choose Maya for the group.
-
-00:03:07.602 --> 00:03:09.292 position:66% size:66%
-Check Rebuild technician boundaries to
-
-00:03:09.292 --> 00:03:11.476 position:66% size:66%
-generate a territory from assignments.
-
-00:03:11.716 --> 00:03:13.814 position:66% size:66%
-A boundary shows geographic coverage.
-
-00:03:14.054 --> 00:03:16.432 position:66% size:66%
-The assignment on each store determines
-its owner.
-
-00:03:17.708 --> 00:03:20.196 position:66% size:66%
-Preview both the store count and
-territory changes.
-
-00:03:20.436 --> 00:03:22.228 position:66% size:66%
-Verify the service layer and recipient
-
-00:03:22.228 --> 00:03:25.577 position:66% size:66%
-before confirming assignments and
-rebuilding boundaries together.
-
-00:03:26.833 --> 00:03:27.821 position:66% size:66%
-Clear the selection.
-
-00:03:28.061 --> 00:03:30.180 position:66% size:66%
-Fit territories to inspect the outline.
-
-00:03:30.420 --> 00:03:32.760 position:66% size:66%
-Linked boundaries use the owner's color.
-
-00:03:33.000 --> 00:03:36.113 position:66% size:66%
-Use Edit saved territory to review an
-existing area.
-
-00:03:37.375 --> 00:03:38.328 position:66% size:66%
-Filter by Maya.
-
-00:03:38.568 --> 00:03:41.350 position:66% size:66%
-Include unassigned stores to see nearby
-gaps.
-
-00:03:41.590 --> 00:03:44.119 position:66% size:66%
-Clear filters before reviewing overall
-coverage.
-
-00:03:45.375 --> 00:03:47.593 position:66% size:66%
-Open Territory and assignment history.
-
-00:03:47.833 --> 00:03:51.463 position:66% size:66%
-Read recent actions and details, or
-search for a prior change.
-
-00:03:51.703 --> 00:03:54.551 position:66% size:66%
-Check the affected stores before making
-another correction.
-
-00:03:55.833 --> 00:03:59.493 position:66% size:66%
-Select visible stores and export the
-current layer as a CSV.
-
-00:03:59.733 --> 00:04:01.343 position:66% size:66%
-Use this as a review list.
-
-00:04:01.583 --> 00:04:05.739 position:66% size:66%
-For a PMT import, prepare store numbers
-and an Assigned PMT column.
-
-00:04:07.000 --> 00:04:09.495 position:66% size:66%
-Light streets reduces background
-contrast.
-
-00:04:09.735 --> 00:04:12.850 position:66% size:66%
-Switch back to standard streets when you
-need the original colors.
-
-00:04:14.125 --> 00:04:16.898 position:66% size:66%
-Open Schedule Planning, then PMT
-Scheduler.
-
-00:04:17.138 --> 00:04:20.659 position:66% size:66%
-Choose Import PMT assignments and select
-your assignment workbook.
-
-00:04:23.833 --> 00:04:25.950 position:66% size:66%
-Preview assignments and verify the
-sheet.
-
-00:04:26.190 --> 00:04:29.705 position:66% size:66%
-Check matched stores, technician names
-and missing locations.
-
-00:04:29.945 --> 00:04:33.584 position:66% size:66%
-Resolve warnings and confirm only
-approved ownership changes.
-
-00:04:34.833 --> 00:04:36.536 position:66% size:66%
-We'll leave this preview unapplied.
-
-00:04:36.776 --> 00:04:39.277 position:66% size:66%
-Operational schedules use current
-assignments.
-
-00:04:39.517 --> 00:04:43.420 position:66% size:66%
-To explore a future staffing change
-safely, use Planning Scenarios.
+00:01:42.584 --> 00:01:45.953 position:66% size:66%
+Recheck the layer and technician if any
+stores are missing.

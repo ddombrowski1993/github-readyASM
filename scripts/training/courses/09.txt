@@ -1,0 +1,19 @@
+Viewing and Downloading Published Schedules
+Find a saved run, filter stops to one technician or month and download team and individual schedules.
+# Find the right schedule
+intro|Need a copy of a schedule that's already been published? Let's find the right run and check what the file will include.
+open|Open Schedule Planning and choose All Schedules. Check the workspace, then choose the service you want.|reveal|~450|+b:Schedule Planning|+b:All Schedules|?l:Schedule group
+service|We'll use PMT. Keep dates across services if you're comparing the same period.|>l:Schedule group=>PMT|?l:Keep dates across services
+dates|Choose the reporting dates. Here we'll look at January. Check the status filter if expected visits are missing.|%l:End date=>2027-01-31|%l:Start date=>2027-01-01|?l:Status
+filter|Choose Maya. To find one stop, enter its store number and select Search agenda.|=l:Technician=>Maya Reed|#l:Search agenda=>4101|+b:Search agenda
+map|Open the map to locate the store. Clear the search to see the other visits again.|+b:Show schedule map|map|%l:Search agenda=>|+b:Search agenda
+# Download a team workbook
+run|To download a complete PMT run, open PMT Scheduler and choose Published schedules. Select Lake PMT Winter.|+b:PMT Scheduler|+b:Published schedules|=l:Schedule run=>Lake PMT Winter
+full|Check the run number and dates. Full team Excel gives you the entire saved cycle, including completed visits.|$a:Full team Excel · Run #1|?r:Saved stops including completed visits
+# Send one technician a schedule
+person|Choose Maya and set the end date to January thirty first. Show the route map to check that month's stops.|=l:Technician=>Maya Reed|%l:End date=>2027-01-31|+b:Show route map|map
+month|Extend the range to include February. You can search for a store in the saved list. Clear the search before you download.|%l:End date=>2027-02-28|#l:Search saved stops…=>4101|~500|%l:Search saved stops…=>
+files|Download the technician table as Excel or PDF. Open the file and confirm the name and dates before sharing it.|$a:Technician table Excel|$a:Technician table PDF
+# Create the full team PDF
+center|For the whole team's PDF, return to PMT Scheduler and choose Download Schedule. Check that the selected run matches the workbook.|+b:PMT Scheduler|+b:Download Schedule|=l:New or updated schedule=>Lake PMT Winter
+pdf|Build the full team PDF. Once it's ready, download it. Rebuild the file if someone revises the schedule.|+b:Build Full Team PDF|$b:Download Full Team PDF

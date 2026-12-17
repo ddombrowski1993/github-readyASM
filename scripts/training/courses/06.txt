@@ -1,0 +1,24 @@
+Creating Your First PMT Schedule
+Use current assignments and saved monthly targets to generate, review and publish a recommended PMT cycle.
+# Choose the months
+intro|Let's build a preventive maintenance schedule. Maya has five assigned stores. We want to cover them over two months.
+open|Open Schedule Planning and choose PMT Scheduler. Start here whenever you need a new cycle. Your saved assignments are already available.|reveal|~500|+b:Schedule Planning|+b:PMT Scheduler
+period|Choose the start and end months. We'll start in January and finish in February. Both months count toward the total.|#l:Start month=>2027-01|#l:End month=>2027-02
+default|Leave Use saved technician targets checked. We'll use Maya's usual workload. Check the routing summary and keep the recommended route for this example.|?l:Use saved technician targets|?r:Advanced scheduling options
+# Check capacity
+tech|Find Maya in the technician list. Expand her row to check that she's included. You can clear the check mark for anyone sitting out this cycle.|+c:.planning-technicians summary|?l:Include Maya Reed
+release|Released means we're offering these stores to the scheduler. Here we'll keep all five. If anything is missing, check the PMT assignments on the live map.|?c:.planning-store-list
+capacity|Close the row and check capacity. Three stores a month gives Maya room for six. If the work won't fit, review the target or extend the period.|+c:.planning-technicians summary|?c:[aria-label="Cycle capacity"]
+# Review the recommendation
+generate|Select Generate draft. This is a preview. Nothing has been published.|+b:Generate draft|?c:[aria-label="Generated draft summary"]
+summary|Compare the released and scheduled counts. Check for unscheduled stores and conflicts before moving on.|?c:[aria-label="Technician cycle review"] h3
+distance|Review the estimated miles. These are straight line estimates, so actual driving distances can differ.|?t:Route comparison|?t:Full route miles
+person|Select Maya and open Monthly routes and store order. Check which locations fall in each month.|=l:Preview technician=>Maya Reed|+t:Monthly routes and store order|?r:Store order
+month|Look at January, then February. Return to Full range to check the whole cycle.|+b:2027-01|~900|+b:2027-02|~900|+b:Full range
+map|Show the draft map. Follow the numbered stops in order. If a stop is missing here, check its coordinates against the list.|+b:Show draft map|?r:without usable coordinates|map
+marker|Highlight store 4101 to match the entry to its marker. We're happy with this order, so we'll keep it.|+b:Highlight store 4101|map|?c:[title="Store 4101"] .is-selected
+# Publish and find the result
+name|Hide the map. Give the schedule a recognizable name. We're starting a new cycle.|+b:Hide draft map|#l:Schedule name=>Lake PMT Winter
+review|Select Review new cycle. Look for any unfinished stops that would be archived. Stop here if the affected work isn't what you expected.|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
+publish|When you're satisfied, check the confirmation and select Publish new cycle. The saved run number tells you it worked.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
+finish|Open Review and export saved plan. Check the name and dates. This is the schedule you can share with your team.|+b:Review and export saved plan|?l:Schedule run|?a:Full team Excel · Run #1

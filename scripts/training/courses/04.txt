@@ -1,0 +1,18 @@
+Assigning Stores to Technicians
+Assign one store, select a geographic group and confirm saved PMT coverage on the live map.
+# Choose the right layer
+intro|Let's assign stores to Maya. You can start with one location, then give her a group of nearby stores.
+open|Open Set Up and Maintain and choose Areas and Assignments. Check that the assignment map is live before you make operational changes.|reveal|~450|+b:Set Up & Maintain|+b:Areas & Assignments|?l:Assignment map
+layer|Choose the service you're assigning. We're using PMT. Changing these assignments leaves Brand Enhancement and Calibration alone.|>l:Assignment layer=>PMT|~700|map
+filter|Use the technician filter to see unassigned stores. Black targets mark eligible stores. Gray targets are excluded from service.|>l:Technician=>Unassigned stores|~600|map|?r:Black targets
+# Assign one store
+search|Search for 4104. Click its marker to check the store number and current assignment.|#l:Search store or address…=>4104|~700|map|+m:4104
+pick|Choose Add to selection. Look below the map for the selected store and choose Maya as the new technician.|+b:Add to selection|>l:New assignment=>Maya Reed
+preview|Preview the change. Read the current and proposed assignments before you confirm.|+b:Preview assignment changes|?b:Confirm and save assignments
+save|Confirm and save. Clear the filters to bring assigned stores back into view. The marker now carries Maya's color.|+b:Confirm and save assignments|~900|+b:Clear filters and selection|~700|map|?m:4104
+# Assign a group
+rect|For the remaining stores, choose Draw rectangle. Click two opposite corners around the group.|+b:Fit stores|~700|+b:Draw rectangle|map|draw:lt,rb
+review|Choose Select stores and check the count. If you caught a store outside your area, clear the selection and draw again.|+b:Select stores|?t:4 stores selected
+bulk|Choose Maya and preview all four changes. You can assign the stores without drawing a permanent boundary.|>l:New assignment=>Maya Reed|+b:Preview assignment changes|?b:Confirm and save assignments
+done|Save the assignments. Clear the selection and filter by Maya to check her coverage.|+b:Confirm and save assignments|~900|+b:Clear selection|=l:Technician=>Maya Reed|~800|map
+finish|These live assignments are now available to the PMT scheduler. Recheck the layer and technician if any stores are missing.|?c:.map-legend

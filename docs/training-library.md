@@ -18,11 +18,11 @@ The duration shown is the player clock rounded down to the displayed second. Siz
 |---|---:|---:|---:|---|
 | [02 · Importing and Managing Stores](../prototype/public/training/02.mp4) | 1:57 | 4.50 | [36](../prototype/public/training/02.vtt) | 0:00 Prepare your workbook · 0:31 Check and import · 1:24 Find and edit a store |
 | [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | 1:51 | 4.10 | [35](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:46 Set a starting point · 1:19 Set up a team |
-| 04 · Pending replacement | | | | |
-| 06 · Pending replacement | | | | |
+| [04 · Assigning Stores to Technicians](../prototype/public/training/04.mp4) | 1:46 | 7.07 | [34](../prototype/public/training/04.vtt) | 0:00 Choose the right layer · 0:35 Assign one store · 1:05 Assign a group |
+| [06 · Creating Your First PMT Schedule](../prototype/public/training/06.mp4) | 2:31 | 7.38 | [51](../prototype/public/training/06.vtt) | 0:00 Choose the months · 0:35 Check capacity · 1:05 Review the recommendation · 1:58 Publish and find the result |
 | 07 · Pending replacement | | | | |
 | 08 · Pending replacement | | | | |
-| 09 · Pending replacement | | | | |
+| [09 · Viewing and Downloading Published Schedules](../prototype/public/training/09.mp4) | 1:45 | 4.90 | [32](../prototype/public/training/09.vtt) | 0:00 Find the right schedule · 0:43 Download a team workbook · 1:01 Send one technician a schedule · 1:27 Create the full team PDF |
 | 10 · Pending replacement | | | | |
 | 11 · Pending replacement | | | | |
 
@@ -33,12 +33,12 @@ The duration shown is the player clock rounded down to the displayed second. Siz
 | 12 · Pending replacement | | | | |
 | 13 · Pending replacement | | | | |
 | 14 · Pending replacement | | | | |
-| 05 · Pending replacement | | | | |
+| [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | 15 · Pending replacement | | | | |
 | 16 · Pending replacement | | | | |
 | 17 · Pending replacement | | | | |
 
-**2 of 17** revised recordings verified · 8.61 MB of revised MP4 files.
+**6 of 17** revised recordings verified · 38.64 MB of revised MP4 files.
 
 ## Verification and limits
 
