@@ -1,8 +1,8 @@
 {
   "id": "04",
   "title": "Field Planner — Assigning Stores to Technicians",
-  "description": "Assign individual PMT stores, select a group, then review and save a Brand Enhancement team boundary.",
-  "duration": 176.417,
+  "description": "Read the map legend, assign PMT stores and review a Brand Enhancement team boundary. Filter by technician or team color.",
+  "duration": 192.083,
   "chapters": [
     {
       "title": "Choose the right layer",
@@ -10,15 +10,15 @@
     },
     {
       "title": "Assign one store",
-      "start": 35.667
+      "start": 48.917
     },
     {
       "title": "Assign a group",
-      "start": 63.792
+      "start": 77.042
     },
     {
       "title": "Draw a BET team boundary",
-      "start": 105.417
+      "start": 117.417
     }
   ]
 }

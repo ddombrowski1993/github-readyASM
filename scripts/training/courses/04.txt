@@ -1,10 +1,11 @@
 Assigning Stores to Technicians
-Assign individual PMT stores, select a group, then review and save a Brand Enhancement team boundary.
+Read the map legend, assign PMT stores and review a Brand Enhancement team boundary. Filter by technician or team color.
 # Choose the right layer
 intro|Let's assign stores to Maya. You can start with one location, then give her a group of nearby stores.
 open|Open Set Up and Maintain and choose Areas and Assignments. Check that the assignment map is live before you make operational changes.|reveal|~450|+b:Set Up & Maintain|+b:Areas & Assignments|?l:Assignment map
 layer|Choose the service you're assigning. We're using PMT. Changing these assignments leaves Brand Enhancement and Calibration alone.|>l:Assignment layer=>PMT|~700|map
-filter|Use the technician filter to see unassigned stores. Black targets mark eligible stores. Gray targets are excluded from service.|>l:Technician=>Unassigned stores|~600|map|?r:Black targets
+key|Look at the map legend. Match each symbol to its meaning. A diamond marks a CODO store. The purple warehouse and the home base have different shapes. Hide the legend for more room, then bring it back.|?c:.map-key h3|?c:.map-key .diamond|?c:.map-key .key-base|+b:Hide legend|~650|+b:Show legend|map
+filter|Use the technician filter to see unassigned stores. Black targets mark eligible stores. Gray targets are excluded from service.|>l:Technician=>Unassigned stores|~600|map|?r:Eligible and unassigned
 # Assign one store
 search|Search for 4104. Click its marker to check the store number and current assignment.|#l:Search store or address…=>4104|~700|map|+m:4104
 pick|Choose Add to selection. Look below the map for the selected store and choose Maya as the new technician.|+b:Add to selection|>l:New assignment=>Maya Reed
@@ -22,4 +23,4 @@ team|Choose Draw a team assignment. Select Harbor as the destination. Check the 
 shape|Draw a rectangle around the western group. Watch the selected count under the map. Choose Review drawn stores directly.|+b:Fit stores|~700|+b:Draw rectangle|map|draw:lt,rb|?c:.map-count strong|+b:Review drawn stores
 moves|These stores belong to Lakeside. Review the exclusions. Only allow moves if you intend to transfer responsibility. Then review the stores again.|?r:already assigned to another team|+l:Allow moves from other teams in this service|+b:Review drawn stores
 confirm|Verify the destination and included stores. Red cancels the review. Choose the green confirmation to save the boundary and assignments together.|?r:included in green|?b:Cancel review|+b:Confirm boundary and assignments|?r:Saved the boundary
-legend|Check the saved areas against the legend. Harbor and Lakeside have different colors. Each team's store markers match its boundary. Return to PMT to check Maya's assignments before scheduling.|+b:Fit territories|~800|map|?c:.map-legend|>l:Assignment layer=>PMT|~600|map
+legend|Check the saved areas against the legend on the right. Harbor and Lakeside have different colors. Each team's store markers match its boundary. Select a team in the legend to filter the map. Select it again to clear. Return to PMT to check Maya's assignments before scheduling.|+b:Fit territories|~800|map|?c:.map-legend|+b:Harbor (team)|~650|+b:Harbor (team)|~650|>l:Assignment layer=>PMT|~600|map

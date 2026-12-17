@@ -11,7 +11,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [01 · Getting Started with Field Planner](../prototype/public/training/setup.mp4) | Standard | 3:32 | 10.68 | [71](../prototype/public/training/setup.vtt) | 0:00 Find the next task · 0:34 Bring in your stores · 1:06 Add your employee · 1:52 Assign the work · 2:25 Create and publish |
 | [02 · Importing and Managing Stores](../prototype/public/training/02.mp4) | Standard | 2:45 | 7.21 | [55](../prototype/public/training/02.vtt) | 0:00 Prepare your workbook · 0:31 Check and import · 1:24 Find and edit a store · 1:57 Update types in bulk · 2:26 Filter map markers |
 | [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | Standard | 2:04 | 4.46 | [39](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:59 Set a starting point · 1:32 Set up a team |
-| [04 · Assigning Stores to Technicians](../prototype/public/training/04.mp4) | Standard | 2:56 | 14.08 | [58](../prototype/public/training/04.vtt) | 0:00 Choose the right layer · 0:35 Assign one store · 1:03 Assign a group · 1:45 Draw a BET team boundary |
+| [04 · Assigning Stores to Technicians](../prototype/public/training/04.mp4) | Standard | 3:12 | 13.46 | [65](../prototype/public/training/04.vtt) | 0:00 Choose the right layer · 0:48 Assign one store · 1:17 Assign a group · 1:57 Draw a BET team boundary |
 
 ## Scheduling
 
@@ -81,6 +81,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**42 videos** · 25 standard · 17 advanced · 112:25 total · 310.94 MB of MP4 files · 2092 captions.
+**42 videos** · 25 standard · 17 advanced · 112:41 total · 310.32 MB of MP4 files · 2099 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

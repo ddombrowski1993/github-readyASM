@@ -9,7 +9,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 01 · Getting Started with Field Planner | Getting Started | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:32 | 10.68 | Reviewed |
 | 02 · Importing and Managing Stores | Stores | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:45 | 7.21 | Reviewed |
 | 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:04 | 4.46 | Reviewed |
-| 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 14.08 | Reviewed |
+| 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 13.46 | Reviewed |
 | 06 · Creating Your First PMT Schedule | PMT Monthly Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:31 | 7.38 | Reviewed |
 | 07 · Brand Enhancement and BET Scheduling | BET Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:05 | 6.38 | Reviewed |
 | 08 · Calibration Scheduling | Calibration | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:48 | 4.85 | Reviewed |
@@ -91,7 +91,9 @@ The 24 new lessons use separate disposable sessions with a recurring fictional r
 
 Re-recorded 02, 03, 04, 07, 14, 27, 29, 37 and 40 against the React production build at a769bae in disposable Lake District workspaces. Lesson 04 transfers four stores to Harbor and shows both saved team colors. Lesson 29 covers personal settings for ordinary accounts. Lesson 27 includes administrator controls and retains its access restriction.
 
-The 42 recordings contain 167 chapters and 2,092 English caption cues. Static assets total 312.57 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 440 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+The 42 recordings contain 167 chapters and 2,099 English caption cues. Static assets total 311.96 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 447 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+
+Lesson 04 now shows the right-side map legend, the option to hide it, and how to filter and restore team colors. Its 65 caption intervals were verified against the recorded narration.
 
 Lesson 40 reflects the simplified form in 1f6761a. Only a name is required and warehouse assignments use active individuals. The chapter at 1:03 demonstrates the saved record, assignment counts and a blank form for the next warehouse. The revised lesson has 61 caption cues.
 
