@@ -1,0 +1,19 @@
+Adding and Managing Employees
+Add a PMT technician with a home base, edit the monthly target and put a Brand Enhancement employee on a team.
+# Add a technician
+intro|Let's add Maya to the workforce. You'll need her service role and a reliable location for the start of her route.
+open|Under Set Up and Maintain, open Employees and Teams. These are operational records. Adding someone here doesn't create a website login.|reveal|~500|+b:Set Up & Maintain|+b:Employees & Teams
+search|Search first to avoid a duplicate. Clear the search before you add a new person.|#l:Search employees…=>Maya|~650|+b:Reset directory filters
+new|Select Add Employee. Enter the name and employee number so you can identify the correct person later.|+b:+ Add Employee|#l:First name=>Maya|#l:Last name=>Reed|#l:Employee number=>LD24
+roles|Maya works in preventive maintenance. Choose PMT. The team field disappears because these assignments go to individual technicians.|>f:Role=>PMT|?l:Monthly PMT store target
+target|Enter the number of stores she can cover each month. We'll start with four.|#l:Monthly PMT store target=>4
+# Set a starting point
+base|For routing, enter a home or base address and look up the coordinates. If you've already verified them, enter them directly.|#l:Home city=>Cleveland|#l:Home state=>OH|?b:Find home coordinates
+pin|We'll enter the coordinates for our practice location. Double check the sign on the longitude before you save.|#l:Home latitude=>41.49|#l:Home longitude=>-81.69
+save|Keep Active employee checked for someone who's available for work. Save and find Maya in the directory.|?l:Active employee|+b:Save employee|?t:Maya Reed
+edit|Her workload has changed. Choose Edit, change her monthly target to three, and save. Check the new target when you build the next draft.|+e:Maya Reed|#l:Monthly PMT store target=>3|+b:Save employee|?t:Maya Reed
+# Set up a team
+teams|For Brand Enhancement, work can go to a team. Open Teams, select Add team, and enter a name everyone will recognize.|+b:Teams|+b:+ Add team|#l:Team name=>Harbor
+crew|Choose Brand Enhancement and save. Check for Harbor in the list before adding members.|>l:Team type=>Brand Enhancement|+b:Save team|?t:Harbor
+member|Return to Employee list and edit Jordan, an existing Brand Enhancement employee. Select Harbor as the team and save.|+b:Employee list|+e:Jordan Lane|>f:Team=>Harbor|+b:Save employee
+finish|Filter the directory to Harbor and check the membership. Now you're ready to assign stores to the people who will service them.|>c:select[aria-label="Team"]:visible=>Harbor|?t:Jordan Lane

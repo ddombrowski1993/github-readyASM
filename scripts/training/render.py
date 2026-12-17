@@ -69,11 +69,23 @@ for shot in raw['timeline']:
     duration = max(round((lead-.20)*fps)+round(cue['seconds']*fps), math.ceil((end-begin)*fps/1120))
     if key == 'intro':
         first = 0
-    speed = min(1.22, (duration-3)*1000/(fps*(end-begin)))
+    # The compositor stops sending frames while a network request is idle.
+    # Remove those holds without dropping any pointer movement or clicks.
+    elapsed = [max(0, frames[i]-begin) for i in range(first,last)]
+    span = end-begin
+    if os.getenv('FIELD_PLANNER_COURSES') and elapsed and key!='intro':
+        for i in reversed(range(len(elapsed))):
+            elapsed[i] = min(360, elapsed[i]-(elapsed[i-1] if i else 0))
+        for i in range(1,len(elapsed)):
+            elapsed[i] += elapsed[i-1]
+        span = elapsed[-1]+300
+        duration = max(round((lead-.20+cue['seconds'])*fps), math.ceil(span*fps/1150))
+    speed = min(1.22, (duration-3)*1000/(fps*max(1,span)))
     edit[time] = max(0,first-1)
     for index in range(first,last):
-        tick = max(0,round((frames[index]-begin)*fps*speed/1000))
-        edit[time+tick] = index
+        tick = max(0,round(elapsed[index-first]*fps*speed/1000))
+        if index not in raw.get("omit", []):
+            edit[time+tick] = index
     # Limit long frame durations for seeking and mobile decoders.
     for offset in range(fps,duration,fps):
         tick = time+offset
@@ -121,7 +133,7 @@ with (work/'take.txt').open('w') as manifest:
 ff = [imageio_ffmpeg.get_ffmpeg_exe(),'-loglevel','error','-y']
 subprocess.run(ff+['-f','concat','-safe','0','-i','take.txt','-ar',str(rate),'-f','s16le','-i','mix.pcm',
                '-i','marks.txt','-map_metadata','2','-map_chapters','2','-vf',','.join(filters),
-               '-fps_mode','vfr','-c:v','libx264','-preset','medium','-crf','26','-pix_fmt','yuv420p',
+               '-fps_mode','vfr','-c:v','libx264','-threads','3','-preset','medium','-crf','26','-pix_fmt','yuv420p',
                '-force_key_frames','expr:gte(t,n_forced*10)','-c:a','aac','-b:a','72k','-ar','44100',
                '-movflags','+faststart',out/f'{slug}.mp4'],cwd=work,check=True)
 subprocess.run(ff+['-i',out/f'{slug}.mp4','-frames:v','1','-vf','scale=960:540','-q:v','2',out/f'{slug}.jpg'],check=True)

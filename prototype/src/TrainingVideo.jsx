@@ -17,7 +17,7 @@ export default function TrainingVideo({lesson}) {
     video.focus({preventScroll:true})
   }
   return <details className="training" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Video {lesson.number} · {clock(lesson.duration)}
+    <summary>Video {lesson.number} · {clock(lesson.duration)} · {lesson.category}
       <strong>{lesson.title}</strong>
     </summary>
     {open && <div className="training-body">

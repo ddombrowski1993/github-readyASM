@@ -46,7 +46,7 @@ module.exports=async({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,ro
         await chooser.setFiles(path.join(value.endsWith('.xlsx')?process.env.FILM:__dirname,value))
       })
       case '$':return aim(loc,async el=>{
-        const [download]=await Promise.all([p.waitForEvent('download',{timeout:15000}),el.click()])
+        const [download]=await Promise.all([p.waitForEvent('download',{timeout:30000}),el.click()])
         if(await download.failure())throw Error(await download.failure())
         await download.saveAs(path.join(process.env.FILM,download.suggestedFilename()))
       })

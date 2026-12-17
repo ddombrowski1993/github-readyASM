@@ -19,8 +19,13 @@ def test_studio(api_environment, monkeypatch, private_postgres):
                 values ('Lakeside', 'Brand Enhancement', true, now(), now());
         """)
         conn.exec_driver_sql("update public.app_users set first_name='Lake', last_name='District' where id=4")
-        if int(os.getenv("LESSON", "1")) >= 3:
+        number = int(os.getenv("LESSON","1"))
+        if os.getenv("FIELD_PLANNER_COURSES") == "1":
+            number = {12:2,13:3,14:4,15:6,16:6,17:9}.get(number,number)
+            if number == 1:
+                conn.exec_driver_sql("delete from fp_outside.teams")
+        if number >= 3:
             from seed import prepare
-            prepare(conn, int(os.environ["LESSON"]))
+            prepare(conn, number)
     script = 'playback.cjs' if os.environ.get('FILM_VERIFY') else 'record.cjs'
     run_browser_workflow(monkeypatch, str(Path(__file__).with_name(script).resolve()), timeout=2400)

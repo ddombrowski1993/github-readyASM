@@ -32,6 +32,10 @@ export default function Help({topic,navigate,role,playbook,page,close}) {
     <h3>{category}</h3>
     {lessons.map(lesson=><TrainingVideo key={lesson.id} lesson={lesson}/>)}
   </section>)
+  const resources=[
+    ['Reporting & Analytics', ['equipment','Work Order Analytics','GPS Activity & Store Visits','Report generation']],
+    ['Manager & Administrator Training', ['Manager tools','Admin controls']],
+  ]
   const target=playbook && sections.some(row=>row.module==='Manager tools')?'Manager/Admin':playbook?'Rules To Remember':''
   const article=useRef(null)
   const dialog=useRef(null)
@@ -50,6 +54,13 @@ export default function Help({topic,navigate,role,playbook,page,close}) {
     <Panel title="Field Planner guide" subtitle={content.notice}
       action={<SearchBox value={search} onChange={setSearch} placeholder="Search the guide…" />}>
       {videos}
+      {!playbook && !filter && resources.map(([name,ids])=>{
+        const guides=sections.filter(row=>ids.includes(row.module))
+        return guides.length>0 && <section key={name}><h3>{name}</h3>
+          <div className="help-actions">Written guides
+            {guides.map(row=><Button key={row.title} onClick={()=>setSearch(row.title)}>{row.title}</Button>)}
+          </div></section>
+      })}
       {!groups.length && !sections.length && <p role="status">No instructions match your search.</p>}
       {sections.map(section=><details key={section.title+Boolean(filter)} className="help-section"
         open={!!filter || target===section.title || undefined}>

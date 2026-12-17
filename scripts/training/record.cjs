@@ -13,13 +13,13 @@ async function record(p){
   const l=name=>p.getByLabel(name,{exact:true}), t=text=>p.getByText(text,{exact:true}).first()
   const field=name=>q('.employee-fields').getByLabel(name,{exact:true})
   const marker=id=>q('[title="Store '+id+'"] .field-map-dot')
-  p.setDefaultTimeout(7000)
+  p.setDefaultTimeout(22000)
   p.on('pageerror',e=>console.error(e))
   await p.goto(origin)
   await q('[name=identifier]').fill('outside')
   await q('[name=password]').fill('test-password')
   await b('Sign in').click()
-  await b('Explore Getting Started').waitFor()
+  await b('Explore Getting Started').or(b('Start Guided Setup')).waitFor()
   const lesson=process.env.LESSON && require(path.join(dir,"lesson.json"))
   await p.evaluate(lesson=>{
     const add=(id,css,html='')=>{
@@ -102,10 +102,10 @@ async function record(p){
     await p.mouse.move(x,y)
   }
   const aim=(locator,action,center=false)=>async()=>{
-    await locator.waitFor({timeout:11000})
+    await locator.waitFor({timeout:24000})
     if(fast){
       if(action){
-        await locator.scrollIntoViewIfNeeded()
+        await locator.scrollIntoViewIfNeeded().catch(()=>locator.scrollIntoViewIfNeeded())
         const r=await locator.boundingBox()
         await action(locator,r.x+r.width/2,r.y+r.height/2)
       }
@@ -129,7 +129,7 @@ async function record(p){
     await sleep(290)
     if(action)await action(locator,X,Y)
   }
-  const click=(el,center)=>aim(el,async el=>{await el.click();await sleep(fast?90:260)},center)
+  const click=(el,center)=>aim(el,async el=>{await el.click();await sleep(fast?400:350)},center)
   const press=s=>click(b(s))
   const fill=(el,value)=>aim(el,async el=>{
     await el.click()

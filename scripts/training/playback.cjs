@@ -6,9 +6,9 @@ const origin='http://127.0.0.1:'+Number(process.argv[2])
 async function verify(browser,width){
   const phone=width<600
   const p=await browser.newPage({viewport:{width,height:820},isMobile:phone,hasTouch:phone})
-  p.setDefaultTimeout(15000)
+  p.setDefaultTimeout(35000)
   async function until(predicate,arg) {
-    for(let i=0;i<140;i++){
+    for(let i=0;i<280;i++){
       if(await p.evaluate(predicate,arg))return
       await p.waitForTimeout(100)
     }
@@ -25,13 +25,15 @@ async function verify(browser,width){
   await list.first().waitFor()
   assert.deepEqual(requests,[])
   const total=await list.count()
-  assert.equal(total,Number(process.env.FILM_COUNT||11))
+  assert.equal(total,Number(process.env.FILM_COUNT||17))
+  const order=['01','02','03','04','06','07','08','09','10','11','12','13','14','05','15','16','17'].filter(n=>Number(n)<=total)
   for(let lesson=0;lesson<total;lesson++){
     const summary=list.nth(lesson)
     const title=await summary.innerText()
     const [,minutes,seconds]=title.match(/(\d+):(\d+)/)
-    assert(title.includes('Video '+String(lesson+1).padStart(2,'0')))
+    assert(title.includes('Video '+order[lesson]))
     assert(!title.includes('2.0'))
+    if(process.env.FILM_ONLY && !process.env.FILM_ONLY.split(",").includes(order[lesson]))continue
     console.log(width,title)
     requests.length=0
     const open=el=>phone?el.tap():el.click()
@@ -61,7 +63,10 @@ async function verify(browser,width){
     })
     console.log(width,state,expected)
     assert.deepEqual(state.slice(0,4),[true,1.5,.4,true])
-    assert(state[4]>40 && Math.abs(state[5]-Number(minutes)*60-Number(seconds))<1.1 && Math.abs(state[6]-m*60-s)<5)
+    assert(state[4]>0 && Math.abs(state[5]-Number(minutes)*60-Number(seconds))<1.1 && Math.abs(state[6]-m*60-s)<5)
+    const track=await video.locator('track').getAttribute('src')
+    const expectedCues=(await (await p.request.get(origin+track)).text()).split('-->').length-1
+    assert.equal(state[4],expectedCues)
     assert.deepEqual(state.slice(7),[1920,1080])
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
     await video.evaluate(el=>{el.muted=false;el.textTracks[0].mode='disabled';return el.requestFullscreen()})
@@ -92,15 +97,15 @@ async function verify(browser,width){
   await p.getByText('Start Here',{exact:true}).first().waitFor()
 
   await p.getByLabel('Search the guide…').fill('Video 02')
-  await p.getByText(/Importing, Editing/).first().waitFor()
+  await p.getByText(/Importing and Managing/).first().waitFor()
   assert.equal(await list.count(),1)
   if(!phone){
     await p.getByRole('button',{name:'Set Up & Maintain',exact:true}).click()
     await p.locator('button.nav-link[title="Stores"]').click()
     await p.getByRole('button',{name:'Help on this page'}).click()
     const context=p.getByRole('dialog').locator('.training summary')
-    await context.waitFor()
-    assert.match(await context.innerText(),/Video 02/)
+    await context.first().waitFor()
+    assert.match(await context.first().innerText(),/Video 02/)
     await p.getByRole('button',{name:'Close Help'}).click()
   }
   assert.deepEqual(errors,[])
