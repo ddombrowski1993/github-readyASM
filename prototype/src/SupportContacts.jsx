@@ -78,7 +78,7 @@ function Editor({workspace,initial,data,save,busy,cancel}) {
     if(changed && !window.confirm('Confirm this GPS work base change? This link does not establish a visit or change routing or commute calculations.'))return
     save({...r,confirm_base:changed,...Object.fromEntries(['latitude','longitude'].map(k=>[k,r[k]===''||r[k]==null?null:Number(r[k])]))})
   }}>
-    <fieldset disabled={busy||looking}>
+    <fieldset className="support-editor" disabled={busy||looking}>
       <legend>{r.id?'Edit':'Add'} {kinds[r.kind]}</legend>
       <div className="filterbar">
         {!warehouse && <>
@@ -122,7 +122,7 @@ function Editor({workspace,initial,data,save,busy,cancel}) {
 }
 
 export default function SupportContacts({workspace,onExpired,employee,initial}) {
-  const [open,toggle]=useState(!!initial)
+  const [open,toggle]=useState(!employee)
   const [rev,refresh]=useState(0)
   const [kind,filter]=useState('')
   const [q,search]=useState('')
@@ -149,15 +149,18 @@ export default function SupportContacts({workspace,onExpired,employee,initial}) 
     finally {wait(false)}
   }
   return <>
-    <Button type="button" disabled={!!form} aria-expanded={open} onClick={()=>toggle(!open)}>Support Contacts</Button>
+    {employee && <Button type="button" aria-expanded={open} onClick={()=>toggle(!open)}>Support Contacts</Button>}
     {open && <SectionActions title="Support Contacts" help={employee ? "Check current RMT and warehouse coverage before calling. Choose a service to see direct and team links. If two primaries appear after a team move, verify the assignment with your manager. Changing this filter leaves the directory and schedules unchanged." : "Use business contacts for support and warehouse coverage. Link employees or teams and enter effective dates. For example, select Backup for a second RMT. Saving leaves login roles, assignments and schedules unchanged."}>
       {!data?<Pending error={error}/>:form?<Editor workspace={workspace} initial={form} data={data} save={save} busy={busy} cancel={()=>{edit(null);notify('')}}/>:<>
+        {!employee && <div className="filterbar support-add" role="group" aria-label="Add to support team">
+          {['Warehouse','RMT','Contact'].map(key=><Button key={key} variant={key==='Warehouse'?'primary':'secondary'}
+            onClick={()=>{notify('');edit({kind:key})}}>Add {kinds[key]}</Button>)}
+        </div>}
         {!employee && <div className="filterbar">
           <label>Search support contacts <input type="search" value={q} onChange={e=>search(e.target.value)}/></label>
           <Select label="Support type" value={kind} onChange={filter} options={[{value:'',label:'All contacts'},{value:'RMT',label:'RMTs'},{value:'Warehouse',label:'Warehouses'},{value:'Contact',label:'People'}]}/>
           <label><input type="checkbox" checked={archived} onChange={e=>archive(e.target.checked)}/> Include archived</label>
           {(q||kind||archived) && <Button onClick={()=>{search('');filter('');archive(false)}}>Reset contact filters</Button>}
-          {Object.keys(kinds).map(key=><Button key={key} onClick={()=>{notify('');edit({kind:key})}}>Add {kinds[key]}</Button>)}
         </div>}
         {employee && <div className="support-summary">
           <Select label="Support service" value={service} onChange={chooseService}

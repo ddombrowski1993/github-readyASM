@@ -65,7 +65,7 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(page === 'equipment' && route?.snapshot ? {fp_snapshot:route.snapshot} : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
-  ...(directory ? {fp_view: directory} : {}),
+  ...(directory && directory !== 'support' ? {fp_view: directory} : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
@@ -352,7 +352,7 @@ function App() {
     if (allowed && ['Stores','Employees'].includes(requested.page)) {
       const views = ['import','add',...(requested.page==='Stores'?['ownership']:[])]
       if (requested.page === 'Employees') {
-        views.push('teams','inactive')
+        views.push('teams','inactive','support')
         if (requested.view === 'claims' && ['Manager','Admin'].includes(current.user.role)) {
           requested.page = 'Manager tools'
           setDrilldown({workspace: requested.workspace, claims: true})
@@ -528,7 +528,7 @@ function App() {
             <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
             <small>The legacy dashboard supports your own managed roll-up. Nested comparisons stay in React.</small>}
-          {!comparison && ['Employees','Stores'].includes(page) && <small>{({
+          {!comparison && view!=='support' && ['Employees','Stores'].includes(page) && <small>{({
             temporary: 'Workbook mappings are temporary. Back them up before a restart. Legacy import tools remain available.',
             readonly: 'Workbook mappings are read only. Legacy import tools remain available.',
             unavailable: 'Mapping storage needs review. Legacy import tools remain available.',

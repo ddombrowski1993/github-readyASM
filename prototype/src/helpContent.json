@@ -83,6 +83,9 @@
           "text": "Employees perform the work. Adding an employee creates no website login."
         },
         {
+          "text": "Open **Support team** beside **Teams** and choose **Add warehouse**. Enter the facility name and warehouse number. Look up coordinates from the address to show the warehouse on maps. Link the people it serves, then choose **Save warehouse**. You can also add RMTs and other support contacts here."
+        },
+        {
           "text": "Use **Employee list** to add or edit an active worker. Choose a role and check the home location. Use **Additional information** for contact and equipment. For bulk entry, select **Import Employees** and verify the preview before saving."
         },
         {

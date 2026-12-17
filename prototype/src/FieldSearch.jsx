@@ -66,7 +66,8 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
   const enabled=(key,modules)=>!key || key==='My Settings' || (modules[key] && permitted(session,key))
   const pages=data?[...modernPages].filter(p=>pageMatches(p,value,session,data.modules))
     .map(page=>({page,title:label(page),kind:'Page'})):[]
-  if(data && data.modules.Employees && 'support contacts'.includes(value)) pages.push({page:'Employees',kind:'Page',title:'Support Contacts'})
+  if(data && enabled('Employees',data.modules) && ['support team','support contacts','add warehouse','warehouses','add rmt'].some(term=>term.includes(value)))
+    pages.push({page:'Employees',kind:'Page',title:'Support team · Warehouses, RMTs and contacts',support:true})
   const guides=data?.modules.Help?topics.filter(t=>enabled(t.module,data.modules)&&enabled(t.requires,data.modules)&&
     t.title.toLowerCase().includes(value)).slice(0,5).map(t=>({kind:'Help',page:'Help',title:t.title,topic:t})):[]
   const rows=data?[...data.rows.filter(r=>r.exact),...pages,...data.rows.filter(r=>!r.exact),...guides]:[]
@@ -84,12 +85,12 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
     try {
       const fresh=await api(path)
       if(!dialog.current?.open)return
-      if((row.kind==='Page' && row.title!=='Support Contacts' && !pageMatches(row.page,value,session,fresh.modules))||
+      if((row.kind==='Page' && !row.support && !pageMatches(row.page,value,session,fresh.modules))||
         !enabled(row.page,fresh.modules)||!enabled(row.topic?.module,fresh.modules)||!enabled(row.topic?.requires,fresh.modules)||
         (row.id!=null&&!fresh.rows.some(r=>matchKey(r)===matchKey(row)))) {
         fail('This result is no longer available. Search again.');return
       }
-      const context=row.title==='Support Contacts'&&row.kind==='Page'?{support:true}:destination(row)
+      const context=row.support?{view:'support'}:destination(row)
       if(navigate(row.page,['PMT schedule','BET schedule','Calibration schedule'].includes(row.kind)?String(row.id):'',{...context,searchId:Date.now()})) close()
     } catch(e){if(e.status===401)onExpired();else fail(e.message)}
     finally{wait(false)}

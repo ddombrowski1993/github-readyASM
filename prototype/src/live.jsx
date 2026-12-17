@@ -475,7 +475,9 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const [typeImport,setTypeImport] = useState(false)
   const [showImport, setShowImport] = useState(initial?.view === 'import')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
-  const [showTeams, setShowTeams] = useState(initial?.view === 'teams')
+  const [employeeView, setEmployeeView] = useState(initial?.support ? 'support' : initial?.view)
+  const showTeams = employeeView === 'teams'
+  const showSupport = employeeView === 'support'
   const [folded, setFolded] = useState(false)
   const [importMounted, setImportMounted] = useState(showImport)
   const dirty = React.useRef(false)
@@ -491,6 +493,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   }
   useDraftGuard(()=>dirty.current)
   const [teamsMounted, mountTeams] = useState(showTeams)
+  const [supportMounted, mountSupport] = useState(showSupport)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const enabled = useEnabled()
   const [mapOpen, setMapOpen] = useState(false)
@@ -514,8 +517,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
-  const browsing = !managed && !showTeams
-  const view = managed ? 'managed' : showTeams ? 'teams' : editing && edit?.id === null && !inactiveEmployees ? 'add'
+  const browsing = !managed && !showTeams && !showSupport
+  const view = managed ? 'managed' : showTeams || showSupport ? employeeView : editing && edit?.id === null && !inactiveEmployees ? 'add'
     : showImport ? 'import' : inactiveEmployees ? 'inactive' : ownership ? 'ownership' : ''
   const [storage, setStorage] = useState(null)
   // Keep the same URL during the first response so the directory is not fetched twice.
@@ -545,16 +548,28 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         ...owners.map(owner=>({value:'area:'+owner,label:owner+' (read-only)'}))]}
       onChange={value=>{setPlanning(false);setArea(value.startsWith('area:')?value.slice(5):'');setManaged(value!=='local')}}/>
   </div>
-  const employeeViews = employees && <div className="directory-tabs" role="group" aria-label="Employee views">
+  function switchEmployeeView(next) {
+    setEmployeeView(next)
+    setManaged(next === 'managed')
+    if (next === 'teams') mountTeams(true)
+    if (next === 'support') mountSupport(true)
+    if (next === 'list' || next === 'inactive') {
+      setInactiveEmployees(next === 'inactive')
+      setRequest(current => ({ ...current, page: 1 }))
+    }
+  }
+  const employeeViews = employees && <div className="directory-tabs employee-views" role="group" aria-label="Employee views">
     <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
-      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
+      onClick={() => switchEmployeeView('list')}>Employee list</Button>
     <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams}
-      onClick={() => { setManaged(false); mountTeams(true); setShowTeams(true) }}>Teams</Button>
+      onClick={() => switchEmployeeView('teams')}>Teams</Button>
+    <Button variant={showSupport ? 'primary' : 'secondary'} aria-pressed={showSupport}
+      onClick={() => switchEmployeeView('support')}>Support team</Button>
     <Button variant={browsing && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && inactiveEmployees}
-      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
+      onClick={() => switchEmployeeView('inactive')}>Inactive employees</Button>
     {['Manager', 'Admin'].includes(role) && <>
       <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed}
-        onClick={() => { setShowTeams(false); setManaged(true) }}>Managed areas</Button>
+        onClick={() => switchEmployeeView('managed')}>Managed areas</Button>
     </>}
   </div>
   const formVisible = browsing && editing && Boolean(edit?.inactive) === inactiveEmployees
@@ -565,8 +580,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     setRevision(value => value + 1)
   }
   return <><div className="page-title"><h1>{title}</h1></div>
-    {employees ? <div>
-      <Suspense fallback={<Pending/>}><SupportContacts workspace={workspace} onExpired={onExpired} initial={initial?.support}/></Suspense>
+    {employeeViews}
+    {employees ? browsing && <div>
       <p>Add the people who service your stores. Select their role and home location for routing. Website accounts control who can sign in.</p>
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
     </div> : <>
@@ -603,8 +618,10 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         <p>Use your own stores map to plan a handoff. Releasing stores removes them from your active list. Send a direct transfer, release to your group’s pool or remove locally and hand off a workbook.</p>
       </section>}
     </>}
-    {employeeViews}
-    {!planning && notice && <p role="status">{notice}</p>}
+    {supportMounted && <div hidden={!showSupport}>
+      <Suspense fallback={<Pending/>}><SupportContacts workspace={workspace} onExpired={onExpired} initial={initial?.support}/></Suspense>
+    </div>}
+    {!planning && !showSupport && notice && <p role="status">{notice}</p>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
       <Suspense fallback={<Pending />}><EmployeeTeams initialTeamId={initial?.teamId} initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>

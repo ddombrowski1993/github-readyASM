@@ -398,6 +398,13 @@ td:last-child{border-radius:0 8px 8px 0}
 .directory-tabs,nav.attendance-tabs{display:flex;flex-wrap:wrap;gap:1px;background:var(--track);padding:2px;border-radius:8px;margin-bottom:12px}
 .directory-tabs .button,nav.attendance-tabs .button{flex:1 1 auto;border-radius:5px;border:1px solid #8c9baa70}
 .directory-tabs .button[aria-pressed=true],nav.attendance-tabs .button.primary{background:#006349;color:white}
+@media(max-width:600px){
+  .employee-views.directory-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  .employee-views>*{grid-column:span 2}
+  .employee-views>:nth-child(n+4){grid-column:span 3}
+  .employee-views>:nth-child(4):last-child{grid-column:1/-1}
+  .employee-views .button{padding-inline:3px;white-space:normal;min-height:44px;font-size:13px}
+}
 .employee-fields h3{font-size:15px;margin:15px 0 6px}
 .employee-fields .filterbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));align-items:end;background:var(--track);padding:12px;border-radius:8px}
 .employee-fields .select-control{display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:5px}
