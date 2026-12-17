@@ -1,0 +1,18 @@
+Deferred Work Orders
+Record a postponed repair, assign a technician and review completion and export history.
+# Register a postponement
+intro|A fan repair needs a part. We'll track this specific repair in Deferred Work Orders, separately from the equipment reporting backlog.
+open|Under Additional Tools choose Deferred Work Orders. Check Available work first so you don't duplicate an existing ticket.|reveal|~400|+b:Additional Tools|+b:Deferred Work Orders|+b:Available work|?h:Available deferred work
+new|Close that view and choose Add work order. Use the original work order number and a short description of the task.|+b:Available work|+b:Add work order|#l:Work order number=>DF-4101|#l:Work order title=>Replace cooler fan
+store|Choose the matching store. Check the work order type and priority against the service request. Set the agreed due date.|=l:Store=>4101|?l:Work order type|?l:Priority|%l:Due date=>2027-01-14
+reason|Record the equipment and reason for postponement. Use notes for the next step and attach approved evidence if needed.|#l:Description=>Cooler fan awaiting part|#l:Notes=>Confirm delivery|?c:input[name=attachment]
+save|Save the work order and verify that it appears in the register. A saved ticket still needs assignment.|+b:Save work order|?b:Edit Replace cooler fan
+# Schedule the work
+assign|Once the part arrives, open Assign work. Select only the eligible repair and confirm the ticket number.|+b:Assign work|+l:Select Replace cooler fan
+person|Assign Maya. Check the schedule date with the technician and include any access instructions. We'll keep today's date.|=l:Technician=>Maya Reed|?l:Schedule date|#l:Assignment notes=>Part at service desk
+result|Choose Assign selected work. Verify the count, then open Scheduled work to check the person and date.|+b:Assign selected work|?r:Assigned 1 work orders|+b:Scheduled work|?l:Time period
+# Record the outcome
+check|Select Today to see the repair. Only check Complete once you've verified the service. A planned date doesn't prove that work was done.|>l:Time period=>Today|+l:Complete Replace cooler fan
+done|Verify the actual completion date and record the result. Choose Complete selected work to update the selected ticket.|?l:Completed date|#l:Completion note=>Fan replaced and checked|+b:Complete selected work|?r:Completed 1 work orders
+history|Check Completed work for the repair. Compare assigned and completed details when someone else finished the job.|+b:Completed work|?t:Replace cooler fan
+report|Open Reports to review totals by type and team. Download a copy for the next operational review.|+b:Reports|?h:Deferred work order report|$a:CSV

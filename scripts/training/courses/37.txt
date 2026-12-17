@@ -1,0 +1,19 @@
+BET Service Tracker
+Log completed Brand Enhancement work, check annual credit and investigate a correction.
+# Check the service year
+intro|A crew has finished one service at a store. Let's record exactly what was completed and check the team's credit.
+open|Under Daily Operations open BET Service Tracker. Check the service year. The scheduler plans visits. This tracker records the services performed.|reveal|~500|+b:Daily Operations|+b:BET Service Tracker|?l:Service year
+overview|Start with Current territory progress. Review the assigned stores and the work remaining. Use the grouping control to check the responsible crew.|?h:Current territory progress|?l:Group progress by
+# Record a service
+log|Choose Log service completion and enter 4101. Verify the store and current owner. If the assignment is missing, check the Brand Enhancement map first.|+b:Log service completion|#l:Store number=>4101|?h:Store 4101
+select|Select only the applicable service the crew performed. A completed task doesn't mean every service due at this location is finished.|+c:input[name=services]:enabled
+ticket|Check the completion date. Enter the work order number and a short note that ties this record to the original job.|?l:Completed date|#l:Work order number=>BE-4101|#l:Notes=>Service confirmed by crew
+save|Save service completion. Check the confirmation and the service that is now marked complete.|+b:Save service completion|?r:Saved 1 new service completions
+# Check history and coverage
+history|Open Completion history. Enter the store number and search. Check the current service status and the historical credit separately.|+b:Completion history|#l:History store number=>4101|+b:Search history|?h:Current-cycle store status
+credit|Review the credit on the original event. Current territories can change, so the team listed today may differ from the crew that earned credit.|?h:Completion history and audit|?l:Historical credited technician or team
+download|Export completion history for the period under review. Use the store status file for a current coverage check.|$a:Export completion history|$a:Export store service status
+map|Choose Service map. Check the completion display and use the legend before interpreting marker colors. Find the same store for a geographic review.|+b:Service map|?l:Completion display|#l:Find store on service map=>4101|+b:Find store|?c:[aria-label="BET map legend"]
+# Review a correction
+correct|If the entry was wrong, return to the log and open Undo or correct completion. Check the specific event before making any change.|+b:Log service completion|%l:Store number=>4101|+t:Undo or correct completion|?l:Completion to correct
+protect|A void requires a reason and confirmation. The original stays in history. This completion is accurate, so we'll leave it in place and return to Overview.|?l:Correction reason|?b:Void completion|+b:Overview|?h:Current territory progress

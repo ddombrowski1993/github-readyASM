@@ -32,6 +32,9 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [19 · Weather Dashboard](../prototype/public/training/19.mp4) | Standard | 1:56 | 5.66 | [38](../prototype/public/training/19.vtt) | 0:00 Set the forecast scope · 0:46 Find the risk · 1:19 Check local conditions |
 | [24 · Site Visits](../prototype/public/training/24.mp4) | Standard | 1:55 | 3.66 | [36](../prototype/public/training/24.vtt) | 0:00 Plan coverage · 0:39 Change a date · 0:54 Record the visit · 1:35 Verify history |
 | [28 · Landscaping Management](../prototype/public/training/28.mp4) | Standard | 1:52 | 6.85 | [36](../prototype/public/training/28.vtt) | 0:00 Find vendor coverage · 0:45 Check the map · 1:08 Correct an assignment |
+| [35 · Follow-Ups](../prototype/public/training/35.mp4) | Standard | 1:45 | 3.58 | [34](../prototype/public/training/35.vtt) | 0:00 Log the issue · 0:56 Track open items · 1:24 Verify closure |
+| [36 · Deferred Work Orders](../prototype/public/training/36.mp4) | Standard | 1:48 | 3.64 | [33](../prototype/public/training/36.vtt) | 0:00 Register a postponement · 0:50 Schedule the work · 1:15 Record the outcome |
+| [37 · BET Service Tracker](../prototype/public/training/37.mp4) | Standard | 2:00 | 4.26 | [39](../prototype/public/training/37.vtt) | 0:00 Check the service year · 0:27 Record a service · 1:03 Check history and coverage · 1:40 Review a correction |
 
 ## Reporting & Analytics
 
@@ -39,6 +42,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [20 · Equipment Reporting](../prototype/public/training/20.mp4) | Standard | 4:05 | 11.98 | [75](../prototype/public/training/20.vtt) | 0:00 Import the weekly file · 0:50 Read the totals · 1:31 Review one technician · 2:15 Investigate open orders · 3:05 Compare with the schedule · 3:43 Share a weekly review |
 | [21 · Work Order Analytics](../prototype/public/training/21.mp4) | Standard | 2:27 | 5.02 | [46](../prototype/public/training/21.vtt) | 0:00 Load the source · 0:58 Understand the current workload · 1:38 Investigate one ticket · 2:08 Share the exceptions |
+| [22 · GPS Reporting and Technician Activity](../prototype/public/training/22.mp4) | Standard | 3:51 | 11.06 | [70](../prototype/public/training/22.vtt) | 0:00 Import a vehicle report · 1:24 Read the summary · 2:16 Check a repeat visit · 2:48 Review a day · 3:31 Export one person |
 | [23 · Report Generation and Downloads](../prototype/public/training/23.mp4) | Standard | 2:13 | 4.77 | [40](../prototype/public/training/23.vtt) | 0:00 Choose the question · 0:38 Limit the audience · 1:06 Read the preview · 1:29 Choose a format |
 
 ## Advanced Operations
@@ -63,6 +67,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 
-**24 videos** · 17 standard · 7 advanced · 59:00 total · 173.41 MB of MP4 files · 1074 captions.
+**28 videos** · 21 standard · 7 advanced · 68:27 total · 195.94 MB of MP4 files · 1250 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

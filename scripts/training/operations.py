@@ -5,7 +5,19 @@ from seed import prepare
 
 
 def populate(conn, n, engine, monkeypatch):
-    prepare(conn, 9 if n in (20,22,23,25,30,32,33,34) else 6)
+    prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34) else 6)
+    if n in (26,27,29,38):
+        conn.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column street_address text,
+                add column position_title text, add column s_number text, add column city text,
+                add column state text, add column zip_code text, add column secret_question text, add column secret_answer_hash text;
+            select setval('public.app_users_id_seq', 5);
+        """)
+        if n != 29:
+            conn.exec_driver_sql("update public.app_users set account_role='Admin' where id=4")
+    if n in (25,34):
+        conn.exec_driver_sql("update public.app_users set account_role='Manager' where id=4")
+        conn.exec_driver_sql("update public.app_users set manager_user_id=4, first_name='North', last_name='Shore' where id=3")
     if n in (22,32):
         conn.exec_driver_sql("update public.app_users set account_role='Manager' where id=4")
         conn.exec_driver_sql("update stores set assigned_pmt_employee_id=4 where store_number='4104'")

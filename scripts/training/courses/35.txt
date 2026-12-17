@@ -1,0 +1,18 @@
+Follow-Ups
+Turn a store concern into a dated responsibility, track open work and verify closure.
+# Log the issue
+intro|The grounds at one location need attention. Let's give the issue an owner and a date for checking back.
+open|If your area uses Follow-Ups, open Additional Tools and choose Follow-Ups. Check for an existing item before adding another.|reveal|~450|+b:Additional Tools|+c:button.nav-link[title="Follow-Ups"]|?l:Follow-up queue
+create|Choose Add follow-up. Write a short action that will make sense to the next person reviewing the queue.|+b:Add follow-up|#l:Follow-up title=>Verify entrance cleanup
+store|Choose the store and the employee responsible for checking the outcome. We'll ask Jordan to verify the work at store 4106.|=l:Store=>4106|=l:Responsible employee=>Jordan Lane
+date|Check the date opened. Set a reminder date for the next contact and a separate deadline for resolution.|?l:Date submitted/opened|%l:Next follow-up=>2027-01-11|%l:Due date=>2027-01-13
+status|Check the priority and status. Add the details someone needs to verify the work. Avoid unnecessary personal information.|?l:Priority|?l:Status|#l:Comments / details=>Check entrance after cleanup
+file|You can include an approved attachment when needed. Save the follow-up and check for its title in the register.|?c:input[name=attachment]|+b:Save follow-up|?b:Edit Verify entrance cleanup
+# Track open items
+queue|Choose Open to review unfinished items. Needs attention is a narrower view. If something is missing, check both the queue and the filters.|>l:Follow-up queue=>Open|?b:Edit Verify entrance cleanup
+search|Search for entrance. Confirm the store, responsible employee and deadline in the result before updating it.|#l:Search records…=>entrance|~550|?c:main tr:has-text("Verify entrance cleanup")
+edit|Open the existing item to record a contact. Internal notes can hold the next check. Keep the item open until the outcome is verified.|+b:Edit Verify entrance cleanup|#l:Internal notes=>Awaiting site confirmation|+b:Save follow-up|~650
+# Verify closure
+done|Jordan has confirmed the entrance is clear. Edit the same record, update the note and choose Completed.|+b:Edit Verify entrance cleanup|#l:Internal notes=>Entrance verified clear|>l:Status=>Completed
+save|Save and switch to Completed. Check the original title and store. Closing an issue keeps its history available.|+b:Save follow-up|~700|>l:Follow-up queue=>Completed|?b:Edit Verify entrance cleanup
+export|Download the matching rows for your review. Clear filters before beginning the next search.|$a:CSV|+b:Clear filters

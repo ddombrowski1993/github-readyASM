@@ -1,0 +1,257 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.328 position:66% size:66%
+Maya visited one store more than once.
+
+00:00:02.568 --> 00:00:05.017 position:66% size:66%
+Let's see how the vehicle report counts
+those
+
+00:00:05.017 --> 00:00:07.169 position:66% size:66%
+trips and what the recorded times mean.
+
+00:00:08.458 --> 00:00:13.129 position:66% size:66%
+Choose GPS Activity and Store Visits
+under Reports and Analytics.
+
+00:00:13.369 --> 00:00:16.007 position:66% size:66%
+Use a workspace you're authorized to
+review and
+
+00:00:16.007 --> 00:00:18.420 position:66% size:66%
+a Verizon daily report for the period.
+
+00:00:19.708 --> 00:00:21.273 position:66% size:66%
+Open the import settings.
+
+00:00:21.513 --> 00:00:24.593 position:66% size:66%
+Check the relationship between driver
+and vehicle
+
+00:00:24.593 --> 00:00:28.248 position:66% size:66%
+against an authorized roster before
+attributing activity.
+
+00:00:29.500 --> 00:00:31.880 position:66% size:66%
+Choose vehicle as the mapping type and
+
+00:00:31.880 --> 00:00:35.601 position:66% size:66%
+enter its identifier exactly, including
+leading zeros.
+
+00:00:35.841 --> 00:00:37.282 position:66% size:66%
+Assign this one to Maya.
+
+00:00:38.542 --> 00:00:40.701 position:66% size:66%
+Set the effective date for this
+assignment.
+
+00:00:40.941 --> 00:00:42.876 position:66% size:66%
+If the vehicle changed hands later,
+
+00:00:42.876 --> 00:00:45.187 position:66% size:66%
+limit the mapping to the confirmed
+dates.
+
+00:00:45.427 --> 00:00:46.481 position:66% size:66%
+Save the mapping.
+
+00:00:47.750 --> 00:00:49.801 position:66% size:66%
+Choose the original daily report.
+
+00:00:50.041 --> 00:00:51.635 position:66% size:66%
+Our sample uses miles.
+
+00:00:51.875 --> 00:00:54.786 position:66% size:66%
+Check the distance units before
+previewing the rows.
+
+00:00:56.042 --> 00:00:58.834 position:66% size:66%
+Review the coverage dates and processing
+results.
+
+00:00:59.074 --> 00:01:02.027 position:66% size:66%
+A file covering several days can still
+have gaps.
+
+00:01:02.267 --> 00:01:05.872 position:66% size:66%
+Check the original export before
+claiming complete coverage.
+
+00:01:07.125 --> 00:01:08.927 position:66% size:66%
+Open unresolved records.
+
+00:01:09.167 --> 00:01:11.542 position:66% size:66%
+Check stops without clear matches
+separately.
+
+00:01:11.782 --> 00:01:14.025 position:66% size:66%
+Never force an uncertain stop onto the
+
+00:01:14.025 --> 00:01:16.538 position:66% size:66%
+closest store just to clear a warning.
+
+00:01:17.792 --> 00:01:21.033 position:66% size:66%
+Confirm the import, then open the
+imported period.
+
+00:01:21.273 --> 00:01:24.408 position:66% size:66%
+Check the dates at the top and look for
+coverage warnings.
+
+00:01:25.667 --> 00:01:28.455 position:66% size:66%
+Select Maya and verify the vehicle
+filter.
+
+00:01:28.695 --> 00:01:32.307 position:66% size:66%
+Keep all vehicles when you need every
+matched trip for this person.
+
+00:01:33.583 --> 00:01:37.829 position:66% size:66%
+Check reported miles, driving minutes
+and time at recognized stores.
+
+00:01:38.069 --> 00:01:40.069 position:66% size:66%
+Other stops can include suppliers.
+
+00:01:40.309 --> 00:01:43.224 position:66% size:66%
+An unknown location deserves a separate
+check.
+
+00:01:44.500 --> 00:01:45.833 position:66% size:66%
+Expand More totals.
+
+00:01:46.073 --> 00:01:48.867 position:66% size:66%
+Compare the number of different stores
+with total visits.
+
+00:01:49.107 --> 00:01:53.244 position:66% size:66%
+A return to the same store adds a visit
+without adding a location.
+
+00:01:54.500 --> 00:01:55.795 position:66% size:66%
+Open Drive time.
+
+00:01:56.035 --> 00:01:58.935 position:66% size:66%
+Driving share divides included travel
+minutes
+
+00:01:58.935 --> 00:02:02.199 position:66% size:66%
+by included measured minutes across
+valid activity.
+
+00:02:02.439 --> 00:02:05.639 position:66% size:66%
+Read the calculation before comparing
+two periods.
+
+00:02:06.917 --> 00:02:09.512 position:66% size:66%
+Measured travel and stops are separate
+from gaps.
+
+00:02:09.752 --> 00:02:13.265 position:66% size:66%
+Idle time may overlap a stop, so don't
+add it to the total.
+
+00:02:13.505 --> 00:02:15.503 position:66% size:66%
+An unavailable share isn't zero.
+
+00:02:16.792 --> 00:02:18.096 position:66% size:66%
+Open Store visits.
+
+00:02:18.336 --> 00:02:22.504 position:66% size:66%
+Enter 4101 in Store number to isolate
+the location.
+
+00:02:22.744 --> 00:02:25.964 position:66% size:66%
+Check that the period still covers the
+whole investigation.
+
+00:02:27.250 --> 00:02:30.939 position:66% size:66%
+Read across the store summary for visits
+and accumulated time.
+
+00:02:31.179 --> 00:02:34.100 position:66% size:66%
+Compare the average with the shortest
+and longest stays.
+
+00:02:34.340 --> 00:02:36.774 position:66% size:66%
+A single long visit can shift the
+average.
+
+00:02:38.042 --> 00:02:42.052 position:66% size:66%
+Check Individual Store Visits for the
+supporting dates and durations.
+
+00:02:42.292 --> 00:02:44.792 position:66% size:66%
+Compare repeat stops with the service
+
+00:02:44.792 --> 00:02:48.031 position:66% size:66%
+records before deciding a return was
+unnecessary.
+
+00:02:49.292 --> 00:02:51.997 position:66% size:66%
+Clear the store number and open
+Technician day.
+
+00:02:52.237 --> 00:02:55.117 position:66% size:66%
+Compare mileage and travel time across
+days.
+
+00:02:55.357 --> 00:02:57.283 position:66% size:66%
+Look for days with several stops.
+
+00:02:58.542 --> 00:03:01.185 position:66% size:66%
+Open a day to review the recorded
+sequence.
+
+00:03:01.425 --> 00:03:04.020 position:66% size:66%
+A missing segment might reflect the
+source file.
+
+00:03:04.260 --> 00:03:07.946 position:66% size:66%
+Don't treat it as an unexplained break
+without checking coverage.
+
+00:03:09.208 --> 00:03:11.261 position:66% size:66%
+Review Daily Start and Finish Times.
+
+00:03:11.501 --> 00:03:14.457 position:66% size:66%
+First and last vehicle events aren't
+time punches.
+
+00:03:14.697 --> 00:03:18.857 position:66% size:66%
+Check any apparent departure or return
+against authorized records.
+
+00:03:20.125 --> 00:03:21.628 position:66% size:66%
+Open Items to review.
+
+00:03:21.868 --> 00:03:24.342 position:66% size:66%
+Check the rules and coverage behind
+
+00:03:24.342 --> 00:03:26.988 position:66% size:66%
+any duration, mileage or missing day
+flag.
+
+00:03:27.228 --> 00:03:31.302 position:66% size:66%
+A flag calls for verification and
+doesn't establish misconduct.
+
+00:03:32.583 --> 00:03:36.893 position:66% size:66%
+Clear the date drill down, then reselect
+Maya for the imported period.
+
+00:03:37.133 --> 00:03:40.909 position:66% size:66%
+Under More GPS reports choose Reports
+and Exports.
+
+00:03:42.167 --> 00:03:44.907 position:66% size:66%
+Download the overview for the selected
+technician.
+
+00:03:45.147 --> 00:03:47.461 position:66% size:66%
+Check scope and privacy before sharing.
+
+00:03:47.701 --> 00:03:51.178 position:66% size:66%
+Use a summary when detailed locations
+aren't required.

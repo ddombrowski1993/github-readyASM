@@ -1,0 +1,30 @@
+GPS Reporting and Technician Activity
+Import a Verizon daily report, match a vehicle, review repeat visits and prepare a technician summary.
+# Import a vehicle report
+intro|Maya visited one store more than once. Let's see how the vehicle report counts those trips and what the recorded times mean.
+open|Choose GPS Activity and Store Visits under Reports and Analytics. Use a workspace you're authorized to review and a Verizon daily report for the period.|reveal|~450|+b:Reports & Analytics|+b:GPS Activity & Store Visits|?r:Start with a Verizon
+settings|Open the import settings. Check the relationship between driver and vehicle against an authorized roster before attributing activity.|+b:Review store addresses and import settings|+t:Correct a driver, vehicle or location
+match|Choose vehicle as the mapping type and enter its identifier exactly, including leading zeros. Assign this one to Maya.|>l:Mapping type=>vehicle|#l:Original value=>004|=l:Employee=>Maya Reed
+effective|Set the effective date for this assignment. If the vehicle changed hands later, limit the mapping to the confirmed dates. Save the mapping.|%l:Effective from=>2027-01-11|%l:Effective to=>2027-01-14|+b:Save mapping|~650
+file|Choose the original daily report. Our sample uses miles. Check the distance units before previewing the rows.|@l:Original file=>Verizon-Daily.csv|?l:Distance units|+b:Preview GPS report
+preview|Review the coverage dates and processing results. A file covering several days can still have gaps. Check the original export before claiming complete coverage.|+t:How the file was processed|?r:Unresolved records
+issues|Open unresolved records. Check stops without clear matches separately. Never force an uncertain stop onto the closest store just to clear a warning.|+r:Unresolved records|?b:Confirm import
+save|Confirm the import, then open the imported period. Check the dates at the top and look for coverage warnings.|+b:Confirm import|+b:Open imported period|?c:.gps-period
+# Read the summary
+tech|Select Maya and verify the vehicle filter. Keep all vehicles when you need every matched trip for this person.|=l:Technician=>Maya Reed|?l:Vehicle|~700|?h:GPS Overview Summary
+overview|Check reported miles, driving minutes and time at recognized stores. Other stops can include suppliers. An unknown location deserves a separate check.|?c:.gps-warning|?h:GPS Overview Summary
+totals|Expand More totals. Compare the number of different stores with total visits. A return to the same store adds a visit without adding a location.|+r:More totals ·|?r:More totals ·
+drive|Open Drive time. Driving share divides included travel minutes by included measured minutes across valid activity. Read the calculation before comparing two periods.|+b:Drive time|?r:travel minutes
+idle|Measured travel and stops are separate from gaps. Idle time may overlap a stop, so don't add it to the total. An unavailable share isn't zero.|?h:Mileage and Route Analysis
+# Check a repeat visit
+visits|Open Store visits. Enter 4101 in Store number to isolate the location. Check that the period still covers the whole investigation.|+b:Store visits|%l:Store number=>4101|~650|?h:Store Visit Summary
+summary|Read across the store summary for visits and accumulated time. Compare the average with the shortest and longest stays. A single long visit can shift the average.|?c:[aria-label="Store Visit Summary records"] tbody tr
+rows|Check Individual Store Visits for the supporting dates and durations. Compare repeat stops with the service records before deciding a return was unnecessary.|?h:Individual Store Visits|?c:[aria-label="Individual Store Visits records"] tbody tr
+# Review a day
+day|Clear the store number and open Technician day. Compare mileage and travel time across days. Look for days with several stops.|%l:Store number=>|+b:Technician day|?h:Daily Activity
+timeline|Open a day to review the recorded sequence. A missing segment might reflect the source file. Don't treat it as an unexplained break without checking coverage.|+c:[aria-label="Daily Activity records"] tbody button|?h:Activity timeline
+hours|Review Daily Start and Finish Times. First and last vehicle events aren't time punches. Check any apparent departure or return against authorized records.|?h:Daily Start and Finish Times
+flags|Open Items to review. Check the rules and coverage behind any duration, mileage or missing day flag. A flag calls for verification and doesn't establish misconduct.|+b:Items to review|?h:Review Flags and Exceptions
+# Export one person
+report|Clear the date drill down, then reselect Maya for the imported period. Under More GPS reports choose Reports and Exports.|+b:Clear filters and show all dates|=l:Technician=>Maya Reed|>l:More GPS reports=>Reports & Exports|?h:Individual reports
+pdf|Download the overview for the selected technician. Check scope and privacy before sharing. Use a summary when detailed locations aren't required.|$b:Download GPS Overview Summary as PDF

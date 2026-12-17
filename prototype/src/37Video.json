@@ -1,0 +1,24 @@
+{
+  "id": "37",
+  "title": "Field Planner — BET Service Tracker",
+  "description": "Log completed Brand Enhancement work, check annual credit and investigate a correction.",
+  "duration": 120.083,
+  "chapters": [
+    {
+      "title": "Check the service year",
+      "start": 0.0
+    },
+    {
+      "title": "Record a service",
+      "start": 27.875
+    },
+    {
+      "title": "Check history and coverage",
+      "start": 63.375
+    },
+    {
+      "title": "Review a correction",
+      "start": 100.208
+    }
+  ]
+}

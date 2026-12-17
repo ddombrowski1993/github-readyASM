@@ -1,0 +1,20 @@
+{
+  "id": "36",
+  "title": "Field Planner — Deferred Work Orders",
+  "description": "Record a postponed repair, assign a technician and review completion and export history.",
+  "duration": 108.792,
+  "chapters": [
+    {
+      "title": "Register a postponement",
+      "start": 0.0
+    },
+    {
+      "title": "Schedule the work",
+      "start": 50.708
+    },
+    {
+      "title": "Record the outcome",
+      "start": 75.0
+    }
+  ]
+}

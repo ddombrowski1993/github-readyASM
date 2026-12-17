@@ -1,0 +1,28 @@
+{
+  "id": "22",
+  "title": "Field Planner — GPS Reporting and Technician Activity",
+  "description": "Import a Verizon daily report, match a vehicle, review repeat visits and prepare a technician summary.",
+  "duration": 231.708,
+  "chapters": [
+    {
+      "title": "Import a vehicle report",
+      "start": 0.0
+    },
+    {
+      "title": "Read the summary",
+      "start": 84.917
+    },
+    {
+      "title": "Check a repeat visit",
+      "start": 136.042
+    },
+    {
+      "title": "Review a day",
+      "start": 168.542
+    },
+    {
+      "title": "Export one person",
+      "start": 211.833
+    }
+  ]
+}
