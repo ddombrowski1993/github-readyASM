@@ -6,7 +6,7 @@ open|Open Areas and Assignments. Check the live map and service layer before cha
 home|Show technician bases and fit the map to include them. These are private locations. Turn them off before sharing the map.|+l:Show technician home bases and include in map downloads|+b:Fit stores and bases|map|+l:Show technician home bases and include in map downloads
 pan|Drag to pan and use zoom to separate nearby markers. Fit stores brings the group back into view.|map|pan|+b:Zoom out|~450|+b:Fit stores|~600
 size|Adjust marker size independently. Reset it when you're done. Neither the coordinates nor the assignments change.|+b:Increase marker size|map|+b:Decrease marker size|+b:Decrease marker size|+b:Reset marker size
-light|Full screen gives you more room to draw. Exit full screen to reach the other tools.|+b:Full screen|~900|+b:Full screen|~800|+b:Fit stores
+light|Choose Full screen for more room. The X in the top right returns you to the regular map. Your selection stays in place.|+b:Full screen|~1000|+b:Exit full-screen map|~800|+b:Fit stores
 # Select precisely
 polygon|Choose Draw selection. Check precision mode, then click around the group to trace a polygon.|+b:Fit stores|~800|+b:Draw selection|?l:Precision mode|map|draw:lt,rt,rb,lb
 review|Remove the last point if needed. Stores inside are selected automatically. Check the count and export the selection to review it.|?b:Remove last point|+b:Assign stores|$b:Export selected stores
@@ -19,7 +19,7 @@ inspect|Fit the map to the boundaries. Open Advanced territory tools to find the
 coverage|To find gaps, filter to Maya and include unassigned stores. Clear those filters before checking the whole area.|=l:Technician=>Maya Reed|+l:Include unassigned stores|map|+b:Clear filters and selection
 history|Open territory and assignment history. Search by store or action to investigate a change.|+b:Territory and assignment history|?l:Search map actions and details…
 export|Select the visible stores and export them. The assignment workbooks below also cover active locations that have no map coordinates.|+b:Select visible stores|$b:Export selected stores|+b:Clear selection
-streets|Switch street views if the boundaries are hard to see. The underlying records stay the same.|+b:Light streets|~550|+b:Standard streets
+streets|Try Light streets to make boundaries easier to see. Click the X in the top right to return to standard streets. This keeps your assignments unchanged.|+b:Light streets|~900|map|+b:Exit light streets
 # Preview an assignment workbook
 workbook|For a PMT assignment file, open the scheduler's advanced tools. Choose Import PMT assignments and select the workbook.|+b:Schedule Planning|+b:PMT Scheduler|+r:Advanced tools ·|+b:Import PMT assignments|@l:Assignment workbook=>Assignments.xlsx
 verify|Preview the assignments. Check the sheet, matched stores and employee names against the export.|+b:Preview assignments|?l:Assigned store sheet|?r:Matched stores

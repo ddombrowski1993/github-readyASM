@@ -32,7 +32,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
 | 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:58 | 6.37 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
-| 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:46 | 12.85 | Reviewed |
+| 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:42 | 13.12 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
 | 15 · Advanced PMT Scheduling | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:52 | 8.15 | Reviewed |
 | 16 · Custom PMT Routes and Route Reversal | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 9.24 | Reviewed |
@@ -91,7 +91,9 @@ The 24 new lessons use separate disposable sessions with a recurring fictional r
 
 Re-recorded 02, 03, 04, 07, 14, 27, 29, 37 and 40 against the React production build at a769bae in disposable Lake District workspaces. Lesson 04 transfers four stores to Harbor and shows both saved team colors. Lesson 29 covers personal settings for ordinary accounts. Lesson 27 includes administrator controls and retains its access restriction.
 
-The 42 recordings contain 167 chapters and 2,099 English caption cues. Static assets total 311.96 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 447 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+The 42 recordings contain 167 chapters and 2,101 English caption cues. Static assets total 312.22 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 449 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+
+Lesson 14 demonstrates the top-right X in the expanded map and Light streets. The recording uses the in-page expansion to keep a constant frame size. Separate browser checks cover native full screen and the phone fallback.
 
 Lesson 04 now shows the right-side map legend, the option to hide it, and how to filter and restore team colors. Its 65 caption intervals were verified against the recorded narration.
 

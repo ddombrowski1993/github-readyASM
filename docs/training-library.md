@@ -54,7 +54,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 2:56 | 8.72 | [55](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:43 Review the receiving side · 2:22 Verify ownership |
 | [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:58 | 6.37 | [61](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:03 Verify the saved warehouse · 1:22 Assign support coverage · 2:12 Verify coverage in the field |
 | [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:48 | 6.82 | [45](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:33 Manage team membership · 1:59 Review a departure |
-| [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:46 | 12.85 | [47](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:47 Select precisely · 1:28 Rebuild and inspect boundaries · 2:23 Preview an assignment workbook |
+| [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:42 | 13.12 | [49](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:46 Select precisely · 1:20 Rebuild and inspect boundaries · 2:19 Preview an assignment workbook |
 | [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | Advanced | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | Advanced | 2:52 | 8.15 | [49](../prototype/public/training/15.vtt) | 0:00 Set scheduling rules · 0:47 Compare route methods · 1:22 Test release and capacity · 2:11 Review draft changes |
 | [16 · Custom PMT Routes and Route Reversal](../prototype/public/training/16.mp4) | Advanced | 2:22 | 9.24 | [45](../prototype/public/training/16.vtt) | 0:00 Start with a recommendation · 0:32 Reverse and restore · 1:05 Build a custom sequence · 1:54 Publish the selected route |
@@ -81,6 +81,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**42 videos** · 25 standard · 17 advanced · 112:41 total · 310.32 MB of MP4 files · 2099 captions.
+**42 videos** · 25 standard · 17 advanced · 112:37 total · 310.59 MB of MP4 files · 2101 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

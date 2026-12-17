@@ -261,6 +261,8 @@ async function record(p){
 ;(async()=>{
   const browser=await chromium.launch({args:['--force-device-scale-factor=1.5']})
   const page=await browser.newPage({viewport:{width:1280,height:640},deviceScaleFactor:1.5})
+  // Native fullscreen changes the capture dimensions. Record the app's in-page expansion.
+  if(process.env.LESSON==='14')await page.addInitScript(()=>Object.defineProperty(Element.prototype,'requestFullscreen',{value:undefined}))
   try {await record(page)}
   catch(error){
     console.error(error,(await page.locator('body').innerText()).slice(-1800))
