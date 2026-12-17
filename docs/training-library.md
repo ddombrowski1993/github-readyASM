@@ -52,13 +52,14 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [12 · Advanced Store Management](../prototype/public/training/12.mp4) | Advanced | 2:57 | 8.30 | [57](../prototype/public/training/12.vtt) | 0:00 Investigate a workbook · 1:00 Protect existing records · 1:41 Correct a location · 2:33 Filter and export |
 | [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 2:56 | 8.72 | [55](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:43 Review the receiving side · 2:22 Verify ownership |
-| [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:42 | 6.34 | [53](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:08 Assign support coverage · 1:59 Verify coverage in the field |
+| [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:39 | 5.57 | [54](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:03 Assign support coverage · 1:54 Verify coverage in the field |
 | [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:48 | 6.82 | [45](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:33 Manage team membership · 1:59 Review a departure |
 | [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:53 | 13.47 | [47](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:49 Select precisely · 1:32 Rebuild and inspect boundaries · 2:30 Preview an assignment workbook |
 | [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | Advanced | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | Advanced | 2:52 | 8.15 | [49](../prototype/public/training/15.vtt) | 0:00 Set scheduling rules · 0:47 Compare route methods · 1:22 Test release and capacity · 2:11 Review draft changes |
 | [16 · Custom PMT Routes and Route Reversal](../prototype/public/training/16.mp4) | Advanced | 2:22 | 9.24 | [45](../prototype/public/training/16.vtt) | 0:00 Start with a recommendation · 0:32 Reverse and restore · 1:05 Build a custom sequence · 1:54 Publish the selected route |
 | [17 · Advanced Published Schedules and Exports](../prototype/public/training/17.mp4) | Advanced | 2:16 | 6.33 | [39](../prototype/public/training/17.vtt) | 0:00 Check the current run · 0:31 Revise a published visit · 1:07 Compare history · 1:31 Configure exports |
+| [42 · Move One Store on a Published PMT Schedule](../prototype/public/training/42.mp4) | Advanced | 2:14 | 4.99 | [41](../prototype/public/training/42.vtt) | 0:00 Find the published schedule · 0:41 Choose a free stop number · 1:09 Change the date or month · 1:33 Save and verify one change |
 | [30 · Advanced Equipment Reporting and Performance Analysis](../prototype/public/training/30.mp4) | Advanced | 4:07 | 12.46 | [76](../prototype/public/training/30.vtt) | 0:00 Establish a comparable period · 0:47 Explain a change · 1:20 Verify scope and calculations · 2:16 Investigate a missing technician · 3:08 Reconcile visits and tickets |
 | [31 · Advanced Work Order Analytics](../prototype/public/training/31.mp4) | Advanced | 3:15 | 7.46 | [64](../prototype/public/training/31.vtt) | 0:00 Set a review rule · 0:38 Compare two uploads · 1:40 Test a pattern · 2:35 Check the original tickets |
 | [32 · Advanced GPS Analysis and Schedule Comparisons](../prototype/public/training/32.mp4) | Advanced | 3:59 | 13.33 | [76](../prototype/public/training/32.vtt) | 0:00 Verify the evidence · 1:12 Follow repeated stops · 2:04 Compare scheduled and recorded work · 2:56 Assess travel and exceptions |
@@ -71,7 +72,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [25 · Manager Tools and Managed Workspaces](../prototype/public/training/25.mp4) | Standard | 2:35 | 6.28 | [47](../prototype/public/training/25.vtt) | 0:00 Establish the reporting relationship · 0:47 Compare areas and open one dashboard · 1:26 Review stores and schedules · 2:06 Check risk and share a report |
 | [34 · Organizational Performance and Manager Reporting](../prototype/public/training/34.mp4) | Advanced | 3:23 | 7.41 | [63](../prototype/public/training/34.vtt) | 0:00 Compare areas consistently · 1:00 Distinguish visits from locations · 1:21 Follow the reporting hierarchy · 2:49 Prepare the management review |
 | [26 · Administration and User Account Management](../prototype/public/training/26.mp4) | Standard | 2:55 | 6.40 | [53](../prototype/public/training/26.vtt) | 0:00 Verify the account · 0:45 Choose access and supervision · 1:27 Handle access problems · 2:02 Register a new user |
-| [27 · Module and Feature Management](../prototype/public/training/27.mp4) | Advanced | 1:57 | 3.79 | [36](../prototype/public/training/27.vtt) | 0:00 Check the global scope · 0:44 Hide one tool · 1:18 Restore access and check history |
+| [27 · Module and Feature Management](../prototype/public/training/27.mp4) | Advanced | 2:29 | 4.91 | [46](../prototype/public/training/27.vtt) | 0:00 Choose your own modules · 0:38 Check the global scope · 1:16 Hide one tool · 1:50 Restore access and check history |
 | [38 · Workspace Settings and Backup Review](../prototype/public/training/38.mp4) | Advanced | 2:22 | 4.91 | [45](../prototype/public/training/38.vtt) | 0:00 Verify the workspace · 0:29 Protect the current records · 1:11 Correct a city center · 1:49 Review administrative safeguards |
 
 ## Personal Settings
@@ -80,6 +81,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 1:58 | 4.58 | [40](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:48 Adjust your display · 1:22 Choose export preferences |
 
-**41 videos** · 25 standard · 16 advanced · 106:22 total · 292.48 MB of MP4 files · 1967 captions.
+**42 videos** · 25 standard · 17 advanced · 109:05 total · 297.82 MB of MP4 files · 2019 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

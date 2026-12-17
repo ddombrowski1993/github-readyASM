@@ -2,7 +2,7 @@
   "id": "40",
   "title": "Field Planner — Support Contacts and Warehouse Coverage",
   "description": "Connect a technician with a parts depot and a support contact, verify current coverage and find the warehouse on the map.",
-  "duration": 162.75,
+  "duration": 159.667,
   "chapters": [
     {
       "title": "Add a parts location",
@@ -10,11 +10,11 @@
     },
     {
       "title": "Assign support coverage",
-      "start": 68.375
+      "start": 63.708
     },
     {
       "title": "Verify coverage in the field",
-      "start": 119.167
+      "start": 114.5
     }
   ]
 }

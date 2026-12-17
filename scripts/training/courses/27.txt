@@ -1,8 +1,12 @@
 Module and Feature Management
-Find a global switch, check dependencies and verify that a restored tool appears in navigation.
+Set your own module preferences and learn how administrators manage availability across all accounts.
+# Choose your own modules
+intro|Every Field Planner account can choose which tools to use. Let's hide Landscaping for just one person, then look at the separate administrator controls.
+mine|Open the account menu and choose Manage my modules. These settings follow your account across workspaces. Search for Landscaping.|reveal|~450|+b:Account menu|+b:Manage my modules|#c:[placeholder="Search modules"]=>Landscaping
+hide|Click Enabled to hide this tool for yourself. Check for Disabled for me. Everyone else's choices stay the same.|+c:[role=switch][aria-label=Landscaping]|?r:disabled for me
+show|Reset my modules restores all your allowed defaults. To restore just Landscaping, click its switch again. Only administrators can unlock restricted features.|?b:Reset my modules|+c:[role=switch][aria-label=Landscaping]|?r:enabled for me
 # Check the global scope
-intro|We'll temporarily hide Landscaping in a private practice environment. In normal use, get approval first. These switches apply across accounts and workspaces.
-open|As a global administrator, open Administration and select Admin Controls. Under Module and Feature Management, choose Manage modules.|reveal|~450|+b:Administration|+b:Admin Controls|+b:Manage modules
+open|For changes across every workspace, get approval first. As a global administrator, open Administration and select Admin Controls. Under Module and Feature Management, choose Manage modules.|+b:Administration|+b:Admin Controls|+b:Manage modules
 counts|Read the total, enabled and disabled counts. The list groups related features together. Changing the status filter narrows this list without changing availability.|?r:total ·|>l:Module status=>Enabled
 depends|Check for a Requires message before making changes. For example, the import tool depends on the PMT scheduler. Enabling a child alone may leave it unavailable.|?r:Requires
 # Hide one tool

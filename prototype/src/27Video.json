@@ -1,20 +1,24 @@
 {
   "id": "27",
   "title": "Field Planner — Module and Feature Management",
-  "description": "Find a global switch, check dependencies and verify that a restored tool appears in navigation.",
-  "duration": 117.333,
+  "description": "Set your own module preferences and learn how administrators manage availability across all accounts.",
+  "duration": 149.292,
   "chapters": [
     {
-      "title": "Check the global scope",
+      "title": "Choose your own modules",
       "start": 0.0
     },
     {
+      "title": "Check the global scope",
+      "start": 38.958
+    },
+    {
       "title": "Hide one tool",
-      "start": 44.292
+      "start": 76.25
     },
     {
       "title": "Restore access and check history",
-      "start": 78.208
+      "start": 110.167
     }
   ]
 }

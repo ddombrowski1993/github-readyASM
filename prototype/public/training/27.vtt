@@ -1,132 +1,170 @@
 WEBVTT
 
-00:00:00.200 --> 00:00:04.381 position:66% size:66%
-We'll temporarily hide Landscaping in a
-private practice environment.
+00:00:00.200 --> 00:00:03.592 position:66% size:66%
+Every Field Planner account can choose
+which tools to use.
 
-00:00:04.621 --> 00:00:06.835 position:66% size:66%
-In normal use, get approval first.
+00:00:03.832 --> 00:00:06.461 position:66% size:66%
+Let's hide Landscaping for just one
+person,
 
-00:00:07.075 --> 00:00:10.062 position:66% size:66%
-These switches apply across accounts and
-workspaces.
+00:00:06.461 --> 00:00:09.272 position:66% size:66%
+then look at the separate administrator
+controls.
 
-00:00:11.333 --> 00:00:13.493 position:66% size:66%
+00:00:10.542 --> 00:00:13.891 position:66% size:66%
+Open the account menu and choose Manage
+my modules.
+
+00:00:14.131 --> 00:00:17.242 position:66% size:66%
+These settings follow your account
+across workspaces.
+
+00:00:17.482 --> 00:00:18.939 position:66% size:66%
+Search for Landscaping.
+
+00:00:20.208 --> 00:00:22.719 position:66% size:66%
+Click Enabled to hide this tool for
+yourself.
+
+00:00:22.959 --> 00:00:24.594 position:66% size:66%
+Check for Disabled for me.
+
+00:00:24.834 --> 00:00:26.980 position:66% size:66%
+Everyone else's choices stay the same.
+
+00:00:28.250 --> 00:00:31.769 position:66% size:66%
+Reset my modules restores all your
+allowed defaults.
+
+00:00:32.009 --> 00:00:34.901 position:66% size:66%
+To restore just Landscaping, click its
+switch again.
+
+00:00:35.141 --> 00:00:38.427 position:66% size:66%
+Only administrators can unlock
+restricted features.
+
+00:00:39.708 --> 00:00:43.053 position:66% size:66%
+For changes across every workspace, get
+approval first.
+
+00:00:43.293 --> 00:00:45.453 position:66% size:66%
 As a global administrator, open
 
-00:00:13.493 --> 00:00:16.452 position:66% size:66%
+00:00:45.453 --> 00:00:48.411 position:66% size:66%
 Administration and select Admin
 Controls.
 
-00:00:16.692 --> 00:00:20.318 position:66% size:66%
+00:00:48.651 --> 00:00:52.278 position:66% size:66%
 Under Module and Feature Management,
 choose Manage modules.
 
-00:00:21.583 --> 00:00:24.471 position:66% size:66%
+00:00:53.542 --> 00:00:56.429 position:66% size:66%
 Read the total, enabled and disabled
 counts.
 
-00:00:24.711 --> 00:00:27.127 position:66% size:66%
+00:00:56.669 --> 00:00:59.086 position:66% size:66%
 The list groups related features
 together.
 
-00:00:27.367 --> 00:00:29.456 position:66% size:66%
+00:00:59.326 --> 00:01:01.414 position:66% size:66%
 Changing the status filter narrows
 
-00:00:29.456 --> 00:00:31.964 position:66% size:66%
+00:01:01.414 --> 00:01:03.922 position:66% size:66%
 this list without changing availability.
 
-00:00:33.250 --> 00:00:36.471 position:66% size:66%
+00:01:05.208 --> 00:01:08.430 position:66% size:66%
 Check for a Requires message before
 making changes.
 
-00:00:36.711 --> 00:00:40.569 position:66% size:66%
+00:01:08.670 --> 00:01:12.528 position:66% size:66%
 For example, the import tool depends on
 the PMT scheduler.
 
-00:00:40.809 --> 00:00:43.753 position:66% size:66%
+00:01:12.768 --> 00:01:15.711 position:66% size:66%
 Enabling a child alone may leave it
 unavailable.
 
-00:00:45.042 --> 00:00:47.357 position:66% size:66%
+00:01:17.000 --> 00:01:19.315 position:66% size:66%
 Return to All and search for
 Landscaping.
 
-00:00:47.597 --> 00:00:50.565 position:66% size:66%
+00:01:19.555 --> 00:01:22.524 position:66% size:66%
 Check the description and current switch
 before clicking.
 
-00:00:51.833 --> 00:00:54.520 position:66% size:66%
+00:01:23.792 --> 00:01:26.478 position:66% size:66%
 Expand Additional Tools to see the
 current link.
 
-00:00:54.760 --> 00:00:57.693 position:66% size:66%
+00:01:26.718 --> 00:01:29.651 position:66% size:66%
 We'll keep this group open so we can
 check the change.
 
-00:00:58.958 --> 00:01:01.234 position:66% size:66%
+00:01:30.917 --> 00:01:33.193 position:66% size:66%
 Click Enabled and wait for Disabled.
 
-00:01:01.474 --> 00:01:02.820 position:66% size:66%
+00:01:33.433 --> 00:01:34.778 position:66% size:66%
 The link disappears.
 
-00:01:03.060 --> 00:01:05.587 position:66% size:66%
+00:01:35.018 --> 00:01:37.545 position:66% size:66%
 Existing landscaping records stay in
 place.
 
-00:01:05.827 --> 00:01:09.036 position:66% size:66%
+00:01:37.785 --> 00:01:40.994 position:66% size:66%
 Sign in and module management remain
 protected.
 
-00:01:10.292 --> 00:01:11.759 position:66% size:66%
+00:01:42.250 --> 00:01:43.717 position:66% size:66%
 Filter for Disabled.
 
-00:01:11.999 --> 00:01:15.222 position:66% size:66%
+00:01:43.957 --> 00:01:47.180 position:66% size:66%
 If a colleague has changed availability,
 refresh and
 
-00:01:15.222 --> 00:01:17.671 position:66% size:66%
+00:01:47.180 --> 00:01:49.629 position:66% size:66%
 check the current state before you try
 again.
 
-00:01:18.958 --> 00:01:22.418 position:66% size:66%
+00:01:50.917 --> 00:01:54.377 position:66% size:66%
 Enable All Modules opens a global
 confirmation.
 
-00:01:22.658 --> 00:01:26.050 position:66% size:66%
+00:01:54.617 --> 00:01:58.009 position:66% size:66%
 Only confirm if every disabled feature
 should return.
 
-00:01:26.290 --> 00:01:27.898 position:66% size:66%
+00:01:58.249 --> 00:01:59.857 position:66% size:66%
 We'll use one switch instead.
 
-00:01:29.167 --> 00:01:30.160 position:66% size:66%
+00:02:01.125 --> 00:02:02.119 position:66% size:66%
 Return to All.
 
-00:01:30.400 --> 00:01:32.750 position:66% size:66%
+00:02:02.359 --> 00:02:04.708 position:66% size:66%
 Click Disabled to restore Landscaping.
 
-00:01:32.990 --> 00:01:37.043 position:66% size:66%
+00:02:04.948 --> 00:02:09.002 position:66% size:66%
 Check that the switch reads Enabled and
 the navigation link returns.
 
-00:01:38.333 --> 00:01:39.753 position:66% size:66%
+00:02:10.292 --> 00:02:11.711 position:66% size:66%
 Expand Change history.
 
-00:01:39.993 --> 00:01:43.743 position:66% size:66%
+00:02:11.951 --> 00:02:15.701 position:66% size:66%
 Check the actor, time, feature and
 direction of each change.
 
-00:01:43.983 --> 00:01:47.287 position:66% size:66%
+00:02:15.941 --> 00:02:19.245 position:66% size:66%
 The most recent two hundred changes are
 available here.
 
-00:01:48.542 --> 00:01:52.680 position:66% size:66%
+00:02:20.500 --> 00:02:24.639 position:66% size:66%
 Open Landscaping again and check that
 the assignments panel loads.
 
-00:01:52.920 --> 00:01:54.814 position:66% size:66%
+00:02:24.879 --> 00:02:26.773 position:66% size:66%
 Each person still needs the appropriate
 
-00:01:54.814 --> 00:01:56.794 position:66% size:66%
+00:02:26.773 --> 00:02:28.752 position:66% size:66%
 workspace permissions to use it.

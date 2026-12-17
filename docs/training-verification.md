@@ -30,13 +30,14 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 23 · Report Generation and Downloads | Report generation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:13 | 4.77 | Reviewed |
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
 | 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
-| 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:42 | 6.34 | Reviewed |
+| 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:39 | 5.57 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:53 | 13.47 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
 | 15 · Advanced PMT Scheduling | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:52 | 8.15 | Reviewed |
 | 16 · Custom PMT Routes and Route Reversal | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 9.24 | Reviewed |
 | 17 · Advanced Published Schedules and Exports | Published schedules | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:16 | 6.33 | Reviewed |
+| 42 · Move One Store on a Published PMT Schedule | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:14 | 4.99 | Reviewed |
 | 30 · Advanced Equipment Reporting and Performance Analysis | equipment | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 4:07 | 12.46 | Reviewed |
 | 31 · Advanced Work Order Analytics | Work Order Analytics | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:15 | 7.46 | Reviewed |
 | 32 · Advanced GPS Analysis and Schedule Comparisons | GPS Activity & Store Visits | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:59 | 13.33 | Reviewed |
@@ -44,7 +45,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 25 · Manager Tools and Managed Workspaces | Manager tools | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:35 | 6.28 | Reviewed |
 | 34 · Organizational Performance and Manager Reporting | Manager tools | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:23 | 7.41 | Reviewed |
 | 26 · Administration and User Account Management | Admin controls | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:55 | 6.40 | Reviewed |
-| 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 1:57 | 3.79 | Reviewed |
+| 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:29 | 4.91 | Reviewed |
 | 38 · Workspace Settings and Backup Review | Settings | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 4.91 | Reviewed |
 | 29 · My Profile and Personal Preferences | My profile | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:58 | 4.58 | Reviewed |
 
