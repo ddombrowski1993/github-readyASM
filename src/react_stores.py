@@ -8,6 +8,7 @@ from sqlalchemy import inspect, select, text
 
 from src.city_anchors import city_center_for, normalize_city, normalize_state
 from src.react_undo import track_directory_changes
+from src import react_store_types as types
 from src.geocoding import geocode_address, local_coordinate_estimate
 from src.imports import clean_store_number, import_stores
 from src.models import AuditLog, Store
@@ -149,7 +150,9 @@ def store_list(session, filters, page, order="store_number, id"):
     rows = session.execute(text(f"""
         select * {source} order by {order} limit 25 offset :offset
     """), {**filters, "offset": (page - 1) * 25}).mappings()
-    return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25}
+    items = [dict(row) for row in rows]
+    types.annotate(session, items)
+    return {"rows": items, "total": total, "page_size": 25}
 
 
 def store_filter_options(session):
@@ -307,6 +310,7 @@ def details(session, identifier):
         return None
     fields = (*TEXT_FIELDS, "id", "store_number", "service_type", "latitude", "longitude", "active", "updated_at")
     result = {key: getattr(store, key) for key in fields}
+    result["store_types"] = types.for_store(session, store)
     columns = "assigned_pmt, assigned_brand, assigned_calibration, pmt_team, brand_team, calibration_team"
     result["assignments"] = dict(session.execute(text(f"""
         select {columns} from ({STORE_LIST}) as stores_with_assignments where id = :id
@@ -415,9 +419,17 @@ def save(session, data, actor, identifier=None):
     if identifier is None:
         store.priority = store.priority or "Medium"
         store.store_status = store.store_status or "Not Started"
-    store.service_type = service_type
+    if created or service_type != (store.service_type or "Standard"):
+        store.service_type = service_type
     removed, backlog = clear_field_service_for_store(session, store) if leaving_field_service else (0, 0)
     session.flush()
+    if "store_types" in data:
+        current = types.for_store(session, store)
+        chosen = data["store_types"]
+        if reactivated and identifier is None and isinstance(chosen, list):
+            chosen = current + chosen
+        if chosen != current:
+            types.write(session, [(store, chosen)], {types.identity(store): current})
     session.add(AuditLog(action_type="store added" if created else "store details updated",
                          table_name="stores", record_id=store.id,
                          description=f"Store {store.store_number}; {removed} open stops and {backlog} backlog rows removed. Saved by {actor}."))

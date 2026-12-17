@@ -82,6 +82,13 @@
       if (store.selected) pin.classList.add('is-selected')
       if (store.target) pin.classList.add('target')
       if (store.diamond) pin.classList.add('diamond')
+      if (store.code) {
+        const badge=text(store.code)
+        badge.className='type-code'
+        pin.classList.add('with-types')
+        pin.style.setProperty('--type-offset','16px')
+        pin.append(badge)
+      }
       if (store.halo) {
         pin.classList.add('has-completion-halo')
         pin.style.setProperty('--map-halo',color(store.halo))
@@ -105,6 +112,7 @@
     }
     overlap.hidden=!list.childElementCount
     adjust(offset)
+    if (stores.some(row=>row.code)) legend.append(text('R · Restaurant, T · Truck Stop, P · Turnpike'))
     if (stores.some(row=>row.target)) legend.append(text('Targets indicate unassigned or excluded stores.'))
     if (stores.some(row=>row.diamond)) legend.append(text('Diamonds indicate CODO stores.'))
     if (stores.some(row=>row.selected)) legend.append(text('Orange outlines indicate selected stores.'))

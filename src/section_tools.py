@@ -170,10 +170,17 @@ def _maps(session, filters, names):
         result["overview"] = _result(names["overview"], rows, "All matching active stores. Totals cover all active stores.",
             expected=data["total"], details=[table("Workspace coverage",[data])])
     if "mapped" in names:
+        from src.react_store_types import TYPES
+        required = filters.get("requiredTypes", [])
+        if not isinstance(required, list) or any(item not in TYPES for item in required):
+            raise ValueError("Choose valid store types.")
         q = filters.get("q","").strip().casefold()
         employee = filters.get("employee")
         rows = []
         for row in react_workflows.map_overlays(session)["stores"]:
+            if not all(item in row["store_types"] for item in required):
+                continue
+            row["store_types"] = ", ".join(row["store_types"])
             identifier = row["bet_team_id" if layer=="bet" else layer+"_id"]
             owner = (("team:" if layer=="bet" else "")+str(identifier)) if identifier is not None else ""
             unassigned = row["eligible"] and not owner

@@ -66,6 +66,9 @@
           "text": "Choose **Import Stores** and select the file. The preview opens automatically. Check the sheet. Verify detected columns, mapping, duplicates and affected rows. Use fill missing for gaps. Open **Advanced import tools** only for saved mappings or list replacement. Overwrite, blank clearing and replacement have different consequences."
         },
         {
+          "text": "For existing stores, choose **Import store types**. Drop an Excel or CSV file with Store Number and any of Restaurant, Truck Stop and Turnpike. Yes adds, No removes and blank keeps the current value. Review matches before applying. Add or edit a store to check any combination manually. In Areas & Maps, enable **Show store types** to see letter badges and filter by all checked types."
+        },
+        {
           "text": "**Import stores** commits the reviewed records. Check results and correct rejected rows. If interrupted, use **Check import result** before retrying. Changing the directory scope leaves ownership unchanged."
         }
       ],

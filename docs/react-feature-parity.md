@@ -1,5 +1,9 @@
 # Field Planner React feature parity
 
+Stores supports any combination of Restaurant, Truck Stop and Turnpike independently of CODO and service eligibility. Import store types updates existing numbers only in the chosen workspace, including inactive records. The first Excel sheet or a UTF-8 CSV must have a Store Number column and at least one type. Blank values preserve labels. Yes adds and No clears. Review unmatched numbers and changes before applying. The live Areas & Maps assignment view combines checked types with AND and displays R, T and P badges above the assignment colors. The visible HTML download and mapped store report follow the filter. Labels use existing hosted metadata keyed by workspace, store ID and number. They are workspace-local and are outside the legacy store workbook and transfer formats.
+
+Isolated PostgreSQL and Chromium verified manual add and edit, file drop, Excel preview and apply, stale preview rejection, unchanged assignments, cross-workspace denial, consecutive Undo, combined filters, marker colors and HTML download. The React production build passed.
+
 My Settings lets each signed-in account choose modules across workspaces. Admin Controls continues to set availability for everyone. Disabling a module globally preserves personal choices. Isolated PostgreSQL and desktop and mobile Chromium verified role restrictions, separate preferences in a shared workspace, persistence, dependency locks, reset, navigation with all modules disabled, Help, search and hosted legacy access. The production build passed.
 
 Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. A React viewer is partial when the original supports edits, exports, or other workflows beyond it. Legacy access stays available until equivalent React actions and authorization are verified. Coverage marked pending has no parity signoff.

@@ -552,3 +552,5 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
 .setup-shortcuts > div { display: grid; grid-template-rows: auto 1fr auto; gap: .65rem; padding: .85rem; border: 1px solid #8595ad66; border-radius: 8px }
 .setup-shortcuts [aria-current] { border-color: #149971 }
 .setup-shortcuts span { font-size: .87rem }
+.store-type-drop{display:grid;gap:8px;border:2px dashed var(--line);border-radius:12px;padding:14px;max-width:100%}
+.store-type-drop input{max-width:100%}

@@ -219,6 +219,8 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
             names = ", ".join(sorted(changes))
             if territory:
                 changes["_territory"] = _map_guard(active, changes)
+                if directory and active.info.get("store_type_changes"):
+                    changes["_store_types"] = active.info["store_type_changes"]
                 if directory and ("schedule_items" in changes or "pmt_schedule_backlog" in changes):
                     changes["_coverage"] = _directory_coverage(active, changes)
             if pmt_run is not None:
@@ -606,10 +608,12 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         saved = saved[SCOPED]
     pmt = None
     territory = False
+    store_types = None
     coverage = None
     if targeted and isinstance(saved, dict):
         if "_territory" in saved:
             territory = saved.pop("_territory")
+            store_types = saved.pop("_store_types", None)
             coverage = saved.pop("_coverage", None)
             if coverage is not None and (not isinstance(coverage, str) or len(coverage) != 64):
                 raise TerritoryConflict(INCOMPATIBLE)
@@ -667,6 +671,9 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         raise TerritoryConflict("A previous technician or team changed eligibility. No assignments were restored.")
     if coverage and coverage != _directory_coverage(session, saved):
         raise TerritoryConflict("Scheduled work or coverage changed after the directory update.")
+    if store_types is not None:
+        from src.react_store_types import check_undo
+        check_undo(session, store_types, saved.get("stores", {}).get("ids", []), applying)
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
                 "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {}),

@@ -17,3 +17,6 @@
 .territory-totals b{font-size:22px;color:var(--ink)}
 .territory-totals span:last-child{border-color:#10b981}
 .territory-planner .button[aria-pressed=true]{background:#047857;color:white;border-color:#047857}
+.field-map-dot.with-types{position:relative}
+.with-types .type-code{position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);padding:2px 4px;border:1px solid var(--map-marker);background:white;color:#101828;border-radius:5px;box-shadow:0 1px 4px #10182850;font:800 11px/1 system-ui;letter-spacing:1px;pointer-events:none}
+.diamond.with-types .type-code{bottom:auto;top:50%;transform:translate(-50%,-50%) rotate(-45deg) translateY(calc(-50% - var(--type-offset)))}

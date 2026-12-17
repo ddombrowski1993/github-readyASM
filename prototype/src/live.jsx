@@ -1,3 +1,4 @@
+import {storeTypes} from './storeTypes'
 import {SectionHint} from './ContextHelp'
 import {ToolPage, ToolAction} from './ToolExports'
 import {useDraftGuard} from './draftGuard'
@@ -15,6 +16,7 @@ const CardRecords = lazy(() => import('./DashboardDetails').then(module => ({def
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const DashboardStops = lazy(() => import('./DashboardStops'))
 const StoreAddresses = lazy(() => import('./StoreAddresses'))
+const StoreTypeImport = lazy(() => import('./StoreTypeImport'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const SupportContacts = lazy(() => import('./SupportContacts'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
@@ -436,6 +438,8 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
   function cell(row, key) {
     if (key === 'active') return <span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span>
     if (key === 'updated_at' && row[key]) return new Date(row[key] + 'Z').toLocaleString()
+    if (!employees && key==='store_number' && row.store_types?.length)
+      return <><b>{row[key]}</b><br/><small>{row.store_types.join(' · ')}</small></>
     if (key === keys[0]) return <b>{row[key]}</b>
     return row[key] === '' ? '—' : row[key] ?? '—'
   }
@@ -468,6 +472,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [edit, setEdit] = useState(initial?.view === 'add' ? {id: null} : initial?.record || null)
+  const [typeImport,setTypeImport] = useState(false)
   const [showImport, setShowImport] = useState(initial?.view === 'import')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [showTeams, setShowTeams] = useState(initial?.view === 'teams')
@@ -613,6 +618,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         {formVisible ? '− Collapse' : '+ Resume'} edit · {edit.full_name || edit.store_number || '#' + edit.id}</Button>}
       <Button aria-expanded={showImport} variant={!employees && !showImport && !formVisible?'primary':'secondary'} onClick={() => { setMapOpen(false); setImportMounted(true); setShowImport(!showImport) }}>
         {showImport ? '− Collapse workbook review' : employees ? 'Import Employees' : 'Import Stores'}</Button>
+      {!employees && <Button aria-expanded={typeImport} onClick={()=>setTypeImport(!typeImport)}>{typeImport?'Close store types import':'Import store types'}</Button>}
       {canReviewAddresses && <Button aria-expanded={addressReview} onClick={()=>showAddresses(!addressReview)}>Find missing store addresses</Button>}
       {employees && !inactiveEmployees && <Button aria-expanded={!!showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
     </div>}
@@ -627,6 +633,9 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         : <StoreForm area={name} key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
           onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} />)}
     </div>
+    {browsing && !employees && typeImport && <Suspense fallback={<Pending/>}>
+      <StoreTypeImport key={workspace} workspace={workspace} onExpired={onExpired} onSaved={()=>setRevision(v=>v+1)}/>
+    </Suspense>}
     {importMounted && <div hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
       <StoreImport key={workspace} workspace={workspace} employees={employees} onStorage={setStorage}
         onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => {setRevision(value => value + 1);if(canReviewAddresses)showAddresses(true)}} />
@@ -841,6 +850,7 @@ function StoreRelated({ path, assignments, onExpired }) {
 function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
   const [match, setMatch] = useState(null)
   const [attempts, setAttempts] = useState([])
+  const [types,setTypes] = useState(row?.store_types || [])
   const [service, setService] = useState(row?.service_type || 'Standard')
   const [lat, setLat] = useState(row?.latitude ?? '')
   const [lon, setLon] = useState(row?.longitude ?? '')
@@ -872,7 +882,7 @@ function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
         values.longitude = found.longitude
       }
       if (locate) return
-      const payload = { ...values, service_type: service, active: row ? values.active === 'on' : true,
+      const payload = { ...values, store_types: types, service_type: service, active: row ? values.active === 'on' : true,
         confirm_service_change: values.confirm_service_change === 'on', version: row?.updated_at }
       const result = await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       onSaved(['Store ' + result.number + ' ' + result.action, result.assigned ? 'Assignments retained' : 'Unassigned',
@@ -908,6 +918,13 @@ function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
       {row && <label><input name="active" type="checkbox" defaultChecked={row.active} /> Active store</label>}
     </div>
     <div className="filterbar">
+      <fieldset><legend>Store types · Select any combination</legend>
+        <div className="filterbar">{storeTypes.map(type=><label className="checkbox-row" key={type}>
+          <input type="checkbox" checked={types.includes(type)}
+            onChange={e=>setTypes(e.target.checked?[...types,type]:types.filter(v=>v!==type))}/> {type}
+        </label>)}</div>
+        <small>These labels leave service eligibility unchanged.</small>
+      </fieldset>
       <label className="select-control">Store notes<textarea name="notes" maxLength={8000} defaultValue={row?.notes ?? ''} /></label>
       {reclassifying && <label><input type="checkbox" name="confirm_service_change" required />
         Confirm removal of field-service assignments, open schedule stops and backlog

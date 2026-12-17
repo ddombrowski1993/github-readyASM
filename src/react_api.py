@@ -902,7 +902,28 @@ async def store_import_preview(request, kind="stores"):
         raise ApiError(404, "Workbook import action not found.")
     context = await run_in_threadpool(workspace_context, request)
     filename, content = await read_file(request, STORE_UPLOAD_LIMIT)
+    if kind == "stores" and request.query_params.get("format") == "types":
+        return await run_in_threadpool(store_types_upload, request, context, filename, content)
     return await run_in_threadpool(preview_store_upload, request, context, filename, content, kind)
+
+
+def store_types_upload(request, context, filename, content):
+    from src import react_store_types
+    actor, slug, schema = context
+    apply = request.path_params["action"] == "apply"
+    try:
+        changes = react_store_types.parse(filename, content)
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
+            result = react_store_types.review(session, changes, actor["email"] or actor["username"],
+                                              apply, request.query_params.get("fingerprint"))
+            if apply:
+                session.commit()
+            return JSONResponse(result)
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
 
 
 def preview_store_upload(request, context, filename, content, kind):
@@ -1071,6 +1092,10 @@ def store_import_template(request, kind="stores"):
     from src.imports import sample_employee_template, sample_store_template
 
     workspace_schema(request)
+    if kind == "stores" and request.query_params.get("format") == "types":
+        from src.react_store_types import template as types_template
+        return Response(types_template(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="store-types.xlsx"'})
     template = sample_employee_template if kind == "employees" else sample_store_template
     return register_export(template(), "xlsx", f"{kind[:-1]}_template")
 

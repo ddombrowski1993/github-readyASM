@@ -60,7 +60,7 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
+  warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
   onSelection, selected = [], fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
@@ -303,6 +303,15 @@ export default function GeographicMap({
       const size = stop ? Math.min(34, Math.max(24, diameter + 9)) : diameter
       button.style.width = button.style.height = size + 'px'
       button.style.setProperty('--map-marker', validColor(colorFor(row)))
+      const code = codeFor?.(row)
+      if (code) {
+        button.classList.add('with-types')
+        button.style.setProperty('--type-offset', size+'px')
+        const badge = document.createElement('span')
+        badge.className = 'type-code'
+        badge.textContent = code
+        button.append(badge)
+      }
       const halo = haloFor?.(row)
       if (halo) {
         button.classList.add('has-completion-halo')
@@ -342,7 +351,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
 
   useEffect(() => {
     const map = mapRef.current

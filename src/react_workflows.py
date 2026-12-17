@@ -223,6 +223,8 @@ def map_overlays(session):
         where s.active = true and s.latitude between -90 and 90 and s.longitude between -180 and 180
         order by s.store_number, s.id
     """)))
+    from src import react_store_types
+    react_store_types.annotate(session, stores)
     return {"areas": areas, "stores": stores}
 
 

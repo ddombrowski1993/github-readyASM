@@ -72,6 +72,13 @@ def test_maps_and_additional_tools(api_environment):
         cells = [v for sheet in book.worksheets for row in sheet.values for v in row]
         assert "001035" in cells and "Private address" not in cells
         assert any(sheet.max_row==38 for sheet in book.worksheets)
+        path = "/api/workspaces/3/stores/1"
+        version = client.get(path).json()["updated_at"]
+        assert client.patch(path, json={"version":version,"store_types":["Restaurant","Truck Stop"]}).is_success
+        book = download(client,"maps",{"requiredTypes":["Restaurant","Truck Stop"]},["mapped"])
+        assert "Restaurant, Truck Stop" in [v for row in book.worksheets[1].values for v in row]
+        book = download(client,"maps",{"requiredTypes":["Restaurant","Turnpike"]},["mapped"])
+        assert book.worksheets[1]["A2"].value == "No matching records"
         book = download(client,"maps",{"service":"pmt","category":"missing","q":"1035"},["overview"])
         assert book.worksheets[1].max_row == 2
         download(client,"maps",{"service":"bet"},["summary","coverage","unassigned","layer"],"pdf")

@@ -2872,6 +2872,69 @@ def test_store_lookup_results_and_reactivation(api_environment, monkeypatch):
         assert client.post(base + "/coordinates", json={"city": "Example"}, headers=headers).status_code == 400
 
 
+def test_store_types_workbook(api_environment):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        store = base + "stores/1"
+        old = client.get(store).json()
+        assert client.patch(store, headers=headers, json={"version":old["updated_at"],
+                            "store_types":["Restaurant","Truck Stop"]}).is_success
+        template = client.get(base+"store-import/template?format=types")
+        book = load_workbook(BytesIO(template.content))
+        assert [c.value for c in book.active[1]] == ["Store Number", "Restaurant", "Truck Stop", "Turnpike"]
+        assert book.active.column_dimensions["A"].number_format == "@"
+        assert book.active.data_validations.dataValidation[0].formula1 == '"Yes,No"'
+        book.active["E1"] = "City"
+        book.active["F1"] = "Service Type"
+        book.active.append([int(old["store_number"]), None, "No", "Yes", "Ignore", "CODO"])
+        book.active.append([994421, "Y", "", "", "", ""])
+        content = BytesIO()
+        book.save(content)
+
+        def send(action="preview", version="", workspace=3, csv=None):
+            return client.post(f"/api/workspaces/{workspace}/store-import/{action}",
+                headers={**headers, "Content-Type":"application/octet-stream"},
+                params={"format":"types", "name":"types.csv" if csv else "types.xlsx", "fingerprint":version},
+                content=csv or content.getvalue())
+
+        assert send(workspace=4).status_code == 403
+        assert send(csv=b"Store Number,Restaurant\n101,Y\n101,N").status_code == 400
+        assert send(csv=b"Store Number,Restaurant\n101,uncertain").status_code == 400
+        preview = send().json()
+        assert preview["count"] == preview["missing"] == 1
+        assert preview["rows"][0]["after"] == ["Restaurant","Turnpike"]
+        assert send("apply","bad").status_code == 409
+        assert client.get(store).json()["store_types"] == ["Restaurant","Truck Stop"]
+        assert send("apply",preview["fingerprint"]).is_success
+        assert send("apply",preview["fingerprint"]).status_code == 409
+        saved = client.get(store).json()
+        assert saved["store_types"] == ["Restaurant","Turnpike"]
+        assert saved["updated_at"] != old["updated_at"]
+        assert all(saved[k] == old[k] for k in old if k not in {"store_types","updated_at"})
+        for expected in (["Restaurant","Truck Stop"], []):
+            undo = base + "undo"
+            version = client.get(undo).json()["version"]
+            response = client.post(undo, headers=headers, json={"version":version, "confirmation":"UNDO"})
+            assert response.is_success, response.text
+            assert client.get(store).json()["store_types"] == expected
+        assert client.patch(store, headers=headers, json={"version":old["updated_at"],"store_types":[]}).is_success
+        assert client.get(store).json()["store_types"] == []
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_store_types_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "store_types.cjs")
+
+
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
