@@ -1,5 +1,6 @@
 import {storeTypes,typeCodes} from './storeTypes'
 import {useBetHomes} from './BetHomes'
+import BetDestination from './BetDestination'
 import {SectionHint} from './ContextHelp'
 import EquipmentChanges from './EquipmentChanges'
 import { scheduleReports } from './ScheduleExports'
@@ -328,6 +329,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   const visibleOwners = new Set([...visible.map(owner), ...areas.map(area => area.owner)])
   const selectedIds = new Set(selected)
   const selectedStores = data.stores.filter(row => selectedIds.has(row.id))
+  const eligibleSelection = selectedStores.filter(row=>row.eligible)
   const refresh = () => setRevision(value => value + 1)
   const toggleStore = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   const assignmentExport = (layer, scope, recipient = '') => '/api/' + path + '/export?' +
@@ -394,7 +396,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         setService(value); setEmployee(''); setShowBases(false); setHideUnassigned(false); setSelected([])
       }}
         options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
-      <Select label="Technician" value={employee} onChange={setEmployee}
+      <Select label={service==='bet'?'Filter by BET team':'Technician'} value={employee} onChange={setEmployee}
         options={[{ value: '', label: service === 'bet' ? 'All teams' : 'All technicians' }, { value: 'unassigned', label: 'Unassigned stores' }, ...technicians]} />
       <Button onClick={() => { setEmployee(''); setQuery(''); setSelected([]); setRequiredTypes([]); setHideUnassigned(false); setIncludeUnassigned(false) }}>Clear filters and selection</Button>
       {employee && employee !== 'unassigned' && <label className="checkbox-row"><input type="checkbox" checked={includeUnassigned}
@@ -446,6 +448,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
     {error && <p role="alert">{error}</p>}
     {visible.length >= 500 && <label className="checkbox-row"><input type="checkbox" checked={groupMarkers}
       onChange={e => setGroupMarkers(e.target.checked)} /> Group nearby stores when zoomed out. Orange rings mark groups with selections.</label>}
+    {service==='bet' && !teamDrawing && <p>To change store assignments, select stores and choose <b>Assign BET</b> below the map. To save a boundary too, choose <b>Draw a team assignment</b>.</p>}
     <Button aria-expanded={teamDrawing} disabled={Boolean(editor)} onClick={()=>{
       setDrawingNotice('');setSelected([]);setTeamDrawing(!teamDrawing)
     }}>{teamDrawing?'Close team drawing':'Draw a team assignment'}</Button>
@@ -460,7 +463,20 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, search, hideUnassigned,includeUnassigned,requiredTypes])} selected={selected} onSelection={setSelected} onStore={toggleStore}
       targetFor={row => !row.eligible || !owner(row)} colorFor={color} haloFor={haloFor} describe={details}
-      bases={service === 'bet' ? betHomes.homes : shownBases} fitBases={service === 'bet'} />}</Suspense>
+      bases={service === 'bet' ? betHomes.homes : shownBases} fitBases={service === 'bet'}
+      selectionCount={selectedStores.length} selectionAction={eligibleSelection.length ? (service==='bet'?'Assign BET':'Assign stores') : null}>
+      {selectedStores.length > 0 && <>
+        {eligibleSelection.length !== selectedStores.length && <p role="status">{eligibleSelection.length} eligible · {selectedStores.length-eligibleSelection.length} excluded from field service. Only eligible stores can change.</p>}
+        {eligibleSelection.length > 0 && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision}
+          path={path} service={service} rows={eligibleSelection} onExpired={onExpired} onSave={count=>{
+            setDrawingNotice('Saved '+count+' assignment '+(count===1?'change.':'changes.'));setSelected([]);refresh()
+          }}/>}
+        <div className="map-selection">
+          <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
+          <Button onClick={() => setSelected([])}>Clear selection</Button>
+        </div>
+      </>}
+    </GeographicMap>}</Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
@@ -476,9 +492,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       </Button>
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
     </div>
-    {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
-      <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
-      <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
   {enabled && completionNotice && <p role="status">{completionNotice}</p>}
   {completion.data && selectedStores.length===1 && statuses.has(selectedStores[0].id) &&
@@ -487,8 +500,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       onSaved={message=>{setCompletionNotice('Store '+selectedStores[0].store_number+' · '+message);refresh()}} /></Suspense>}
   {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
     path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
-  {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
-    rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
   <details className="extra-tools" open={rosterOpen || !!editor || showHistory || showRebalance || showAuto}>
     <summary>Advanced territory tools · boundaries, teams, history and workbooks<SectionHint title="Advanced territory tools"/></summary>
     <div className="map-selection">
@@ -628,7 +639,8 @@ function AssignmentReview({ path, service, rows, onExpired, onSave, overview=fal
   const canRefresh = affected.some(layer => layer !== 'bet')
   const [refresh, setRefresh] = useState(false)
   const [areaPlan, setAreaPlan] = useState(null)
-  const { data, error } = useResource(path + '/options', onExpired)
+  const [optionsRevision, reloadOptions] = useState(0)
+  const { data, error } = useResource(path + '/options' + (service==='bet'?'?members=bet&rev='+optionsRevision:''), onExpired)
   const [target, setTarget] = useState('')
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -642,7 +654,7 @@ function AssignmentReview({ path, service, rows, onExpired, onSave, overview=fal
         confirm: save, refresh: canRefresh && refresh, signature: save ? areaPlan?.signature : undefined,
         stores: rows.map(row => ({ id: row.id, version: row.updated_at })),
       })
-      if (save) onSave()
+      if (save) onSave(preview.length)
       else {
         setPreview(result.changes || result)
         setAreaPlan(result.changes ? result : null)
@@ -672,7 +684,9 @@ function AssignmentReview({ path, service, rows, onExpired, onSave, overview=fal
             else delete next[layer]
             setTargets(next); setPreview(null); setAreaPlan(null); setProblem('')
           }} />
-      }) : <Select label="New assignment" value={target}
+      }) : service==='bet' ? <BetDestination path={path} teams={data.bet} roster={data.roster} value={target} reload={()=>reloadOptions(n=>n+1)}
+        change={value=>{setTarget(value);setPreview(null);setPage(1);setProblem('')}} disabled={busy} onExpired={onExpired}/>
+      : <Select label="New assignment" value={target}
       options={[{ label: 'Choose recipient', value: '' }, { label: 'Unassigned', value: 'none' }, ...data[service].map(item => ({ label: item.name, value: String(item.id) }))]}
       disabled={busy} onChange={value => { setTarget(value); setPreview(null); setPage(1) }} />}
       {canRefresh && <label className="checkbox-row">

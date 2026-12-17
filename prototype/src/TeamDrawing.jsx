@@ -3,9 +3,12 @@ import { Pending, post } from './live'
 import { Button, Select } from './ui'
 import { Grid, MapDownload, Pager } from './workflows'
 import GeographicMap from './GeographicMap'
+import BetDestination from './BetDestination'
 
 export default function TeamDrawing({ path, layer, stores, areas, colorFor, describe, onExpired, onSaved }) {
   const [teams,setTeams] = useState(null)
+  const [roster,setRoster] = useState(null)
+  const [inside,setInside] = useState([])
   const [team,setTeam] = useState('')
   const [target,setTarget] = useState(Math.max(1,Math.min(20, stores.length)))
   const [limit,setLimit] = useState(true)
@@ -20,7 +23,7 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   const endpoint = path+'/auto'
   useEffect(()=>{
     let active = true
-    post(endpoint,{action:'options',layer}).then(data=>{if(active)setTeams(data.teams)})
+    post(endpoint,{action:'options',layer,members:layer==='bet'}).then(data=>{if(active){setRoster(data.roster);setTeams(data.teams)}})
       .catch(e=>{if(active)e.status===401 ? onExpired() : setError(e.message)})
     return ()=>{active=false}
   },[endpoint,layer,onExpired])
@@ -45,7 +48,7 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   }
 
   if(!teams) return <Pending error={error}/>
-  if(!teams.length) return <p>Create an active team for this service before drawing a team area.</p>
+  if(!teams.length && layer!=='bet') return <p>Create an active team for this service before drawing a team area.</p>
   const clearing=review?.action==='erase-outline'
   const included=new Set(review?.ids)
   const rows=stores.filter(s=>review?.reasons[s.id]).map(s=>({
@@ -69,8 +72,10 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   return <div aria-busy={busy}>
     <p>Draw around the stores to assign. Click a marker after drawing to include it beyond the target. Changing map filters starts a new draft.</p>
     <div className="filterbar">
-      <Select label="Destination team" value={team} disabled={busy} onChange={v=>{reset();setTeam(v)}}
-        options={[{value:'',label:'Select a team'},...teams.map(t=>({value:String(t.id),label:t.name}))]}/>
+      {layer==='bet'?<BetDestination drawing path={path} teams={teams} roster={roster} value={team}
+        change={v=>{reset();setTeam(v)}} disabled={busy} onExpired={onExpired}/>:
+        <Select label="Destination team" value={team} disabled={busy} onChange={v=>{reset();setTeam(v)}}
+          options={[{value:'',label:'Select a team'},...teams.map(t=>({value:String(t.id),label:t.name}))]}/>}
       <label className="checkbox-row"><input type="checkbox" checked={limit} disabled={busy}
         onChange={e=>{reset();setLimit(e.target.checked)}}/> Limit to target count</label>
       {limit && <label className="select-control">Stores to assign<input type="number" min="1" value={target}
@@ -85,13 +90,14 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
     </details>
     <GeographicMap title="Team assignment drawing" stores={stores} areas={overlays} focusStores fitKey={layer}
       colorFor={colorFor} describe={details} haloFor={haloFor}
-      onSelection={busy?undefined:(_,points,radius)=>{reset();setDrawing({points,radius});setExtras([])}}
+      selectionCount={new Set([...inside,...extras]).size}
+      onSelection={busy?undefined:(ids,points,radius)=>{reset();setInside(ids);setDrawing({points,radius});setExtras([])}}
       selected={extras} selectOnMarker onStore={drawing&&!busy?id=>{
         reset();setExtras(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id])
       }:undefined}/>
     <div className="map-selection">
       {drawing && <><strong>{extras.length} extra stores</strong>
-        <Button disabled={busy} onClick={()=>{reset();setDrawing(null);setExtras([])}}>Clear draft drawing</Button></>}
+        <Button disabled={busy} onClick={()=>{reset();setDrawing(null);setInside([]);setExtras([])}}>Clear draft drawing</Button></>}
       <Button variant="primary" disabled={busy||!team||!drawing} onClick={()=>submit('drawing')}>Review drawn stores</Button>
       <Button disabled={busy||!team} onClick={()=>submit('erase-outline')}>Review clearing saved outline</Button>
     </div>

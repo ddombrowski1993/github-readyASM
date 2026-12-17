@@ -14,6 +14,57 @@ from src.territory_assignments import GROUPS, employee_role_matches
 GROUP = "Brand Enhancement"
 
 
+def destinations(session, teams):
+    """Show active BET members alongside their actual assignment destinations."""
+    members = {t["id"]: [] for t in teams}
+    area_links = {}
+    for area in session.scalars(select(MapArea).where(MapArea.active.is_(True), MapArea.area_type == GROUP,
+                                                       MapArea.team_id.in_(members))):
+        try:
+            ids = json.loads(area.team_members or "[]")
+        except ValueError:
+            ids = []
+        for key in [area.employee_id, *(ids if isinstance(ids, list) else [])]:
+            if type(key) is int:
+                area_links.setdefault(key, set()).add(area.team_id)
+    available = []
+    people = session.scalars(select(Employee).where(Employee.active.is_(True))
+                             .order_by(Employee.full_name, Employee.id))
+    for person in people:
+        if not employee_role_matches(person.role, GROUP):
+            continue
+        if person.team_id in members:
+            members[person.team_id].append(person.full_name)
+        elif person.team_id is None and person.id in area_links:
+            for team_id in area_links[person.id]:
+                members[team_id].append(person.full_name)
+        elif person.team_id is None:
+            available.append({"id": person.id, "name": person.full_name, "version": person.updated_at.isoformat()})
+    return {"members": members, "available": available}
+
+
+def create_individual_team(session, data, actor):
+    from src.react_territories import track_map_changes
+    if data.get("confirm") is not True or type(data.get("employee")) is not int:
+        raise ValueError("Confirm creation of a one-person BET team.")
+    person = session.scalar(select(Employee).where(Employee.id == data["employee"]).with_for_update())
+    if (not person or not person.active or not employee_role_matches(person.role, GROUP)
+            or person.team_id is not None or person.updated_at.isoformat() != data.get("version")):
+        raise TerritoryConflict("The BET employee changed. Refresh the map before creating a team.")
+    name = data.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+        raise ValueError("Enter a team name up to 120 characters.")
+    name = available_name(session, name.strip(), None, False)
+    track_map_changes(session, "Create one-person BET team")
+    team = Team(team_name=name, team_type=GROUP, active=True, city=person.home_city, state=person.home_state)
+    session.add(team)
+    session.flush()
+    person.team_id = team.id
+    session.add(AuditLog(action_type="BET team created", table_name="teams", record_id=team.id,
+                         description=f"{actor} created {name} for BET employee {person.id}."))
+    return {"id": team.id, "name": name}
+
+
 def technicians(session):
     return {row.id: row.full_name for row in session.scalars(
         select(Employee).where(Employee.active.is_(True)).order_by(Employee.full_name, Employee.id))

@@ -2931,7 +2931,11 @@ def brand_area_roster(request):
 def map_assignment_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return JSONResponse(territories.options(session))
+        choices = territories.options(session)
+        if request.query_params.get("members") == "bet":
+            from src.react_brand_areas import destinations
+            choices["roster"] = destinations(session, choices["bet"])
+        return JSONResponse(choices)
 
 
 def map_history(request):
@@ -2985,6 +2989,11 @@ def map_edit_transaction(request, data):
                 result = territories.technician_replacement(session, data, actor_label)
             elif operation == "territory":
                 result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
+            elif operation == "brand-team" and data.get("action") == "individual" and not request.path_params.get("territory"):
+                if not request.state.modules["Employees"]:
+                    raise ApiError(403, "Enable Employees & Teams to create a one-person team.")
+                from src.react_brand_areas import create_individual_team
+                result = create_individual_team(session, data, actor_label)
             elif operation == "brand-team":
                 from src.react_brand_areas import change
                 result = change(session, data, actor_label, request.path_params.get("territory"))

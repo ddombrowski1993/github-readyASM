@@ -305,8 +305,12 @@ def team_auto_assignment(session, data, actor):
                     (Team.team_type.in_(["Other", ""]) & Team.id.in_(eligible))))
     teams.sort(key=lambda t: t.team_name)
     if action == "options":
-        return {"teams": [dict(id=t.id, name=t.team_name, city=t.city or "", state=t.state or "",
-                               version=t.updated_at.isoformat()) for t in teams]}
+        result = {"teams": [dict(id=t.id, name=t.team_name, city=t.city or "", state=t.state or "",
+                                 version=t.updated_at.isoformat()) for t in teams]}
+        if layer == "bet" and data.get("members") is True:
+            from src.react_brand_areas import destinations
+            result["roster"] = destinations(session, result["teams"])
+        return result
     if action == "anchor":
         team = next((t for t in teams if t.id == data.get("team")), None)
         if not save or not team or type(data.get("team")) is not int or team.updated_at.isoformat() != data.get("version"):

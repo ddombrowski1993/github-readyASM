@@ -61,7 +61,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
-  onSelection, selected = [], fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
+  onSelection, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
@@ -123,6 +123,20 @@ export default function GeographicMap({
   const radius = center ? center.distanceTo([vertices[1][1], vertices[1][0]]) : null
   const validPair = readyPair && (circle ? radius > 0 :
     vertices[0][0] !== vertices[1][0] && vertices[0][1] !== vertices[1][1])
+  const selectionPanel = useRef(null)
+  function drawnSelection() {
+    if (!onSelection || !drawing || (pair ? !validPair : vertices.length < 3)) return null
+    if (circle) return [stores.filter(row => located(row) &&
+      center.distanceTo([row.latitude, row.longitude]) <= radius).map(row => row.id), [vertices[0]], radius]
+    if (pair) {
+      const [[x1,y1],[x2,y2]] = vertices
+      const bounds = L.latLngBounds([y1,x1],[y2,x2])
+      return [stores.filter(row => located(row) && bounds.contains([row.latitude,row.longitude])).map(row => row.id),
+        [[x1,y1],[x1,y2],[x2,y2],[x2,y1]]]
+    }
+    return [stores.filter(row => located(row) && insidePolygon([row.longitude,row.latitude], vertices)).map(row => row.id), vertices]
+  }
+  const outline = drawnSelection()
   function startShape(kind) {
     setShape(kind)
     setVertices([])
@@ -454,15 +468,7 @@ export default function GeographicMap({
         <Button variant="primary" disabled={pair ? !validPair : vertices.length < (lineActive ? 2 : 3)} onClick={() => {
           if (lineActive) onLine(vertices)
           else if (onGeometry) onGeometry(vertices)
-          else if (circle) onSelection(stores.filter(row => located(row) &&
-            center.distanceTo([row.latitude, row.longitude]) <= radius).map(row => row.id), [vertices[0]], radius)
-          else if (pair) {
-            const [[x1,y1],[x2,y2]] = vertices
-            const bounds = L.latLngBounds([y1,x1],[y2,x2])
-            onSelection(stores.filter(row => located(row) && bounds.contains([row.latitude,row.longitude])).map(row => row.id),
-              [[x1,y1],[x1,y2],[x2,y2],[x2,y1]])
-          }
-          else onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id), vertices)
+          else if (outline) onSelection(...outline)
           setVertices(null)
         }}>{lineActive ? 'Generate from line' : onGeometry ? 'Use boundary' : 'Select stores'}</Button>
         <Button disabled={!vertices.length} onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>
@@ -489,5 +495,14 @@ export default function GeographicMap({
       </div>)}
     </details>}
     <div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
+    {selectionCount != null && <div className="map-count">
+      <strong role="status">{selectionCount} {selectionCount===1?'store':'stores'} selected</strong>
+      {drawing && <span>{outline?.[0].length ?? 0} inside drawing</span>}
+      {!drawing && selectionAction && children && <Button onClick={()=>{
+        selectionPanel.current.scrollIntoView({block:'nearest'})
+        selectionPanel.current.querySelector('select')?.focus()
+      }}>{selectionAction}</Button>}
+    </div>}
+    {children && <div className="map-assignment-panel" ref={selectionPanel}>{children}</div>}
   </div>
 }

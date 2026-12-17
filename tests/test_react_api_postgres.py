@@ -2386,6 +2386,57 @@ def test_map_technician_profiles(api_environment):
             assert c.scalar(text("select count(*) from fp_member.teams where team_name='New PMT' and team_type='PMT'")) == 1
 
 
+def seed_bet_destinations(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            INSERT INTO fp_member.employees(full_name,role,team_id,active,created_at,updated_at)
+            VALUES ('Morgan Sample','Brand Enhancement',1,true,now(),now()),
+                   ('Taylor Example','BET',null,true,now(),now()),
+                   ('Inactive BET','BET',null,false,now(),now());
+            INSERT INTO fp_member.stores(store_number,latitude,longitude,active,created_at,updated_at)
+            VALUES ('102',40.2,-82.6,true,now(),now());
+        """)
+
+
+def test_bet_destinations(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    seed_bet_destinations(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        roster = client.get(path+"/options?members=bet").json()["roster"]
+        assert roster["members"] == {"1":["Morgan Sample"]}
+        person, = roster["available"]
+        assert person["name"] == "Taylor Example"
+        payload = dict(action="individual",employee=person["id"],version=person["version"],name="Taylor",confirm=True)
+        route = path+"/brand-team"
+        assert client.post(route.replace("/3/","/4/"),json=payload).status_code == 403
+        assert client.post(route,json=dict(payload,confirm=False)).status_code == 400
+        assert client.post(route,json=dict(payload,version="stale")).status_code == 409
+        assert client.post(route,json=dict(payload,name="Existing BET team")).status_code == 409
+        assert client.post(route,json=payload).is_success
+        assert client.post(route,json=payload).status_code == 409
+        assert not client.get(path+"/options?members=bet").json()["roster"]["available"]
+        assert client.get(path).json()["stores"][0]["bet_team_id"] == 1
+        undo = "/api/workspaces/3/undo"
+        version = client.get(undo).json()["version"]
+        assert client.post(undo,json={"confirmation":"UNDO","version":version}).is_success
+        assert client.get(path+"/options?members=bet").json()["roster"] == roster
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_bet_destinations_browser(api_environment, monkeypatch):
+    seed_bet_destinations(api_environment)
+    run_browser_workflow(monkeypatch, "bet_destinations.cjs")
+    with api_environment.connect() as conn:
+        assert conn.exec_driver_sql("""
+            select t.team_name, s.assigned_pmt_employee_id from fp_member.stores s
+            join fp_member.teams t on s.assigned_brand_team_id=t.id order by s.id
+        """).all() == [("Taylor Example",1),("Taylor Example",None)]
+
+
 def test_brand_area_team_management(api_environment):
     import json
     from openpyxl import load_workbook
