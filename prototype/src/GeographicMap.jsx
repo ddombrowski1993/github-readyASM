@@ -3,7 +3,7 @@ import { PreferenceOwner, preference, remember } from './preferences'
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import WarehouseLayer from './WarehouseLayer'
-import { LocateFixed, Maximize2, Minus, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { LocateFixed, Maximize2, Minimize2, Minus, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from './ui'
 import 'leaflet/dist/leaflet.css'
 import './mapPins.css'
@@ -114,6 +114,19 @@ export default function GeographicMap({
   const activeFit = useRef(fitKey)
   const [tileError, setTileError] = useState(false)
   const [full, setFull] = useState(false)
+  useEffect(()=>{
+    const sync=()=>setFull(document.fullscreenElement===wrapper.current)
+    document.addEventListener('fullscreenchange',sync)
+    return ()=>document.removeEventListener('fullscreenchange',sync)
+  },[])
+  useEffect(()=>{
+    if(!full || document.fullscreenElement)return
+    const escape=event=>{
+      if(event.key==='Escape' && !event.defaultPrevented)setFull(false)
+    }
+    document.addEventListener('keydown',escape)
+    return ()=>document.removeEventListener('keydown',escape)
+  },[full])
   const [vertices, setVertices] = useState(null)
   const [shape, setShape] = useState('polygon')
   const pair = shape !== 'polygon'
@@ -454,13 +467,23 @@ export default function GeographicMap({
 
   async function toggleFullscreen() {
     if (document.fullscreenElement === wrapper.current) await document.exitFullscreen()
+    else if (full) setFull(false)
     else if (wrapper.current?.requestFullscreen) {
-      try { await wrapper.current.requestFullscreen() } catch { setFull(value => !value) }
-    } else setFull(value => !value)
+      try { await wrapper.current.requestFullscreen() } catch { setFull(true) }
+    } else setFull(true)
   }
 
-  const viewport=<div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
-  return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
+  // Leaflet owns the viewport's runtime classes, including its clipping and positioning.
+  const viewport=<div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
+  const closeLabel=full?'Exit full-screen map':'Exit light streets'
+  return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '') + (light ? ' light-streets' : '')} ref={wrapper}>
+    {(full || light) && <div className="map-exit-bar">
+      <strong>{light?'Light streets':title || 'Map'}</strong>
+      <button type="button" className="map-exit" title={closeLabel} aria-label={closeLabel}
+        onClick={()=>{if(full)toggleFullscreen();setLight(false)}}>
+        <X size={24} aria-hidden="true"/>
+      </button>
+    </div>}
     {selectionHeader}
     {warehouses && <WarehouseLayer mapRef={mapRef}/>}
     <div className="map-controls">
@@ -481,7 +504,7 @@ export default function GeographicMap({
       {!!validBases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(validBases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
-      <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
+      <Button icon={full?Minimize2:Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
       {legend && <Button aria-expanded={!hideLegend} onClick={()=>setHideLegend(!hideLegend)}>
         {hideLegend?'Show legend':'Hide legend'}
       </Button>}

@@ -1,5 +1,9 @@
 # Field Planner React feature parity
 
+Light streets and full screen have a sticky top-right X that restores the regular street map and preserves selected stores. The street style now changes on the wrapper so Leaflet keeps its positioning and clipping classes. The toolbar follows browser full-screen changes. Escape also closes the expanded view on devices without native full screen.
+
+The production build and four isolated Chromium checks passed for assignment appearance, BET destinations, team drawing and contextual help. Coverage includes native full-screen exit, clicking stores sharing coordinates afterward and tapping the X after scrolling in a phone-sized viewport.
+
 Areas & Assignments shows a scrollable legend beside the live map and team drawing, including in full screen. Narrow layouts place it below the map. The name filters use the assignment palette. Store type letters, clusters, service completion rings and drawing review symbols follow the active controls. Hide legend frees the map width without clearing the selection.
 
 The React production build and eight isolated browser tests passed, including desktop legend placement, full screen, phone layout, assignment colors, store types, team drawing, BET completion, employee bases, warehouse pins and the 520-store map.
