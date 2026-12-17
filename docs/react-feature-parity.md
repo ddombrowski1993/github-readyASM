@@ -601,7 +601,7 @@ Playwright captured the production React build with a temporary, socket-only bro
 - The legacy Help parity test passed. The initial setup journey lost a dynamic import during a concurrent rebuild. All three tests passed on the stable-build rerun covering guide navigation, module controls and the setup journey.
 - No deployment or production database checks were performed.
 
-## December 16, 2026 · Field Planner training library
+## December 16, 2026 · Original Field Planner training library
 
 [Training production report and chapter index](training-production.md) covers eleven real React recordings in four Help & How To categories. Videos 02–11 extend setup through carryover. Video 01 has a revised opening, title, poster and captions. The library uses the existing static delivery path, gated contextual help and native player. No scheduling, account, database or deployment logic changed.
 
@@ -612,3 +612,11 @@ The Vite build passed with the existing chunk warning. All eleven recordings pas
 The optional four-step setup uses existing workspace coverage and service data. Directory imports automatically preview the selected file and preserve explicit confirmation. Advanced controls group territory management, routing, scheduling restrictions, published edits and exports. Direct scheduler links and the detailed setup guide remain available. See [usability review and verification](usability.md) for before and after counts, the 426-store and empty workspace checks, and selection behavior. No database, scheduling engine or production infrastructure changes.
 
 The production build and 91 targeted data tests passed. Sixteen selected browser regressions passed across runs after corrections. Open the appropriate disclosure before interacting with optional fields in automation. A browser-emulated phone does not establish compatibility with all physical devices.
+
+## Revised training and verification
+
+[Help & How To](training-library.md) now leads with Getting Started and nine standard lessons. Seven advanced lessons include the existing scenario number 05. The reporting and management categories provide written guidance. The 17 static recordings total 42 minutes 16 seconds and 130.70 MB of MP4 data. They use embedded Kokoro Heart narration, 761 WebVTT cues and clickable chapters. Speech synthesis runs offline during production only.
+
+The complete library passed desktop and touch-emulated Chrome checks at 1440 and 390 pixels, including lazy loading, HTTP ranges, playback controls, captions, chapter seeks, search and contextual Help. Every file also reached the end in a separate accelerated playback check. See the [verification record](usability.md) for measured changes, regression coverage and reruns. A missing mapping storage warning surfaced in the final import checks. Storage notices now remain visible with advanced import tools closed. The rebuilt client and unavailable mapping import passed. The existing Vite chunk size warning remains.
+
+No physical handset, production geocoder, deployment bandwidth or first-time human comprehension test was run. The exercises use fictional records in isolated test workspaces. The dashboard and specialist reporting views retain their existing navigation. No changes to the scheduling engine, persistent schema, deployment services or independent Streamlit application were required.

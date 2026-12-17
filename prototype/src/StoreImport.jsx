@@ -341,12 +341,12 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     {preview && !result && !receipt && !pending && <p>Preview only. Import {record}s saves the reviewed changes in this workspace.</p>}
     {patternError && <p role="alert">{patternError}</p>}
     {recoveryNotice && <p role="status">{recoveryNotice}</p>}
-    <details className="extra-tools"><summary>Advanced import tools{replace?' · Replacement selected':''}</summary>
-    {library?.storage === 'database' && <RecoverLibrary base={base} busy={busy} setBusy={setBusy} setMessage={setRecoveryNotice}
-      onExpired={onExpired} refresh={() => setPatternRevision(value => value + 1)} />}
     {library?.storage === 'temporary' && <p role="status">Saved mappings are temporary. Back them up before a server restart.</p>}
     {library?.storage === 'readonly' && <p role="status">Saved mappings are read only. You can apply or back them up and still import your workbook.</p>}
     {library?.storage === 'unavailable' && <p role="alert">Database mappings are unavailable. Check the detected columns before importing. Ask an administrator to review Settings → Status.</p>}
+    <details className="extra-tools"><summary>Advanced import tools{replace?' · Replacement selected':''}</summary>
+    {library?.storage === 'database' && <RecoverLibrary base={base} busy={busy} setBusy={setBusy} setMessage={setRecoveryNotice}
+      onExpired={onExpired} refresh={() => setPatternRevision(value => value + 1)} />}
     {!!Object.keys(patterns || {}).length && <div className="filterbar">
       <Button disabled={busy} onClick={downloadMappings}>Back up saved mappings</Button>
       <small>Includes mapping names and column headers. Keep this file private.</small>

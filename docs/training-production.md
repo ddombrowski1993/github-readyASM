@@ -1,4 +1,6 @@
-# Field Planner training production
+# Field Planner training production archive
+
+This report describes the original eleven videos at 8850b60. See the [current library and chapters](training-library.md) and [production guide](../scripts/training/README.md) for the revised interface.
 
 Verified starting point `checkpoint/training-94ae76e` matches 94ae76ebeba833ff0a387b836076e66e01e5aa41 on field-planner-2.0.
 

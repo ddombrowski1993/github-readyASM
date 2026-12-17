@@ -27,10 +27,10 @@ Dashboard already supports dismissal. Keep it and simplify the next action. Atte
 - [x] Setup, directories, maps
 - [x] Scheduling, publication, exports, reconciliation and backlog
 - [x] Empty workspace, over 400 stores, advanced journeys and regressions
-- [ ] Written guidance and scripts
-- [ ] Compare narration samples before capture
-- [ ] Verify and register replacements individually, retain existing assets until verified
-- [ ] Production build, desktop and mobile playback, regression results, parity and branch sync
+- [x] Written guidance and scripts
+- [x] Compare narration samples before capture
+- [x] Verify and register replacements individually, retain existing assets until verified
+- [x] Production build, desktop and mobile playback, regression results, parity and branch sync
 
 The empty setup and scenario regression tests both passed on the baseline. The calibration date form had 14 inputs/selects, the carryover priority apply view 25 and the conflict comparison 17. The measured paths include advanced tools exercised for regression coverage.
 
@@ -48,3 +48,16 @@ On the same Chromium viewport the clean store preview fell from 34 inputs/select
 The targeted data and permissions suite passed 91 tests. Sixteen selected browser cases passed across runs after updating disclosure navigation and fixing roster visibility on return and the default target interaction. They covered setup, store and employee imports, employee lifecycle, navigation, global and hybrid controls, all disabled, scenarios, carryover review, PMT lifecycle and route sequences, BET, Calibration, full-team exports and reconciliation. The route sequence test exercises March and April with two stops per month, draft persistence and marker filtering. The initial run revealed that saved targets could override an explicit change to the default. Editing that field now visibly switches off saved targets in this draft. The production build passed with Vite's existing chunk size advisory.
 
 Audio audition used the same brief script across Piper Lessac and Kokoro af_heart, af_bella and am_michael. The original took 11.6 seconds, Heart 12.3, Bella 12.2 and Michael 13.1 at the comparison settings. Local speech recognition recovered Field Planner, PMT, BET and CODO on Heart. The abbreviation ASM was ambiguous on the new voices, so say area service manager. Use Heart at 0.93 speed with short sentences and level matching. These measurements and recognition checks do not replace listener feedback on voice preference.
+
+## Final review
+
+The [course catalog](training-library.md) includes all 17 replacements with runtime, file size, captions and chapter starts. The original eleven remain available at 8850b60. Training checkpoints 495d72c, 5ff97e5, a4256ae and 1d10db1 follow the setup and scheduling changes at c5ab4eb and ca7e187.
+
+- The complete library passed at 1440 and 390 pixels. Chrome also played every file from the beginning to the end at accelerated speed. Across 761 timed captions the minimum correlation between the decoded audio and timed source exceeded 0.994. Checked script text, chapter order, decoded demonstration frames and speech recognition samples from each file. Speech recognition sometimes misheard names and abbreviations. Human feedback on voice and pace remains valuable.
+- A further 12 browser cases covered import handoff, conflict choice, transfer preview, monthly editing, rotation, staged reviews for three roles, schedule import, service layers, Brand Enhancement drafts and store territories. Ten passed together. The handoff exceeded the eight-second sheet wait under load and passed separately at all three roles. The territory test now opens the advanced panel after each reload and passed across roles.
+- Four more browser cases passed for written Help, hybrid directories, map appearance and keyboard navigation. The fifth found the unavailable mapping alert hidden inside advanced tools. Moved storage notices above the disclosure, rebuilt and passed the unavailable mapping test including import. No production data was used.
+- For a repeat check use the [studio and journey instructions](../scripts/training/README.md). Keep the tested build fixed while a browser session is open. Verify the deployed environment separately if deployment is authorized.
+
+### Remaining usability questions
+
+Ask a first-time manager to find the technician release list and explain how changing the common target affects saved targets. The release controls remain in technician rows, and the advanced PMT summary still contains several routing settings. A workbook with uncertain headings requires review. Keep the evidence and confirmation steps even where they add a click. Future reporting work could group diagnostic filters below the scope selection in Equipment, Work Order Analytics and GPS. Keep the workspace and date visible while browsing results. Reporting and manager training have written guides pending separate video work.
