@@ -15,7 +15,7 @@ const groups = [
   {key:'Administration', name:'Administration', links:[['Manager tools',Users],['Admin controls',Shield],['Settings',Activity],['My profile',Users]]},
   {key:'Support', links:[['Help',CircleHelp]]},
 ]
-export const modernPages = new Set([...sections,...groups.flatMap(group=>group.links.map(([key])=>key))])
+export const modernPages = new Set(['My Settings',...sections,...groups.flatMap(group=>group.links.map(([key])=>key))])
 export function permitted(session,id) {
   return (!['Admin controls','Settings'].includes(id) || session.user.role==='Admin') &&
     (id!=='Manager tools' || ['Manager','Admin'].includes(session.user.role))

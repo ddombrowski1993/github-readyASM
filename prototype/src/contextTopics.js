@@ -1,5 +1,6 @@
 // Keys match navigation IDs. Optional lesson numbers resolve through trainingCatalog.
 export const pages = {
+  'My Settings': ['Choose which modules you use across your workspaces. Your choices save automatically and never affect other accounts. An administrator can restrict availability for everyone.'],
   dashboard: ['Check the selected workspace for upcoming work and gaps. Start with the period, then open a total to investigate its records.'],
   'Getting Started': ['Set up a workspace in order. Check the progress indicators and start with the first unfinished step.', '01'],
   Stores: ['Start with a store number and address or import your inventory. Coordinates place stores on maps, and classifications help determine which services apply.', '02'],

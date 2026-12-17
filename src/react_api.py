@@ -70,19 +70,46 @@ def auth_required(request):
     if user is None or user["account_role"] not in {"Admin", "Manager", "User"}:
         raise ApiError(401, "Sign in to continue.")
     with request.app.state.engine.connect() as connection:
-        request.state.modules = modules.read(connection)
-    check_modules(request, request.state.modules)
+        load_module_choices(request, connection, user)
+    check_modules(request, request.state.modules, request.state.hidden_modules)
     return user
 
 
-def check_modules(request, choices):
+def load_module_choices(request, connection, user):
+    global_choices, hidden = modules.account_choices(connection, user["id"])
+    request.state.hidden_modules = sorted(hidden)
+    request.state.modules = modules.effective(global_choices, hidden)
+
+
+def check_modules(request, choices, hidden=()):
     # The managed summary is shared by Settings and Manager tools. The handler
     # still checks the actor's role, available entry point and account scope.
     if request.scope["path"] == "/api/settings/managed-summary" and choices[modules.MANAGER]:
         return
-    for name in modules.required(request.scope["path"], request.query_params):
+    for name in sorted(modules.required(request.scope["path"], request.query_params),
+                       key=lambda key: key in modules.PARENTS):
         if not choices[name]:
+            if name in hidden or modules.PARENTS.get(name) in hidden:
+                raise ApiError(403, f"{name} is turned off in My Settings.")
             raise ApiError(403, f"{name} is currently disabled by an administrator.")
+
+
+def personal_modules(request, data=None):
+    actor = auth_required(request)
+    with request.app.state.engine.begin() as connection:
+        if data is not None:
+            confirm_connection_access(request, connection, actor)
+        try:
+            result = modules.personal_controls(connection, actor, data)
+        except ValueError as error:
+            raise ApiError(409, str(error)) from None
+        return JSONResponse(result)
+
+
+async def update_personal_modules(request):
+    require_origin(request)
+    data = await json_payload(request, limit=8192)
+    return await run_in_threadpool(personal_modules, request, data)
 
 
 def module_controls(request):
@@ -106,7 +133,9 @@ def save_modules(request, data):
             choices = modules.change(connection, actor, data)
         except ValueError as error:
             raise ApiError(409, str(error)) from None
-        return JSONResponse({"choices": choices, "history": modules.history(connection)})
+        load_module_choices(request, connection, actor)
+        return JSONResponse({"choices": choices, "history": modules.history(connection),
+                             "effective": request.state.modules, "hidden": request.state.hidden_modules})
 
 
 def allowed_accounts(engine, user):
@@ -230,6 +259,7 @@ def session(request):
 
     return JSONResponse({
         "modules": request.state.modules,
+        "hiddenModules": request.state.hidden_modules,
         "user": {"id": user["id"], "name": label(user), "role": user["account_role"]},
         "workspaces": [{"id": str(row["id"]), "name": workspace_name(row)} for row in accounts],
     })
@@ -1268,7 +1298,8 @@ def confirm_connection_access(request, connection, actor, slug=None):
         raise ApiError(401, "Sign in to continue.")
     if current["account_role"] != actor["account_role"]:
         raise ApiError(403, "Your permissions changed. Reload the workspace.")
-    check_modules(request, modules.read(connection))
+    load_module_choices(request, connection, current)
+    check_modules(request, request.state.modules, request.state.hidden_modules)
     if "workspace" not in request.path_params:
         return current
     workspace = int(request.path_params["workspace"])
@@ -2610,7 +2641,7 @@ def departure_response(request, payload):
             raise ApiError(404, "Choose a published schedule.")
         try:
             earlier = payload.get("earlier") is True
-            carryover = (modules.read(session.connection()) if apply else request.state.modules)[modules.CARRYOVER]
+            carryover = request.state.modules[modules.CARRYOVER]
             if earlier and apply and carryover:
                 session.execute(text("lock table pmt_schedule_backlog in share row exclusive mode"))
             review = departure_review(session, run, employee, effective, selected, withdraw, earlier,
@@ -2977,7 +3008,7 @@ def support_response(request, data):
                     react_support.work_bases(session, actor, request.state.modules))
                 return safe_json(react_support.read(session, workspace, request.query_params, bases))
             actor = confirm_workspace_access(request, session, actor, slug)
-            bases = react_support.work_bases(session, actor, modules.read(session.connection()), lock=True) if "base_id" in data else None
+            bases = react_support.work_bases(session, actor, request.state.modules, lock=True) if "base_id" in data else None
             response = react_support.save(session, workspace, data, actor["username"], bases)
             session.commit()
             return safe_json(response)
@@ -3212,7 +3243,7 @@ def apply_bet_published_state(request, data):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
         if (data.get("deferred_ids") or data.get("reason") == "Deferred Work Orders Completed Instead"):
-            if not modules.read(session.connection())[modules.DEFERRED]:
+            if not request.state.modules[modules.DEFERRED]:
                 raise ApiError(403, "Deferred Work Orders is currently disabled by an administrator.")
         try:
             if not preview:
@@ -5576,6 +5607,8 @@ def create_app(frontend=None):
         Route("/api/session", session),
         Route("/api/modules", module_controls),
         Route("/api/modules", update_modules, methods=["POST"]),
+        Route("/api/my-modules", personal_modules),
+        Route("/api/my-modules", update_personal_modules, methods=["POST"]),
         Route("/api/workspaces/{workspace}/setup", setup_summary),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/profile", workspace_profile),

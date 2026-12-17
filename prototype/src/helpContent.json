@@ -450,7 +450,7 @@
           "text": "Only authorized administrators manage website accounts and global availability."
         },
         {
-          "text": "Check account status, role, manager and workspace before saving. Use account storage diagnostics for missing accounts. Use **Manage modules** to review dependencies and change history."
+          "text": "Check account status, role, manager and workspace before saving. Use account storage diagnostics for missing accounts. Use **Manage modules** to review dependencies and change history for everyone. Re-enabling a module preserves individual choices."
         },
         {
           "text": "Availability applies across workspaces. Disabling preserves records. Enable All requires confirmation and never grants permissions."
@@ -489,6 +489,18 @@
     },
     {
       "module": null,
+      "title": "Manage my modules",
+      "items": [
+        {
+          "text": "Open **My Settings** and use **Manage modules** to turn features on or off across your workspaces. Each change saves automatically for your account and leaves records intact."
+        },
+        {
+          "text": "Enable the parent module first if a related feature is unavailable. Administrator restrictions and your account permissions still apply."
+        }
+      ]
+    },
+    {
+      "module": null,
       "title": "Fix Problems",
       "items": [
         {
@@ -498,7 +510,7 @@
           "text": "For a failed import, check the outcome before retrying. For a stale draft, compare assignments and capacity. If schedules appear duplicated, compare run IDs, periods and revisions before changing anything."
         },
         {
-          "text": "If access is missing, ask an administrator to check permissions and module availability. Protect completed records and keep exports before repairs."
+          "text": "If access is missing, check **My Settings** first. For restricted modules, ask an administrator to check permissions and module availability. Protect completed records and keep exports before repairs."
         }
       ],
       "legacy": "Fix Problems"

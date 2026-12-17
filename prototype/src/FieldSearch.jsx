@@ -7,6 +7,7 @@ import {api,useResource} from './live'
 import './fieldSearch.css'
 
 const aliases = {
+  'My Settings':'manage my modules personal modules preferences',
   'Schedule reconciliation':'review assignment changes schedule conflicts duplicate repair',
   'Carryover & Backlog':'rollover prior cycle work',
   'Areas & Maps':'areas assignments territory map',
@@ -24,7 +25,7 @@ const tools = [
 ]
 const normalize = text=>text.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,' ').trim()
 function pageMatches(page,value,session,modules){
-  if(!modules[page] || !permitted(session,page))return false
+  if((page!=='My Settings' && !modules[page]) || !permitted(session,page))return false
   const term=normalize(value)
   if(!term)return false
   return [label(page),page,aliases[page]].some(v=>v && normalize(v).includes(term)) ||
@@ -62,7 +63,7 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
   },[value])
   const path=value && query===value?'workspaces/'+workspace+'/search?q='+encodeURIComponent(query):null
   const {data,error}=useResource(path,onExpired)
-  const enabled=(key,modules)=>!key || (modules[key] && permitted(session,key))
+  const enabled=(key,modules)=>!key || key==='My Settings' || (modules[key] && permitted(session,key))
   const pages=data?[...modernPages].filter(p=>pageMatches(p,value,session,data.modules))
     .map(page=>({page,title:label(page),kind:'Page'})):[]
   if(data && data.modules.Employees && 'support contacts'.includes(value)) pages.push({page:'Employees',kind:'Page',title:'Support Contacts'})

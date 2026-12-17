@@ -1418,14 +1418,16 @@ def sidebar_nav(script="app.py"):
         st.session_state.pop("_render_modules", None)
         try:
             with _engine().connect() as connection:
-                st.session_state["_render_modules"] = hybrid_modules.read(connection)
+                settings = hybrid_modules.account_choices(connection, st.session_state["authenticated_user_id"])
+                st.session_state["_render_modules"] = hybrid_modules.effective(*settings)
         except Exception:
             st.error("Module settings are unavailable. Reload to try again.")
             st.stop()
         if account_role == "Admin":
             st.sidebar.link_button("Module management", "/?page=Module+management")
         if not legacy_page_available(script):
-            st.warning("This module is currently disabled by an administrator.")
+            st.warning("This module is currently disabled by an administrator." if not settings[1]
+                       else "This module is disabled. Check My Settings or contact an administrator.")
             st.link_button("Return to Field Planner", "/")
             st.stop()
         hybrid_return_link()

@@ -15,6 +15,7 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
     <div className="filterbar" role="group" aria-label="Settings sections">
       {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete', 'Workspace wipe'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+      <Button onClick={()=>navigate('My Settings')}>Manage my modules</Button>
       <Button destination="Admin controls" navigate={navigate}>Account access</Button>
       <Button destination="My profile" navigate={navigate}>My profile</Button>
     </div>

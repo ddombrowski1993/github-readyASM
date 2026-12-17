@@ -1,4 +1,4 @@
-"""Global Render module choices. No tables, writes at startup, or standalone app changes."""
+"""Hosted module availability and signed-in account preferences."""
 import json
 from uuid import uuid4
 
@@ -160,6 +160,69 @@ def read(connection):
     raw = connection.scalar(text("select metadata_value from public.app_metadata where metadata_key=:key"), {"key": KEY})
     saved = json.loads(raw) if raw else {}
     return {key: saved.get(key, key not in DEFAULT_OFF) for key in sorted(MODULES)}
+
+
+def personal_key(user_id):
+    return f"hybrid.modules.user.{int(user_id)}"
+
+
+def account_choices(connection, user_id):
+    """Read both layers in one snapshot. Missing preferences inherit global choices."""
+    key = personal_key(user_id)
+    rows = dict(connection.execute(text("""
+        select metadata_key, metadata_value from public.app_metadata
+        where metadata_key in (:global_key, :personal_key)
+    """), {"global_key": KEY, "personal_key": key}).all())
+    saved = json.loads(rows.get(KEY) or "{}")
+    global_choices = {name: saved.get(name, name not in DEFAULT_OFF) for name in sorted(MODULES)}
+    hidden = set(json.loads(rows.get(key) or "[]")) & MODULES
+    return global_choices, hidden
+
+
+def effective(global_choices, hidden):
+    choices = {name: enabled and name not in hidden for name, enabled in global_choices.items()}
+    for child, parent in PARENTS.items():
+        choices[child] = choices[child] and choices[parent]
+    return choices
+
+
+def personal_controls(connection, actor, data=None):
+    user_id = actor["id"]
+    role = actor["account_role"]
+    permitted = MODULES.copy()
+    if role != "Admin":
+        permitted -= {"Settings", "Admin controls"}
+    if role not in {"Admin", "Manager"}:
+        permitted.discard(MANAGER)
+    if data is not None:
+        connection.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": personal_key(user_id)})
+    global_choices, hidden = account_choices(connection, user_id)
+    if data is not None:
+        key = data.get("module")
+        if set(data) != {"module", "enabled", "previous"} or not isinstance(data["enabled"], bool):
+            raise ValueError("Choose a module for your signed-in account.")
+        if data["previous"] != sorted(hidden & permitted):
+            raise ValueError("Your choices changed. Refresh before making another change.")
+        if key == "*" and data["enabled"]:
+            hidden -= permitted
+        elif not isinstance(key, str) or key not in permitted:
+            raise ValueError("This module is unavailable for your role.")
+        elif not global_choices[key] or not global_choices.get(PARENTS.get(key), True):
+            raise ValueError("An administrator disabled this module or its parent. Refresh your settings.")
+        elif data["enabled"]:
+            hidden.discard(key)
+        else:
+            hidden.add(key)
+        connection.execute(text("""
+            insert into public.app_metadata(metadata_key, metadata_value, updated_at)
+            values (:key, :value, now())
+            on conflict (metadata_key) do update set metadata_value=excluded.metadata_value, updated_at=now()
+        """), {"key": personal_key(user_id), "value": json.dumps(sorted(hidden))})
+    catalog = {group: {k: v for k, v in entries.items() if k in permitted}
+               for group, entries in CATALOG.items()}
+    return {"catalog": catalog, "parents": PARENTS, "hidden": sorted(hidden & permitted),
+            "locked": sorted(k for k in permitted if not global_choices[k]),
+            "choices": effective(global_choices, hidden)}
 
 
 def history(connection):

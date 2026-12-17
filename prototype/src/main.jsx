@@ -5,7 +5,7 @@ import {mayLeavePage} from './draftGuard'
 import { Availability, pageKey, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, CircleHelp, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
+import { ArrowRight, CircleHelp, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Settings as SettingsIcon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
 import { Navigation, landing, modernPages, permitted, sidebarState } from './navigation'
 import Setup from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
@@ -147,7 +147,8 @@ function App() {
   const enabled = key => session?.modules[key] !== false
   const standalone = page === 'Module management' && session?.user.role === 'Admin'
   const unavailable = !enabled(page)
-  const changed = choices => setSession(old => old && ({...old,modules: choices}))
+  const changed = (choices,hidden) => setSession(old => old && ({...old,modules:choices,hiddenModules:hidden}))
+  const personallyOff = session?.hiddenModules?.includes(page)
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem('field-planner-preview-theme') === 'dark' ? 'dark' : 'light' }
     catch { return 'light' }
@@ -440,7 +441,10 @@ function App() {
             setAccessIssue('Access to this workspace changed. Choose an authorized workspace.')
             setDrilldown(null);setScheduleLink(null);setGuided(false);setUndo(null)
           }
-        } else if (JSON.stringify(current.modules) !== JSON.stringify(session.modules)) changed(current.modules)
+        } else if (JSON.stringify(current.modules) !== JSON.stringify(session.modules) ||
+          JSON.stringify(current.hiddenModules) !== JSON.stringify(session.hiddenModules)) {
+          changed(current.modules,current.hiddenModules)
+        }
       } catch (error) { if (live && request === latest && error.status === 401) expire() }
     }
     const timer = setInterval(refresh, 60000)
@@ -474,6 +478,10 @@ function App() {
           setUndo(workspace); setMobile(false); window.scrollTo({ top: 0 })
         }}><Undo2 size={19} /><span>Undo last change</span></button>}
       </nav>
+      <button className={'nav-link'+(page==='My Settings'?' active':'')} title="My Settings" aria-label="My Settings"
+        aria-current={page==='My Settings'?'page':undefined} onClick={()=>navigate('My Settings')}>
+        <SettingsIcon size={19}/><span>My Settings</span>
+      </button>
       <div className="sidebar-bottom">
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button></div>
     </aside>
@@ -489,15 +497,19 @@ function App() {
           setUndo(null)
           if (navigate('My profile')) setWorkspace(String(session.user.id))
         }}>My own profile</Button>}
+        <Button icon={SettingsIcon} onClick={()=>{setProfile(false);navigate('My Settings')}}>Manage my modules</Button>
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
       <main className="content" key={entry+':'+restored?.revision}>
         <HelpScope page={standalone || (page==='Admin controls' && unavailable) ? 'Module management' : page} role={session.user.role}>
         {accessIssue && <p role="alert" className="panel">{accessIssue}</p>}
-        {!workspace ? <p>Use the Workspace selector above or contact an administrator if your area is missing.</p> : <>
+        {page==='My Settings' ? <Suspense fallback={<p>Loading my settings…</p>}>
+          <ModuleControls personal session={session} onExpired={expire} onChanged={changed}/>
+        </Suspense> : !workspace ? <p>Use the Workspace selector above or contact an administrator if your area is missing.</p> : <>
         {page === 'No modules' ? <h1>No modules are available for your account.</h1>
           : standalone || (page==='Admin controls' && unavailable && session.user.role==='Admin') ?
             <Suspense fallback={<p>Loading modules…</p>}><ModuleControls standalone onExpired={expire} onChanged={changed}/></Suspense>
+          : unavailable && personallyOff ? <p role="status">{moduleLabel(page)} is turned off for your account. <Button onClick={()=>navigate('My Settings')}>Open My Settings</Button></p>
           : unavailable ? <p role="status">{moduleLabel(page)} is currently disabled by an administrator.</p> : <>
         {enabled('Undo last change') && undo === workspace && <Suspense fallback={<p role="status">Loading undo review…</p>}>
           <WorkspaceUndo key={workspace} workspace={workspace} name={workspaceName} onExpired={expire}

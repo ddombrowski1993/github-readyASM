@@ -1,5 +1,7 @@
 # Field Planner React feature parity
 
+My Settings lets each signed-in account choose modules across workspaces. Admin Controls continues to set availability for everyone. Disabling a module globally preserves personal choices. Isolated PostgreSQL and desktop and mobile Chromium verified role restrictions, separate preferences in a shared workspace, persistence, dependency locks, reset, navigation with all modules disabled, Help, search and hosted legacy access. The production build passed.
+
 Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. A React viewer is partial when the original supports edits, exports, or other workflows beyond it. Legacy access stays available until equivalent React actions and authorization are verified. Coverage marked pending has no parity signoff.
 
 | Feature and original workflow | Current React coverage | Missing work and required correction | Status and tests | Relevant source |

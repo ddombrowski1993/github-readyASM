@@ -13145,6 +13145,68 @@ def test_assignment_appearance_browser(api_environment, monkeypatch):
         assert connection.scalar(text("select count(*) from fp_member.map_areas where color='#ffffff'")) == 3
 
 
+def test_personal_modules(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    url = "/api/my-modules"
+
+    def client():
+        return TestClient(create_app(), base_url=origin, headers={"Origin": origin})
+
+    def login(c, name):
+        assert c.post("/api/login", json={"identifier": name, "password": "test-password"}).is_success
+
+    def change(c, name, enabled):
+        old = c.get(url).json()["hidden"]
+        result = c.post(url, json={"module": name, "enabled": enabled, "previous": old})
+        assert result.is_success, result.text
+        return result.json()
+
+    with client() as user, client() as admin, client() as manager:
+        assert user.get(url).status_code == 401
+        login(user, "member")
+        login(manager, "manager")
+        login(admin, "admin")
+        original = admin.get("/api/modules").json()
+        for c in (user, manager):
+            catalog = c.get(url).json()["catalog"]["Administration"]
+            assert "Settings" not in catalog and "Admin controls" not in catalog
+            assert ("Manager tools" in catalog) == (c is manager)
+            assert c.post("/api/modules", json={}).status_code == 403
+        for key in ("Settings", "Admin controls", "Manager tools", "unknown"):
+            assert user.post(url, json=dict(previous=[], module=key, enabled=True)).status_code == 409
+        body = dict(previous=[], module="Stores", enabled=False)
+        assert user.post(url, json={**body, "user_id": 2}).status_code == 409
+        assert user.post(url, headers={"Origin": "https://other.example"}, json=body).status_code == 403
+        assert change(user, "Stores", False)["hidden"] == ["Stores"]
+        assert user.post(url, json=body).status_code == 409
+        path = "/api/workspaces/3/directory/stores"
+        assert user.get(path).status_code == 403
+        assert manager.get(path).is_success and admin.get(path).is_success
+        assert "active_stores" not in user.get("/api/workspaces/3/dashboard").json()
+        assert not change(user, "Areas & Maps", False)["choices"]["Territory scenarios"]
+        assert change(user, "Areas & Maps", True)["choices"]["Territory scenarios"]
+        change(admin, "Employees", False)
+        assert admin.get("/api/modules").json() == original
+        for enabled in (False, True):
+            previous = admin.get("/api/modules").json()["choices"]
+            response = admin.post("/api/modules", json=dict(module="Stores", enabled=enabled, previous=previous))
+            assert response.is_success and not response.json()["effective"]["Employees"]
+            assert manager.get(url).json()["choices"]["Stores"] == enabled
+            assert not user.get(url).json()["choices"]["Stores"]
+            if not enabled:
+                assert "Stores" in user.get(url).json()["locked"]
+                assert user.post(url, json=dict(module="Stores", enabled=True, previous=["Stores"])).status_code == 409
+        assert user.get(path).status_code == 403
+    with client() as user:
+        login(user, "member")
+        assert user.get(url).json()["hidden"] == ["Stores"]
+        assert change(user, "*", True)["hidden"] == []
+        assert user.get(path).is_success
+
+
 def test_module_controls_persistence_and_access(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -13195,6 +13257,11 @@ def test_module_controls_persistence_and_access(api_environment):
         result = set_module("*", True, choices, True).json()
         assert all(result["choices"].values()) and len(result["history"]) == 4
         assert admin.get(path).json()["total"] == 2
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_personal_module_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "personal_modules.cjs")
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -14150,6 +14217,7 @@ def test_module_route_inventory(api_environment):
 
     shared = {"/api/" + name for name in (
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "my-modules",  # The signed-in account can always recover its own preferences.
         "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",  # Also used by employee home location.
         "workspaces/{workspace}/search",  # Shared header checks each result type. See test_field_search.
@@ -14271,6 +14339,7 @@ def test_disabled_module_http_routes(api_environment):
     app = create_app()
     shared = {"/api/" + name for name in (
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "my-modules",  # Account preferences remain reachable when all features are off.
         "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",
         "workspaces/{workspace}/search",  # Verify empty results with all modules disabled below.
@@ -14329,6 +14398,7 @@ def test_disabled_module_http_routes(api_environment):
                         or (gate and gate not in response.json()["error"])):
                     failures.append((gate,method,path,response.status_code))
             assert client.get("/api/modules").is_success
+            assert client.get("/api/my-modules").is_success
             assert client.get("/api/session").is_success
         print("Disabled module requests",count,"distinct",len(requests),"gates",len(gates),"unexpected",failures)
         assert not failures
