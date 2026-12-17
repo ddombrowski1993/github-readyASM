@@ -1,0 +1,24 @@
+{
+  "id": "12",
+  "title": "Field Planner — Advanced Store Management",
+  "description": "Review uncertain headings, duplicates, replacement risks and coordinate corrections before exporting a filtered list.",
+  "duration": 177.5,
+  "chapters": [
+    {
+      "title": "Investigate a workbook",
+      "start": 0.0
+    },
+    {
+      "title": "Protect existing records",
+      "start": 60.667
+    },
+    {
+      "title": "Correct a location",
+      "start": 101.583
+    },
+    {
+      "title": "Filter and export",
+      "start": 153.667
+    }
+  ]
+}

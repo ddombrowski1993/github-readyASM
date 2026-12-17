@@ -1,0 +1,28 @@
+Advanced Store Management
+Review uncertain headings, duplicates, replacement risks and coordinate corrections before exporting a filtered list.
+# Investigate a workbook
+intro|A supplier sent an updated list. Let's check what it would change before we import it.
+open|Open Stores in the workspace that owns the records. Viewing a different area doesn't grant permission to change it.|reveal|~400|+b:Set Up & Maintain|+b:Stores
+book|Choose Import Stores. The template is a useful reference when a supplier uses different headings.|+b:Import Stores|$t:Download store template|@l:Store workbook=>Review.csv
+scan|Select the intended sheet and check the detected header row.|?l:Detected store sheet
+match|Review the detected number and address columns. A confidence score is a suggestion. Verify the actual values.|?c:tr:has-text("100%"):has-text("Store Number")|?c:tr:has-text("100%"):has-text("Address")
+point|Open Advanced column mapping. Check latitude and longitude separately. Correct any wrong column and update the preview before saving.|+t:Advanced column mapping|?c:select[aria-label="Latitude"]|?c:select[aria-label="Longitude"]
+duplicate|Find the repeated store number. A duplicate in the file is different from a match in your directory. Resolve the duplicate before importing.|?c:.import-counts|?c:tr:has-text("Duplicate store number")
+correct|Download the findings for review. We've corrected the file, so we'll select that version and let it scan again.|$b:Download review CSV|@l:Store workbook=>Locations.csv
+# Protect existing records
+clean|Check the revised totals. Review the proposed rows, including stores with missing coordinates.|?c:.import-counts|?c:tr:has-text("Center Market")
+lookup|Enable address and coordinate lookup if you have permission to use it. Verify any locations it finds.|+l:Fill missing coordinates and addresses
+mode|Filling blanks protects existing values. Uploading replacements can change them. Replace active store list can retire omitted stores and clear assignments. Leave it off for a partial update.|?l:Update mode|+r:Advanced import tools|?l:Replace active store list
+apply|Import the corrected list. Check created, updated and skipped records before making further changes.|+b:Import stores|?c:[aria-label="Import results"] .stats
+result|Expand the details and check how many addresses and coordinates were found.|+t:Import details|?r:Coordinates found|?r:Addresses found
+# Correct a location
+add|To enter a missing store individually, collapse the review and choose Add Store. Use a new, unique number.|+b:− Collapse workbook review|+b:+ Add Store|#c:input[name="store_number"]=>4107|#c:input[name="store_name"]=>River Market
+address|Enter the complete street address. We'll use a public location for this exercise.|#c:input[name="address"]=>601 Lakeside Ave E|#c:input[name="city"]=>Cleveland
+find|Add the state and ZIP, then choose Find coordinates. Check the proposed location before saving.|#c:input[name="state"]=>OH|#c:input[name="zip"]=>44114|+b:Find coordinates|~1200
+service|Check the service type. Standard locations can be assigned through the normal workflow. A CODO classification affects service eligibility. Save the record.|?c:form select|+b:Save store
+edit|Find the new store and choose Edit. We'll correct its name without changing its number.|#l:Search stores…=>4107|~450|+e:River Market|#c:input[name="store_name"]=>River Point Market
+status|Verify active status and the coordinates. If you have a more accurate location, enter the verified values here. Save and check the directory.|?l:Active store|?c:input[name="latitude"]|+b:Save store|?t:River Point Market
+# Filter and export
+filter|Reset the search, open More filters and choose CODO. Check active status before downloading the results.|+b:Reset directory filters|+r:More filters|>c:select[aria-label="Service type"]:visible=>CODO|?l:Active status
+export|Export the current directory to Excel or CSV. Check the selected filters before sending the file to anyone.|$a:Download Excel|$a:Download CSV
+scope|Use My stores map for ownership work. A transfer is different from changing a technician's service assignment.|+b:My stores map|?b:My Stores

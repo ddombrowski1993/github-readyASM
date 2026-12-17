@@ -1,0 +1,197 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.289 position:66% size:66%
+A supplier sent an updated list.
+
+00:00:02.529 --> 00:00:05.101 position:66% size:66%
+Let's check what it would change before
+we import it.
+
+00:00:06.375 --> 00:00:09.276 position:66% size:66%
+Open Stores in the workspace that owns
+the records.
+
+00:00:09.516 --> 00:00:12.951 position:66% size:66%
+Viewing a different area doesn't grant
+permission to change it.
+
+00:00:14.208 --> 00:00:15.541 position:66% size:66%
+Choose Import Stores.
+
+00:00:15.781 --> 00:00:17.851 position:66% size:66%
+The template is a useful reference
+
+00:00:17.851 --> 00:00:20.197 position:66% size:66%
+when a supplier uses different headings.
+
+00:00:21.458 --> 00:00:24.975 position:66% size:66%
+Select the intended sheet and check the
+detected header row.
+
+00:00:26.250 --> 00:00:29.066 position:66% size:66%
+Review the detected number and address
+columns.
+
+00:00:29.306 --> 00:00:31.387 position:66% size:66%
+A confidence score is a suggestion.
+
+00:00:31.627 --> 00:00:33.378 position:66% size:66%
+Verify the actual values.
+
+00:00:34.667 --> 00:00:36.478 position:66% size:66%
+Open Advanced column mapping.
+
+00:00:36.718 --> 00:00:39.379 position:66% size:66%
+Check latitude and longitude separately.
+
+00:00:39.619 --> 00:00:43.234 position:66% size:66%
+Correct any wrong column and update the
+preview before saving.
+
+00:00:44.500 --> 00:00:46.107 position:66% size:66%
+Find the repeated store number.
+
+00:00:46.347 --> 00:00:50.136 position:66% size:66%
+A duplicate in the file is different
+from a match in your directory.
+
+00:00:50.376 --> 00:00:52.623 position:66% size:66%
+Resolve the duplicate before importing.
+
+00:00:53.875 --> 00:00:55.726 position:66% size:66%
+Download the findings for review.
+
+00:00:55.966 --> 00:00:58.204 position:66% size:66%
+We've corrected the file, so we'll
+select
+
+00:00:58.204 --> 00:01:00.159 position:66% size:66%
+that version and let it scan again.
+
+00:01:01.417 --> 00:01:02.888 position:66% size:66%
+Check the revised totals.
+
+00:01:03.128 --> 00:01:07.096 position:66% size:66%
+Review the proposed rows, including
+stores with missing coordinates.
+
+00:01:08.375 --> 00:01:12.428 position:66% size:66%
+Enable address and coordinate lookup if
+you have permission to use it.
+
+00:01:12.668 --> 00:01:14.777 position:66% size:66%
+Verify any locations it finds.
+
+00:01:16.042 --> 00:01:18.368 position:66% size:66%
+Filling blanks protects existing values.
+
+00:01:18.608 --> 00:01:20.696 position:66% size:66%
+Uploading replacements can change them.
+
+00:01:20.936 --> 00:01:23.377 position:66% size:66%
+Replace active store list can retire
+
+00:01:23.377 --> 00:01:25.758 position:66% size:66%
+omitted stores and clear assignments.
+
+00:01:25.998 --> 00:01:27.926 position:66% size:66%
+Leave it off for a partial update.
+
+00:01:29.208 --> 00:01:30.895 position:66% size:66%
+Import the corrected list.
+
+00:01:31.135 --> 00:01:33.160 position:66% size:66%
+Check created, updated and skipped
+
+00:01:33.160 --> 00:01:35.551 position:66% size:66%
+records before making further changes.
+
+00:01:36.833 --> 00:01:38.702 position:66% size:66%
+Expand the details and check how
+
+00:01:38.702 --> 00:01:41.053 position:66% size:66%
+many addresses and coordinates were
+found.
+
+00:01:42.333 --> 00:01:44.511 position:66% size:66%
+To enter a missing store individually,
+
+00:01:44.511 --> 00:01:46.908 position:66% size:66%
+collapse the review and choose Add
+Store.
+
+00:01:47.148 --> 00:01:48.638 position:66% size:66%
+Use a new, unique number.
+
+00:01:51.667 --> 00:01:53.475 position:66% size:66%
+Enter the complete street address.
+
+00:01:53.715 --> 00:01:56.446 position:66% size:66%
+We'll use a public location for this
+exercise.
+
+00:01:57.875 --> 00:02:00.839 position:66% size:66%
+Add the state and ZIP, then choose Find
+coordinates.
+
+00:02:01.079 --> 00:02:03.718 position:66% size:66%
+Check the proposed location before
+saving.
+
+00:02:05.000 --> 00:02:06.355 position:66% size:66%
+Check the service type.
+
+00:02:06.595 --> 00:02:10.452 position:66% size:66%
+Standard locations can be assigned
+through the normal workflow.
+
+00:02:10.692 --> 00:02:14.141 position:66% size:66%
+A CODO classification affects service
+eligibility.
+
+00:02:14.381 --> 00:02:15.475 position:66% size:66%
+Save the record.
+
+00:02:16.750 --> 00:02:18.675 position:66% size:66%
+Find the new store and choose Edit.
+
+00:02:18.915 --> 00:02:21.686 position:66% size:66%
+We'll correct its name without changing
+its number.
+
+00:02:24.250 --> 00:02:26.959 position:66% size:66%
+Verify active status and the
+coordinates.
+
+00:02:27.199 --> 00:02:31.274 position:66% size:66%
+If you have a more accurate location,
+enter the verified values here.
+
+00:02:31.514 --> 00:02:33.158 position:66% size:66%
+Save and check the directory.
+
+00:02:34.417 --> 00:02:37.697 position:66% size:66%
+Reset the search, open More filters and
+choose CODO.
+
+00:02:37.937 --> 00:02:40.988 position:66% size:66%
+Check active status before downloading
+the results.
+
+00:02:42.250 --> 00:02:45.589 position:66% size:66%
+Export the current directory to Excel or
+CSV.
+
+00:02:45.829 --> 00:02:49.391 position:66% size:66%
+Check the selected filters before
+sending the file to anyone.
+
+00:02:50.667 --> 00:02:52.791 position:66% size:66%
+Use My stores map for ownership work.
+
+00:02:53.031 --> 00:02:54.506 position:66% size:66%
+A transfer is different from
+
+00:02:54.506 --> 00:02:56.977 position:66% size:66%
+changing a technician's service
+assignment.

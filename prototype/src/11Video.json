@@ -1,28 +1,24 @@
 {
   "id": "11",
-  "title": "Field Planner — Managing Carryover, Backlog & Unfinished Work",
-  "description": "Review unfinished visits, import cancelled orders, check routing priority and revise a future release cycle.",
-  "duration": 235.208,
+  "title": "Field Planner — Managing Carryover and Backlog",
+  "description": "Investigate unfinished stores, verify cancellation history and apply an approved priority route to a future cycle.",
+  "duration": 157.667,
   "chapters": [
     {
-      "title": "Investigate unfinished visits",
+      "title": "Verify unfinished work",
       "start": 0.0
     },
     {
-      "title": "Review backlog and gaps",
-      "start": 41.208
+      "title": "Check cancellation history",
+      "start": 53.833
     },
     {
-      "title": "Import cancellation history",
-      "start": 90.333
+      "title": "Decide what deserves priority",
+      "start": 75.417
     },
     {
-      "title": "Inspect priority evidence",
-      "start": 123.958
-    },
-    {
-      "title": "Insert priority work",
-      "start": 182.125
+      "title": "Update the future route",
+      "start": 115.583
     }
   ]
 }

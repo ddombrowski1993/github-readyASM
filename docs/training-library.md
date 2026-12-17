@@ -24,21 +24,21 @@ The duration shown is the player clock rounded down to the displayed second. Siz
 | [08 · Calibration Scheduling](../prototype/public/training/08.mp4) | 1:48 | 4.85 | [30](../prototype/public/training/08.vtt) | 0:00 Check the service area · 0:24 Plan the work · 0:54 Check the route · 1:21 Publish and distribute |
 | [09 · Viewing and Downloading Published Schedules](../prototype/public/training/09.mp4) | 1:45 | 4.90 | [32](../prototype/public/training/09.vtt) | 0:00 Find the right schedule · 0:43 Download a team workbook · 1:01 Send one technician a schedule · 1:27 Create the full team PDF |
 | [10 · Schedule Reconciliation](../prototype/public/training/10.mp4) | 3:07 | 10.10 | [54](../prototype/public/training/10.vtt) | 0:00 Check the evidence · 0:41 Review a technician · 1:29 Compare assignments · 2:16 Apply a verified repair |
-| 11 · Pending replacement | | | | |
+| [11 · Managing Carryover and Backlog](../prototype/public/training/11.mp4) | 2:37 | 8.62 | [46](../prototype/public/training/11.vtt) | 0:00 Verify unfinished work · 0:53 Check cancellation history · 1:15 Decide what deserves priority · 1:55 Update the future route |
 
 ## Advanced Operations
 
 | Lesson | Length | MB | Captions | Chapters |
 |---|---:|---:|---:|---|
-| 12 · Pending replacement | | | | |
+| [12 · Advanced Store Management](../prototype/public/training/12.mp4) | 2:57 | 8.30 | [57](../prototype/public/training/12.vtt) | 0:00 Investigate a workbook · 1:00 Protect existing records · 1:41 Correct a location · 2:33 Filter and export |
 | [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | 2:48 | 6.82 | [45](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:33 Manage team membership · 1:59 Review a departure |
-| 14 · Pending replacement | | | | |
+| [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | 2:53 | 13.47 | [47](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:49 Select precisely · 1:32 Rebuild and inspect boundaries · 2:30 Preview an assignment workbook |
 | [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | 2:52 | 8.15 | [49](../prototype/public/training/15.vtt) | 0:00 Set scheduling rules · 0:47 Compare route methods · 1:22 Test release and capacity · 2:11 Review draft changes |
 | [16 · Custom PMT Routes and Route Reversal](../prototype/public/training/16.mp4) | 2:22 | 9.24 | [45](../prototype/public/training/16.vtt) | 0:00 Start with a recommendation · 0:32 Reverse and restore · 1:05 Build a custom sequence · 1:54 Publish the selected route |
-| 17 · Pending replacement | | | | |
+| [17 · Advanced Published Schedules and Exports](../prototype/public/training/17.mp4) | 2:16 | 6.33 | [39](../prototype/public/training/17.vtt) | 0:00 Check the current run · 0:31 Revise a published visit · 1:07 Compare history · 1:31 Configure exports |
 
-**13 of 17** revised recordings verified · 93.99 MB of revised MP4 files.
+**17 of 17** revised recordings verified · 130.70 MB of revised MP4 files.
 
 ## Verification and limits
 

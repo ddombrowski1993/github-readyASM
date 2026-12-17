@@ -1,0 +1,25 @@
+Managing Carryover and Backlog
+Investigate unfinished stores, verify cancellation history and apply an approved priority route to a future cycle.
+# Verify unfinished work
+intro|Before you send a technician back, check what still needs doing. One store can have several open work orders.
+open|In Published schedules, choose the winter PMT run and select Maya.|reveal|~400|+b:Schedule Planning|+b:PMT Scheduler|+b:Published schedules|=l:Schedule run=>Lake PMT Winter|=l:Technician=>Maya Reed
+scope|Open Remaining work and choose the January equipment snapshot. Check earlier months, then return to the full period.|+b:Remaining work|=l:Equipment evidence=>January.xlsx|>l:Visit timing=>Earlier months|>l:Visit timing=>All selected dates
+store|Inspect Harbor Market. Look for completed and outstanding orders. Missing information alone doesn't justify another trip.|>l:Visits to show=>Full schedule|+r:Store 4101 · Stop|?c:.progress-visit.chosen
+backlog|Open Carryover and Backlog in PMT Scheduler. Check the final equipment report and its coverage.|+b:PMT Scheduler|+b:Carryover & Backlog|+b:Use final equipment report|?l:Evidence snapshot
+totals|Review the technician totals. Carryover counts stores. Cancelled work orders count individual jobs, including several at one location.|?t:Current technician backlog|?b:Review Maya Reed
+# Check cancellation history
+import|If the earlier cancellations aren't here, choose Import cancelled PM work orders and enter the source cycle.|+b:Import cancelled PM work orders|%l:Cycle start=>2026-01-01|%l:Cycle end=>2026-06-30
+file|Choose the file and preview it. Check the identifiers, dates and store matches before you save.|@l:Cancelled work order workbook=>Cancelled.csv|+b:Preview cancelled work orders|?b:All identifiers (1)
+review|Confirm the source period and save. This records history. It doesn't add a new visit.|+l:Confirm import for this source cycle|+b:Save cancelled work order import|?r:Cancelled work order import saved
+# Decide what deserves priority
+tech|Open Maya's review and search for 4101. Check the order number and any later service, including work by someone else.|+b:Review Maya Reed|?l:Assignment status|#l:Find store or technician…=>4101|~800|?r:PM-1001
+map|Clear the search and show the carryover map. Filter to carryover locations to see where return trips would fall.|%l:Find store or technician…=>|~600|+b:Show carryover map|+l:Show carryover only|map
+status|Hide the map and open the status review. Choose the store and source cycle. We've verified this job is still open.|+b:Hide carryover map|+b:Review status and routing priority|=l:Store and source cycle=>4101|>l:Review status=>Open Carryover
+save|Keep routing priority only if another visit is justified. Record the reason, confirm and save the review.|?l:Use as routing priority while open|#l:Reason or completion reference=>Return approved|+l:Confirm carryover change|+b:Save carryover review|?r:Carryover review saved
+files|Download the filtered Excel or PDF report to document the decision.|$a:Carryover Excel|$a:Carryover PDF
+# Update the future route
+plan|Build a priority route for Maya. Select the future release month and direction, then preview the proposed order.|+b:Build priority route|#l:Priority start month=>2027-01|>l:Priority direction=>North to South|+b:Preview priority route
+inspect|Compare the existing coverage and the proposed visits. Review the monthly target and check which stops would move.|+t:Current future schedule and store coverage|?r:priority stores
+order|Priority work comes first. A full month can push other visits later, so check each month before you commit.|+t:Reorder priority route|?c:ol.priority-stops li
+apply|This replaces the listed visits for Maya in the release cycle. With the proposed order approved, confirm and apply it to the practice schedule.|+l:Confirm replacing this technician’s listed visits in this release cycle with the reviewed stop order|+b:Apply priority route to published schedule
+finish|Check the saved stop count. Review the updated schedule before distributing it. The next cycle can reuse your existing setup.|?r:stops saved to

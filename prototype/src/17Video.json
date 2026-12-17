@@ -1,0 +1,24 @@
+{
+  "id": "17",
+  "title": "Field Planner — Advanced Published Schedules and Exports",
+  "description": "Revise a published PMT run, compare saved versions and prepare technician and reconciliation files.",
+  "duration": 136.5,
+  "chapters": [
+    {
+      "title": "Check the current run",
+      "start": 0.0
+    },
+    {
+      "title": "Revise a published visit",
+      "start": 31.708
+    },
+    {
+      "title": "Compare history",
+      "start": 67.583
+    },
+    {
+      "title": "Configure exports",
+      "start": 91.083
+    }
+  ]
+}
