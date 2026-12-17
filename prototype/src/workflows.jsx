@@ -10,6 +10,7 @@ import {SectionActions, SectionCenter, SectionPage, ViewActions, exportFilters} 
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { assignmentLayer } from './assignmentLayer'
+import AssignmentLegend from './AssignmentLegend'
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, post, useResource, Pending } from './live'
@@ -327,6 +328,12 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   const areas = layerAreas.filter(area => !employee || search ||
     (employee === 'unassigned' ? !area.owner : area.owner === employee))
   const visibleOwners = new Set([...visible.map(owner), ...areas.map(area => area.owner)])
+  const targetFor = row => !row.eligible || !owner(row)
+  const clusters = visible.length >= 500 && groupMarkers
+  const legend = <AssignmentLegend service={serviceLabels[service]} teams={service==='bet'}
+    technicians={technicians.filter(tech=>visibleOwners.has(tech.value))} areas={areas} technicianColor={technicianColor}
+    employee={employee} setEmployee={setEmployee} types={showTypes} drawing={teamDrawing}
+    clusters={!teamDrawing && clusters} completion={!teamDrawing && completion.data && display}/>
   const selectedIds = new Set(selected)
   const selectedStores = data.stores.filter(row => selectedIds.has(row.id))
   const eligibleSelection = selectedStores.filter(row=>row.eligible)
@@ -456,13 +463,13 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
     <Suspense fallback={<Pending />}>{teamDrawing?<TeamDrawing
       key={JSON.stringify([service,employee,search,hideUnassigned,includeUnassigned,revision,requiredTypes])}
       path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
-      colorFor={color} describe={details} onExpired={onExpired}
+      colorFor={color} targetFor={targetFor} codeFor={codeFor} legend={legend} describe={details} onExpired={onExpired}
       onSaved={message=>{setDrawingNotice(message);setTeamDrawing(false);setEmployee('');refresh()}}/>
     :<GeographicMap warehouses autoSelect codeFor={codeFor} title="Workspace store and territory map"
-      clusterStores={visible.length >= 500 && groupMarkers}
+      clusterStores={clusters} legend={legend}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, search, hideUnassigned,includeUnassigned,requiredTypes])} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      targetFor={row => !row.eligible || !owner(row)} colorFor={color} haloFor={haloFor} describe={details}
+      targetFor={targetFor} colorFor={color} haloFor={haloFor} describe={details}
       bases={service === 'bet' ? betHomes.homes : shownBases} fitBases={service === 'bet'}
       selectionCount={selectedStores.length} selectionAction={eligibleSelection.length ? (service==='bet'?'Assign BET':'Assign stores') : null}>
       {selectedStores.length > 0 && <>
@@ -477,15 +484,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         </div>
       </>}
     </GeographicMap>}</Suspense>
-    <div className="map-legend" aria-label="Technician legend">
-      <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
-      {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
-        onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
-      {areas.filter(area=>!area.owner || area.color!==technicianColor(area.owner)).map(area=><span key={'boundary-'+area.id}>
-        <i style={{background:area.color}}/>{area.area_name} · Boundary only</span>)}
-    </div>
-    <p className="thresholds">{serviceLabels[service]} · Solid markers and linked boundaries use the assignment color.
-      Black targets are eligible and unassigned. Gray targets are excluded. Diamonds indicate CODO. Orange outlines indicate selection.</p>
     <div className="map-selection">
       <Button aria-expanded={showSummary} onClick={() => setShowSummary(value => !value)}>
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}

@@ -1,5 +1,9 @@
 # Field Planner React feature parity
 
+Areas & Assignments shows a scrollable legend beside the live map and team drawing, including in full screen. Narrow layouts place it below the map. The name filters use the assignment palette. Store type letters, clusters, service completion rings and drawing review symbols follow the active controls. Hide legend frees the map width without clearing the selection.
+
+The React production build and eight isolated browser tests passed, including desktop legend placement, full screen, phone layout, assignment colors, store types, team drawing, BET completion, employee bases, warehouse pins and the 520-store map.
+
 **Employees & Teams → Support team** requires only a warehouse name. The form omits warehouse number, company location reference, dates and service checkboxes. Saving verifies the returned record ID and version, shows the saved name, opens the saved card and offers **Add another warehouse**. Rejected saves keep the draft and focus the error by the controls.
 
 Warehouse assignments list active employees only. On edit, older team links are expanded to their active members for review. Saving keeps the checked individuals, removes inactive links and clears prior date and service restrictions. Existing warehouse numbers remain searchable. Managers and associates use current contacts and employees, with one choice per linked identity. RMTs and other contacts retain team, service and date controls.

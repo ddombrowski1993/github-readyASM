@@ -5,7 +5,7 @@ import { Grid, MapDownload, Pager } from './workflows'
 import GeographicMap from './GeographicMap'
 import BetDestination from './BetDestination'
 
-export default function TeamDrawing({ path, layer, stores, areas, colorFor, describe, onExpired, onSaved }) {
+export default function TeamDrawing({ path, layer, stores, areas, colorFor, targetFor, codeFor, legend, describe, onExpired, onSaved }) {
   const [teams,setTeams] = useState(null)
   const [roster,setRoster] = useState(null)
   const [inside,setInside] = useState([])
@@ -94,7 +94,7 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   return <div aria-busy={busy}>
     <GeographicMap title="Team assignment drawing" stores={stores} areas={overlays} focusStores fitKey={layer}
       autoSelect selectionHeader={controls} onStartSelection={reset}
-      colorFor={colorFor} describe={details} haloFor={haloFor}
+      colorFor={colorFor} targetFor={targetFor} codeFor={codeFor} describe={details} haloFor={haloFor} legend={legend}
       selectionCount={new Set([...inside,...extras]).size}
       onSelection={busy?undefined:(ids,points,radius)=>{reset();setInside(ids);setDrawing({points,radius});setExtras([])}}
       selected={[...inside,...extras]} selectOnMarker onStore={drawing&&!busy?id=>{

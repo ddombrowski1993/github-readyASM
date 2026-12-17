@@ -20,6 +20,7 @@ const fs=require('node:fs')
         await field('Destination team').selectOption('1')
       }
       await open()
+      await page.getByLabel('Map legend',{exact:true}).getByText('Excluded from change').waitFor()
       await field('Stores to assign').fill('1')
       await page.getByText('Stretch boundary by miles').click()
       await field('North miles').fill('5')

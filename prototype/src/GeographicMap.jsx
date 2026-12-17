@@ -60,7 +60,7 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
+  warehouses = false, legend, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
   onSelection, autoSelect = false, onStartSelection, selectionHeader, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
@@ -74,6 +74,7 @@ export default function GeographicMap({
   })
   const [precision, setPrecision] = useState(true)
   const [light, setLight] = useState(false)
+  const [hideLegend,setHideLegend] = useState(false)
   function resize(value) {
     setOffset(value)
     remember(account, 'markerOffset', value)
@@ -458,6 +459,7 @@ export default function GeographicMap({
     } else setFull(value => !value)
   }
 
+  const viewport=<div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
     {selectionHeader}
     {warehouses && <WarehouseLayer mapRef={mapRef}/>}
@@ -480,6 +482,9 @@ export default function GeographicMap({
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
+      {legend && <Button aria-expanded={!hideLegend} onClick={()=>setHideLegend(!hideLegend)}>
+        {hideLegend?'Show legend':'Hide legend'}
+      </Button>}
       {onSelection && vertices === null && <>
         <Button icon={Pencil} onClick={() => startShape('polygon')}>Draw selection</Button>
         <Button onClick={() => startShape('rectangle')}>Draw rectangle</Button>
@@ -522,7 +527,10 @@ export default function GeographicMap({
           }}>{row.markerLabel || 'Store ' + row.store_number}{!row.markerLabel && numberFor?.(row) ? ' · Stop ' + numberFor(row) : ''}</Button>)}
       </div>)}
     </details>}
-    <div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
+    {legend ? <div className="map-with-key">
+      {viewport}
+      {!hideLegend && <aside className="map-key" aria-label="Map legend" tabIndex={0}>{legend}</aside>}
+    </div> : viewport}
     {selectionCount != null && <div className="map-count">
       <strong role="status">{count} {count===1?'store':'stores'} selected</strong>
       {selectionAction && children && <Button onClick={()=>{
