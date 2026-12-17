@@ -9,6 +9,9 @@ import 'leaflet/dist/leaflet.css'
 import './mapPins.css'
 
 const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+function isolateExitButton(button) {
+  if (button) L.DomEvent.disableClickPropagation(button)
+}
 export const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']
 const FALLBACK_VIEW = [39.8, -84.9]
 // Leaflet 1.9 can redraw synchronously on resize while a previous frame is
@@ -115,18 +118,27 @@ export default function GeographicMap({
   const [tileError, setTileError] = useState(false)
   const [full, setFull] = useState(false)
   useEffect(()=>{
+    if(!light)return
+    // On short screens the street switch can be a whole toolbar above the map.
+    const map=container.current
+    const top=map.getBoundingClientRect().top
+    if(top<52 || top+120>window.innerHeight)map.scrollIntoView({block:'center'})
+  },[light])
+  useEffect(()=>{
     const sync=()=>setFull(document.fullscreenElement===wrapper.current)
     document.addEventListener('fullscreenchange',sync)
     return ()=>document.removeEventListener('fullscreenchange',sync)
   },[])
   useEffect(()=>{
-    if(!full || document.fullscreenElement)return
+    if((!full && !light) || document.fullscreenElement)return
     const escape=event=>{
-      if(event.key==='Escape' && !event.defaultPrevented)setFull(false)
+      if(event.key!=='Escape' || event.defaultPrevented)return
+      if(full)setFull(false)
+      else if(wrapper.current?.contains(event.target))setLight(false)
     }
     document.addEventListener('keydown',escape)
     return ()=>document.removeEventListener('keydown',escape)
-  },[full])
+  },[full,light])
   const [vertices, setVertices] = useState(null)
   const [shape, setShape] = useState('polygon')
   const pair = shape !== 'polygon'
@@ -473,14 +485,23 @@ export default function GeographicMap({
     } else setFull(true)
   }
 
-  // Leaflet owns the viewport's runtime classes, including its clipping and positioning.
-  const viewport=<div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
+  function closeView() {
+    if(full)toggleFullscreen()
+    setLight(false)
+  }
   const closeLabel=full?'Exit full-screen map':'Exit light streets'
+  // Leaflet owns the viewport's runtime classes, including its clipping and positioning.
+  const viewport=<div className="leaflet-viewport" aria-label={title} role="region" ref={container}>
+    {(full || light) && <button type="button" ref={isolateExitButton} className="map-exit map-exit-overlay"
+      aria-label="Exit to regular map" title={closeLabel} onClick={closeView}>
+      <X size={22} aria-hidden="true"/> Exit
+    </button>}
+  </div>
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '') + (light ? ' light-streets' : '')} ref={wrapper}>
     {(full || light) && <div className="map-exit-bar">
       <strong>{light?'Light streets':title || 'Map'}</strong>
       <button type="button" className="map-exit" title={closeLabel} aria-label={closeLabel}
-        onClick={()=>{if(full)toggleFullscreen();setLight(false)}}>
+        onClick={closeView}>
         <X size={24} aria-hidden="true"/>
       </button>
     </div>}

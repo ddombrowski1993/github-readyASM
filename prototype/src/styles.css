@@ -324,6 +324,8 @@ td:last-child{border-radius:0 8px 8px 0}
 .map-exit-bar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .map-exit{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#101828;color:white;box-shadow:0 0 0 1px #94a3b8;cursor:pointer}
 .map-exit:hover,.map-exit:focus-visible{background:#b91c1c}
+.leaflet-viewport .map-exit-overlay{position:absolute;top:10px;right:10px;z-index:1001;display:flex;align-items:center;gap:4px;width:auto;padding:0 13px;border:2px solid white;border-radius:10px;background:#b42318;box-shadow:0 2px 6px #10182866;font:700 16px/1 system-ui;color:white}
+.leaflet-viewport .map-exit-overlay:is(:hover,:focus-visible){background:#83170f}
 .geographic-map:fullscreen .leaflet-viewport,.geographic-map-expanded .leaflet-viewport{flex:1;min-height:0}
 .map-count{position:sticky;bottom:4px;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:6px 12px;border-radius:10px;background:var(--track);color:var(--ink);font-variant-numeric:tabular-nums}
 .map-count .button{margin-left:auto}

@@ -1,5 +1,7 @@
 # Field Planner React feature parity
 
+Light streets and full screen also show a red × Exit button directly over the upper-right corner of the street map. Switching to Light streets brings an offscreen map back into view on short screens. The earlier header X remains available. The production build and isolated assignment appearance and BET destination tests passed, including a desktop full-screen click and a phone-sized touch exit with a selected store.
+
 Light streets and full screen have a sticky top-right X that restores the regular street map and preserves selected stores. The street style now changes on the wrapper so Leaflet keeps its positioning and clipping classes. The toolbar follows browser full-screen changes. Escape also closes the expanded view on devices without native full screen.
 
 The production build and four isolated Chromium checks passed for assignment appearance, BET destinations, team drawing and contextual help. Coverage includes native full-screen exit, clicking stores sharing coordinates afterward and tapping the X after scrolling in a phone-sized viewport.
