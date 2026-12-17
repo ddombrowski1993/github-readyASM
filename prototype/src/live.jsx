@@ -619,7 +619,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
       </section>}
     </>}
     {supportMounted && <div hidden={!showSupport}>
-      <Suspense fallback={<Pending/>}><SupportContacts workspace={workspace} onExpired={onExpired} initial={initial?.support}/></Suspense>
+      <Suspense fallback={<Pending/>}><SupportContacts key={workspace} workspace={workspace} visible={showSupport} onExpired={onExpired} initial={initial?.support}/></Suspense>
     </div>}
     {!planning && !showSupport && notice && <p role="status">{notice}</p>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}

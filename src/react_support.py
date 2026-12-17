@@ -172,7 +172,10 @@ def read(session, workspace, params, bases=None):
         service = next((s for s in SERVICES if employee_role_matches(
             person["role"], "Brand Enhancement" if s=="BET" else s)), "")
         return dict(rows=related, service=service, today=today)
-    return dict(rows=sorted(rows,key=lambda r:r["name"].casefold()), employees=employees, teams=teams, bases=bases, today=today)
+    # Resolve historical links against the full roster, but only offer active choices.
+    return dict(rows=sorted(rows,key=lambda r:r["name"].casefold()),
+                employees=[p for p in employees if p["active"]],
+                teams=[t for t in teams if t["active"]], bases=bases, today=today)
 
 
 def save(session, workspace, data, actor, bases=None):
@@ -204,10 +207,15 @@ def save(session, workspace, data, actor, bases=None):
     staff = {r["id"]:r for r in employees}
     assignments = set(staff) | {r["id"] for r in teams}
     people = set(staff) | {r["id"] for r in items.values() if r["kind"] == "Contact"}
+    eligible = {r["id"] for r in employees + teams if r["active"]}
+    current_people = eligible | {key for key in people if key in items and
+                                 availability(items[key], date.today().isoformat(), staff) == "Current"}
     for key,allowed in (("identity",staff),("manager",people)):
         value = data.get(key,"")
         if not isinstance(value,str) or value and (value not in allowed or value == identifier):
             raise ValueError("Choose an existing business contact or employee.")
+        if value and value != (old or {}).get(key) and value not in current_people:
+            raise ValueError("Choose an active employee or current contact.")
         row[key] = value
     if row["identity"]:
         if kind == "Warehouse":
@@ -220,6 +228,8 @@ def save(session, workspace, data, actor, bases=None):
         if (not isinstance(links,list) or any(not isinstance(v,str) or v not in allowed or v == identifier for v in links)
                 or len(set(links)) != len(links)):
             raise ValueError("Choose distinct workspace links for "+key+".")
+        if key != "services" and set(links).difference((old or {}).get(key, []), current_people):
+            raise ValueError("Choose only active employees, active teams or current contacts for "+key+".")
         row[key] = links
     if kind == "Warehouse":
         contacts = [*row["associates"], *([row["manager"]] if row["manager"] else [])]
@@ -257,8 +267,6 @@ def save(session, workspace, data, actor, bases=None):
         if row["active"] and any(r["id"]!=identifier and r["active"] and r.get("base_id")==prior for r in items.values()):
             raise TerritoryConflict("This work base already has an active facility.")
     conflicts = []
-    eligible = {r["id"] for r in employees + teams if r["active"]}
-
     def covered(r):
         if r["identity"] and r["identity"] not in eligible:
             return set()

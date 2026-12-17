@@ -21,6 +21,9 @@
 .warehouse-info a {text-decoration:underline}
 .support-summary {display:grid;gap:8px;margin:8px 0 16px}
 .support-editor {min-width:0;margin:0}
+.support-receipt,.support-error {padding:12px;margin:12px 0;border-left:4px solid #14834d;background:rgba(20,131,77,.09);overflow-wrap:anywhere}
+.support-receipt div {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
+.support-error {border-color:#c33838;background:rgba(195,56,56,.09)}
 .support-editor summary {min-height:44px;padding:12px 0;cursor:pointer;font-weight:600}
 .support-editor input {max-width:100%}
 .section-actions .support-add .button {margin-left:0;min-height:44px}

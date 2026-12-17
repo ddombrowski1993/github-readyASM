@@ -19070,7 +19070,14 @@ def test_support_coverage_changes(api_environment):
                 update fp_member.employees set active=false where id=2;
                 update fp_member.teams set active=false where id=2
             """)
-        assert not any(r["warnings"] for r in client.get(path).json()["rows"])
+        directory = client.get(path).json()
+        assert not any(r["warnings"] for r in directory["rows"])
+        assert all(r["active"] for r in directory["employees"] + directory["teams"])
+        existing = next(r for r in directory["rows"] if r["name"] == "East parts")
+        for fields in ({"assignments":["t2"]},{"associates":["e2"]},{"manager":existing["manager"]}):
+            assert client.post(path,json=dict(kind="Warehouse",name="West",number="444",**fields)).status_code == 400
+        existing["hours"] = "Weekdays"
+        assert client.post(path,json=existing).is_success
         assert "555-0107" not in client.get(path+"?map=1").text
         assert not client.get(search,params=dict(q="Second PMT")).json()["rows"]
         assert {r["name"] for r in client.get(path+"?employee=1").json()["rows"]} == {"Direct primary","Brand primary","Parts backup"}
@@ -19126,6 +19133,14 @@ def test_support_directory(api_environment):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_support_browser(api_environment,monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+            values ('Former worker','PMT',false,now(),now()), ('Same Name','PMT',true,now(),now()),
+                   ('Same Name','BET',true,now(),now());
+            insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
+            values ('Former team','PMT',false,now(),now())
+        """)
     run_browser_workflow(monkeypatch,"support.cjs")
 
 

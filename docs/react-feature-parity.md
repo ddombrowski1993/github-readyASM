@@ -1,5 +1,11 @@
 # Field Planner React feature parity
 
+**Employees & Teams → Support team** verifies the returned record ID and version after saving. The receipt shows the saved warehouse name and number, opens the saved card and offers **Add another warehouse**. Rejected saves keep the draft and focus the error by the controls. Edits omit expanded links and history from the request.
+
+New links use active employees, active teams and current support contacts. An employee and a contact tied to that employee share one choice. Separate records with the same name are grouped for review. Managers are excluded from associates and vice versa. Existing unavailable links are preserved until removed. The roster refreshes when returning from other employee tabs.
+
+The production build and seven isolated support and search tests passed. Mobile Chromium covered a duplicate number, two consecutive saves, reload, editing without creating a duplicate, inactive records, contact aliases and map pins. The API checks included access restrictions, stale versions, prior links and work bases.
+
 The [training library](training-library.md) now includes replacement recordings for 02, 03, 04, 07, 14, 27, 29, 37 and 40. They cover combined store types, employee and support navigation, automatic selection, BET transfers, colors, home bases, completion indicators and personal versus administrator module controls. Video 04 shows the team boundary workflow at 1:45. Existing lesson IDs and access rules remain in place. The production build, 42-lesson media audit, desktop and mobile browser playback of the replacements, role checks and both scheduling journeys passed. See the [verification record](training-verification.md).
 
 Live assignment drawings now select enclosed stores as the shape changes. Review drawn stores uses the current geometry directly. The selected count includes stores that may be excluded in review by eligibility, target limits or protection against moves from other teams. Confirmation is green when available and Cancel review is red. Scenario selection still uses its own controls.
