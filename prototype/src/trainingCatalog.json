@@ -22,6 +22,7 @@
     ["12","Stores","Advanced"], ["41","Stores","Advanced"], ["40","Employees","Advanced"], ["13","Employees","Advanced"], ["14","Areas & Maps","Advanced"],
     ["05","Areas & Maps","Advanced","Territory scenarios"], ["15","PMT Monthly Scheduler","Advanced"],
     ["16","PMT Monthly Scheduler","Advanced","PMT draft route editing"], ["17","Published schedules","Advanced"],
+    ["42","PMT Monthly Scheduler","Advanced"],
     ["30","equipment","Advanced"], ["31","Work Order Analytics","Advanced"],
     ["32","GPS Activity & Store Visits","Advanced"], ["33","Report generation","Advanced"]
   ],

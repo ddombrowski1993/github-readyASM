@@ -1,0 +1,150 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:02.836 position:66% size:66%
+In Field Planner, you
+can move one store on
+
+00:00:02.836 --> 00:00:06.792 position:66% size:66%
+a published preventive maintenance
+schedule without rebuilding the route.
+
+00:00:08.042 --> 00:00:11.362 position:66% size:66%
+Open Schedule Planning
+and choose PMT Scheduler.
+
+00:00:11.602 --> 00:00:14.761 position:66% size:66%
+We'll move one of Maya's
+February visits into January.
+
+00:00:16.042 --> 00:00:19.754 position:66% size:66%
+Expand Advanced tools and
+select Manage published routes.
+
+00:00:19.994 --> 00:00:23.770 position:66% size:66%
+You can work directly on the
+schedule your technician already has.
+
+00:00:25.042 --> 00:00:26.433 position:66% size:66%
+Choose the published plan.
+
+00:00:26.673 --> 00:00:29.564 position:66% size:66%
+Check that January falls
+inside its date range.
+
+00:00:29.804 --> 00:00:32.714 position:66% size:66%
+This winter plan covers
+January and February.
+
+00:00:34.000 --> 00:00:37.054 position:66% size:66%
+Under Scheduled PMT, select Maya Reed.
+
+00:00:37.294 --> 00:00:39.144 position:66% size:66%
+Set Scheduled month to All months
+
+00:00:39.144 --> 00:00:41.201 position:66% size:66%
+so you can check both months together.
+
+00:00:42.458 --> 00:00:44.161 position:66% size:66%
+Scroll to the editable rows.
+
+00:00:44.401 --> 00:00:49.199 position:66% size:66%
+Find store 4104 and verify its
+current date, February second.
+
+00:00:49.439 --> 00:00:51.278 position:66% size:66%
+Completed visits are read only.
+
+00:00:52.542 --> 00:00:54.392 position:66% size:66%
+Check January's stop numbers.
+
+00:00:54.632 --> 00:00:57.052 position:66% size:66%
+Maya already has stops
+one, two, and three.
+
+00:00:57.292 --> 00:01:00.066 position:66% size:66%
+We'll use four, so those
+visits can stay in place.
+
+00:01:01.333 --> 00:01:04.519 position:66% size:66%
+On the row for 4104,
+change Stop to four.
+
+00:01:04.759 --> 00:01:07.035 position:66% size:66%
+Follow the store number
+as the list sorts.
+
+00:01:07.275 --> 00:01:08.731 position:66% size:66%
+Leave Remove unchecked.
+
+00:01:10.000 --> 00:01:14.066 position:66% size:66%
+In Date or month, enter January
+fourteenth, twenty twenty-seven.
+
+00:01:14.306 --> 00:01:16.402 position:66% size:66%
+If your schedule shows only a month,
+
+00:01:16.402 --> 00:01:18.953 position:66% size:66%
+choose January of the
+correct year instead.
+
+00:01:20.208 --> 00:01:21.830 position:66% size:66%
+Keep the status unchanged.
+
+00:01:22.070 --> 00:01:25.393 position:66% size:66%
+You can add a short note to
+explain why the appointment moved.
+
+00:01:26.667 --> 00:01:28.595 position:66% size:66%
+Select Review schedule changes.
+
+00:01:28.835 --> 00:01:30.696 position:66% size:66%
+If two stops share a position,
+
+00:01:30.696 --> 00:01:33.290 position:66% size:66%
+choose an unused number
+and review again.
+
+00:01:34.542 --> 00:01:37.017 position:66% size:66%
+Check Current and Proposed side by side.
+
+00:01:37.257 --> 00:01:40.396 position:66% size:66%
+Only store 4104 should
+appear, moving from
+
+00:01:40.396 --> 00:01:43.825 position:66% size:66%
+February second to January
+fourteenth, stop four.
+
+00:01:44.065 --> 00:01:47.458 position:66% size:66%
+If anything else changed, discard
+the edits and start again.
+
+00:01:48.708 --> 00:01:52.399 position:66% size:66%
+Check the confirmation box and
+select Save published changes.
+
+00:01:52.639 --> 00:01:54.630 position:66% size:66%
+Field Planner saves a snapshot of the
+
+00:01:54.630 --> 00:01:57.402 position:66% size:66%
+previous plan and updates
+the live schedule.
+
+00:01:58.667 --> 00:01:59.723 position:66% size:66%
+Check the result.
+
+00:01:59.963 --> 00:02:02.765 position:66% size:66%
+One stop was updated
+and none were removed.
+
+00:02:03.005 --> 00:02:05.620 position:66% size:66%
+Reload the plan to
+verify the saved visit.
+
+00:02:06.875 --> 00:02:10.525 position:66% size:66%
+Select January and
+find 4104 at stop four.
+
+00:02:10.765 --> 00:02:14.064 position:66% size:66%
+Check the new date, then send
+Maya the updated schedule.

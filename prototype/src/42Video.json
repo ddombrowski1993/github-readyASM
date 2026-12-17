@@ -1,0 +1,24 @@
+{
+  "id": "42",
+  "title": "Field Planner — Move One Store on a Published PMT Schedule",
+  "description": "Move a single visit from February to January, choose an unused stop number, and verify the saved change without rebuilding the route.",
+  "duration": 134.583,
+  "chapters": [
+    {
+      "title": "Find the published schedule",
+      "start": 0.0
+    },
+    {
+      "title": "Choose a free stop number",
+      "start": 41.708
+    },
+    {
+      "title": "Change the date or month",
+      "start": 69.25
+    },
+    {
+      "title": "Save and verify one change",
+      "start": 93.792
+    }
+  ]
+}

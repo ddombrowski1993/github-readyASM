@@ -171,6 +171,7 @@ export const fields = {
 }
 
 export const panels = {
+  'Manage published PMT schedules': ['To move one visit, select the technician and All months. Edit the store’s date or month and choose an unused stop number in the destination month. Review the proposed row before saving.', '42'],
   'Managed equipment performance': ['Uses the latest upload per scope for the selected date and cycle. Matching copies of an order count once and conflicting copies are excluded. Completion uses combined closed and eligible totals.', '34'],
   'Managed area comparison': ['Compare the included workspaces side by side. Each area contributes its own records, so check overlapping coverage before summing store counts.', '25'],
   'Weather outlook': ['Severity groups forecast risks for the selected places and dates. Check forecast coverage and any unavailable areas before moving work.', '19'],

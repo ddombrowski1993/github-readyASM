@@ -663,3 +663,9 @@ The final Help run passed for every lesson at 1440 px and 390 px with touch emul
 Browser regressions passed for Help search and documentation, keyboard navigation, disabled modules, role restrictions, maps, employee changes, scenario publication and rollback, PMT route editing, conflict review, reconciliation, remaining work, shared releases, attendance, settings, BET, Calibration, schedule viewing, report generation, GPS and equipment reporting. Tests opened the custom route and equipment lessons and checked disabled Help with an available page explanation. Equipment, GPS and carryover calculation suites passed 82 tests with isolated PostgreSQL and local fixtures. Three optional reference workbook checks were skipped because EQUIPMENT_TEST_WORKBOOK was unavailable.
 
 The follow-up and deferred-work editing test timed out once locating a fixture order after reload during a combined run. The same test passed independently on both the checkpoint and final builds. No operational code was changed to accommodate the test.
+
+## December 17, 2026 · Edit a single published PMT visit
+
+Video 42 in Advanced Operations demonstrates moving one visit without rebuilding a route. Open it from Help & How To or the information icon beside Manage published PMT schedules. The recording fixture verified all five saved rows after reload. Only store 4104 moved, from February 2 to January 14 at stop four. The recording shows the approval preview and one updated stop with zero removals.
+
+The production build and 42-lesson catalog check passed. The 1080p delivery copy runs 134.583 seconds with four chapters and 41 English captions. Decoded audio matched the narration across all cues. Chromium verified chapter seeking, caption display, playback controls, byte ranges, full screen and end playback at 1440 px and 390 px with touch emulation. The PMT editor shortcut opened the correct lesson paused. The script and private fixture use fictional records.

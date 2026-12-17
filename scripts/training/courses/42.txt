@@ -1,0 +1,21 @@
+Move One Store on a Published PMT Schedule
+Move a single visit from February to January, choose an unused stop number, and verify the saved change without rebuilding the route.
+# Find the published schedule
+intro|In Field Planner, you can move one store on a published preventive maintenance schedule without rebuilding the route.
+open|Open Schedule Planning and choose PMT Scheduler. We'll move one of Maya's February visits into January.|reveal|~450|+b:Schedule Planning|+b:PMT Scheduler
+manage|Expand Advanced tools and select Manage published routes. You can work directly on the schedule your technician already has.|+r:Advanced tools ·|+b:Manage published routes
+run|Choose the published plan. Check that January falls inside its date range. This winter plan covers January and February.|=l:Published PMT plan=>Lake PMT Winter|?r:2027-01-01 to 2027-02-28
+scope|Under Scheduled PMT, select Maya Reed. Set Scheduled month to All months so you can check both months together.|=l:Scheduled PMT=>Maya Reed|=l:Scheduled month=>All months
+# Choose a free stop number
+find|Scroll to the editable rows. Find store 4104 and verify its current date, February second. Completed visits are read only.|?v:Published date for store 4104
+order|Check January's stop numbers. Maya already has stops one, two, and three. We'll use four, so those visits can stay in place.|?v:Published stop for store 4101|?v:Published stop for store 4103
+stop|On the row for 4104, change Stop to four. Follow the store number as the list sorts. Leave Remove unchecked.|%v:Published stop for store 4104=>4|?v:Remove scheduled stop for store 4104
+# Change the date or month
+date|In Date or month, enter January fourteenth, twenty twenty-seven. If your schedule shows only a month, choose January of the correct year instead.|%v:Published date for store 4104=>2027-01-14|~500|?v:Published date for store 4104
+note|Keep the status unchanged. You can add a short note to explain why the appointment moved.|?v:Published status for store 4104|#v:Published notes for store 4104=>January visit confirmed
+review|Select Review schedule changes. If two stops share a position, choose an unused number and review again.|+b:Review schedule changes|?r:Confirm changes to
+# Save and verify one change
+compare|Check Current and Proposed side by side. Only store 4104 should appear, moving from February second to January fourteenth, stop four. If anything else changed, discard the edits and start again.|?c:tr:has-text("4104"):has-text("2027-01-14"):has-text("2027-02-02")
+save|Check the confirmation box and select Save published changes. Field Planner saves a snapshot of the previous plan and updates the live schedule.|+l:Confirm these edits and any listed removals. Save a read-only snapshot first.|+b:Save published changes|?r:previous plan is available
+receipt|Check the result. One stop was updated and none were removed. Reload the plan to verify the saved visit.|~3400|+b:Reload plan
+verify|Select January and find 4104 at stop four. Check the new date, then send Maya the updated schedule.|=l:Scheduled month=>2027-01|?l:Published date for store 4104|?l:Published stop for store 4104

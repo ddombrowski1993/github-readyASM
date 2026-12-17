@@ -27,7 +27,7 @@ async function verify(browser,width){
   const total=await list.count()
   const order=process.env.FILM_ORDER?.split(',') || [
     '01','02','03','04','06','07','08','09','10','11','18','19','24','28','35','36','37','39',
-    '20','21','22','23','12','41','40','13','14','05','15','16','17','30','31','32','33','25','34','26','27','38','29']
+    '20','21','22','23','12','41','40','13','14','05','15','16','17','42','30','31','32','33','25','34','26','27','38','29']
   assert.equal(total,order.length)
   for(let lesson=0;lesson<total;lesson++){
     const summary=list.nth(lesson)
@@ -109,6 +109,19 @@ async function verify(browser,width){
     await context.first().waitFor()
     assert.match(await context.first().innerText(),/Video 02/)
     await p.getByRole('button',{name:'Close Help'}).click()
+  }
+  if(!phone && (!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('42'))){
+    const button=name=>p.getByRole('button',{name,exact:true})
+    await p.goto(origin+'/?page=PMT+Monthly+Scheduler&workspace=4')
+    await p.locator('summary').filter({hasText:'Advanced tools ·'}).click()
+    await button('Manage published routes').click()
+    await button('About Manage published PMT schedules').click()
+    await button('Watch tutorial · Video 42').click()
+    const lesson=p.locator('dialog video')
+    await lesson.waitFor()
+    assert.equal(await lesson.getAttribute('src'),'/training/42.mp4')
+    assert(await lesson.evaluate(el=>el.paused))
+    await button('Close Help').click()
   }
   assert.deepEqual(errors,[])
   await p.close()

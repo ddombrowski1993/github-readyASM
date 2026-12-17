@@ -21,7 +21,7 @@ def test_studio(api_environment, monkeypatch, private_postgres):
         conn.exec_driver_sql("update public.app_users set first_name='Lake', last_name='District' where id=4")
         number = int(os.getenv("LESSON","1"))
         if os.getenv("FIELD_PLANNER_COURSES") == "1":
-            number = {12:2,13:3,14:4,15:6,16:6,17:9}.get(number,number)
+            number = {12:2,13:3,14:4,15:6,16:6,17:9,42:9}.get(number,number)
             if number == 1:
                 conn.exec_driver_sql("delete from fp_outside.teams")
         if number >= 18:
@@ -32,3 +32,15 @@ def test_studio(api_environment, monkeypatch, private_postgres):
             prepare(conn, number)
     script = 'playback.cjs' if os.environ.get('FILM_VERIFY') else 'record.cjs'
     run_browser_workflow(monkeypatch, str(Path(__file__).with_name(script).resolve()), timeout=2400)
+    if os.getenv("LESSON") == "42" and not os.getenv("FILM_VERIFY"):
+        with api_environment.connect() as conn:
+            visits = conn.exec_driver_sql("""
+                select s.store_number, i.schedule_date::date::text, i.sequence_number
+                from fp_outside.schedule_items i join fp_outside.stores s on s.id=i.store_id
+                where i.pmt_schedule_run_id=1 and i.employee_id=1 order by s.store_number
+            """).all()
+            assert visits == [
+                ("4101", "2027-01-11", 1), ("4102", "2027-01-12", 2),
+                ("4103", "2027-01-13", 3), ("4104", "2027-01-14", 4),
+                ("4105", "2027-02-03", 2),
+            ]
