@@ -2,7 +2,7 @@
   "id": "03",
   "title": "Field Planner — Adding and Managing Employees",
   "description": "Add a PMT technician with a home base, edit the monthly target and put a Brand Enhancement employee on a team.",
-  "duration": 111.0,
+  "duration": 124.417,
   "chapters": [
     {
       "title": "Add a technician",
@@ -10,11 +10,11 @@
     },
     {
       "title": "Set a starting point",
-      "start": 46.125
+      "start": 59.5
     },
     {
       "title": "Set up a team",
-      "start": 79.0
+      "start": 92.417
     }
   ]
 }

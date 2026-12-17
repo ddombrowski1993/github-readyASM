@@ -1,5 +1,7 @@
 # Field Planner React feature parity
 
+The [training library](training-library.md) now includes replacement recordings for 02, 03, 04, 07, 14, 27, 29, 37 and 40. They cover combined store types, employee and support navigation, automatic selection, BET transfers, colors, home bases, completion indicators and personal versus administrator module controls. Video 04 shows the team boundary workflow at 1:45. Existing lesson IDs and access rules remain in place. The production build, 42-lesson media audit, desktop and mobile browser playback of the replacements, role checks and both scheduling journeys passed. See the [verification record](training-verification.md).
+
 Live assignment drawings now select enclosed stores as the shape changes. Review drawn stores uses the current geometry directly. The selected count includes stores that may be excluded in review by eligibility, target limits or protection against moves from other teams. Confirmation is green when available and Cancel review is red. Scenario selection still uses its own controls.
 
 Brand Enhancement boundaries share a palette with team markers on Areas & Assignments, the BET service map and downloaded maps. Duplicate colors are resolved for display before filtering. The oldest boundary supplies the team marker color when a team has multiple boundaries. Saved geometry, ownership, color preferences and completion rings are preserved.

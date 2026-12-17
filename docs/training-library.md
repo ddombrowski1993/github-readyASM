@@ -10,7 +10,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [01 · Getting Started with Field Planner](../prototype/public/training/setup.mp4) | Standard | 3:32 | 10.68 | [71](../prototype/public/training/setup.vtt) | 0:00 Find the next task · 0:34 Bring in your stores · 1:06 Add your employee · 1:52 Assign the work · 2:25 Create and publish |
 | [02 · Importing and Managing Stores](../prototype/public/training/02.mp4) | Standard | 2:45 | 7.21 | [55](../prototype/public/training/02.vtt) | 0:00 Prepare your workbook · 0:31 Check and import · 1:24 Find and edit a store · 1:57 Update types in bulk · 2:26 Filter map markers |
-| [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | Standard | 1:51 | 4.10 | [35](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:46 Set a starting point · 1:19 Set up a team |
+| [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | Standard | 2:04 | 4.46 | [39](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:59 Set a starting point · 1:32 Set up a team |
 | [04 · Assigning Stores to Technicians](../prototype/public/training/04.mp4) | Standard | 2:56 | 14.08 | [58](../prototype/public/training/04.vtt) | 0:00 Choose the right layer · 0:35 Assign one store · 1:03 Assign a group · 1:45 Draw a BET team boundary |
 
 ## Scheduling
@@ -18,7 +18,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 | [06 · Creating Your First PMT Schedule](../prototype/public/training/06.mp4) | Standard | 2:31 | 7.38 | [51](../prototype/public/training/06.vtt) | 0:00 Choose the months · 0:35 Check capacity · 1:05 Review the recommendation · 1:58 Publish and find the result |
-| [07 · Brand Enhancement and BET Scheduling](../prototype/public/training/07.mp4) | Standard | 1:54 | 5.51 | [36](../prototype/public/training/07.vtt) | 0:00 Choose the team · 0:30 Check the week · 1:07 Review the proposed stops · 1:30 Publish and share |
+| [07 · Brand Enhancement and BET Scheduling](../prototype/public/training/07.mp4) | Standard | 2:05 | 6.38 | [41](../prototype/public/training/07.vtt) | 0:00 Choose the team · 0:42 Check the week · 1:19 Review the proposed stops · 1:41 Publish and share |
 | [08 · Calibration Scheduling](../prototype/public/training/08.mp4) | Standard | 1:48 | 4.85 | [30](../prototype/public/training/08.vtt) | 0:00 Check the service area · 0:24 Plan the work · 0:54 Check the route · 1:21 Publish and distribute |
 | [09 · Viewing and Downloading Published Schedules](../prototype/public/training/09.mp4) | Standard | 1:45 | 4.90 | [32](../prototype/public/training/09.vtt) | 0:00 Find the right schedule · 0:43 Download a team workbook · 1:01 Send one technician a schedule · 1:27 Create the full team PDF |
 | [10 · Schedule Reconciliation](../prototype/public/training/10.mp4) | Standard | 3:07 | 10.10 | [54](../prototype/public/training/10.vtt) | 0:00 Check the evidence · 0:41 Review a technician · 1:29 Compare assignments · 2:16 Apply a verified repair |
@@ -34,7 +34,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [28 · Landscaping Management](../prototype/public/training/28.mp4) | Standard | 1:52 | 6.85 | [36](../prototype/public/training/28.vtt) | 0:00 Find vendor coverage · 0:45 Check the map · 1:08 Correct an assignment |
 | [35 · Follow-Ups](../prototype/public/training/35.mp4) | Standard | 1:45 | 3.58 | [34](../prototype/public/training/35.vtt) | 0:00 Log the issue · 0:56 Track open items · 1:24 Verify closure |
 | [36 · Deferred Work Orders](../prototype/public/training/36.mp4) | Standard | 1:48 | 3.64 | [33](../prototype/public/training/36.vtt) | 0:00 Register a postponement · 0:50 Schedule the work · 1:15 Record the outcome |
-| [37 · BET Service Tracker](../prototype/public/training/37.mp4) | Standard | 2:00 | 4.26 | [39](../prototype/public/training/37.vtt) | 0:00 Check the service year · 0:27 Record a service · 1:03 Check history and coverage · 1:40 Review a correction |
+| [37 · BET Service Tracker](../prototype/public/training/37.mp4) | Standard | 2:15 | 5.48 | [44](../prototype/public/training/37.vtt) | 0:00 Check the service year · 0:27 Record a service · 1:03 Check history and coverage · 1:55 Review a correction |
 | [39 · Daily Dashboard, Search and Undo](../prototype/public/training/39.mp4) | Standard | 2:24 | 6.24 | [46](../prototype/public/training/39.vtt) | 0:00 Start with the dashboard · 0:59 Find a specific record · 1:25 Review and reverse a change |
 
 ## Reporting & Analytics
@@ -54,7 +54,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 2:56 | 8.72 | [55](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:43 Review the receiving side · 2:22 Verify ownership |
 | [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:39 | 5.57 | [54](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:03 Assign support coverage · 1:54 Verify coverage in the field |
 | [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:48 | 6.82 | [45](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:33 Manage team membership · 1:59 Review a departure |
-| [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:53 | 13.47 | [47](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:49 Select precisely · 1:32 Rebuild and inspect boundaries · 2:30 Preview an assignment workbook |
+| [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:46 | 12.85 | [47](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:47 Select precisely · 1:28 Rebuild and inspect boundaries · 2:23 Preview an assignment workbook |
 | [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | Advanced | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | Advanced | 2:52 | 8.15 | [49](../prototype/public/training/15.vtt) | 0:00 Set scheduling rules · 0:47 Compare route methods · 1:22 Test release and capacity · 2:11 Review draft changes |
 | [16 · Custom PMT Routes and Route Reversal](../prototype/public/training/16.mp4) | Advanced | 2:22 | 9.24 | [45](../prototype/public/training/16.vtt) | 0:00 Start with a recommendation · 0:32 Reverse and restore · 1:05 Build a custom sequence · 1:54 Publish the selected route |
@@ -79,8 +79,8 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
-| [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 1:58 | 4.58 | [40](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:48 Adjust your display · 1:22 Choose export preferences |
+| [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**42 videos** · 25 standard · 17 advanced · 111:02 total · 307.54 MB of MP4 files · 2062 captions.
+**42 videos** · 25 standard · 17 advanced · 112:07 total · 310.14 MB of MP4 files · 2085 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

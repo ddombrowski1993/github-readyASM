@@ -2,7 +2,7 @@
   "id": "07",
   "title": "Field Planner — Brand Enhancement and BET Scheduling",
   "description": "Plan a week for one Brand Enhancement team, check capacity and publish the reviewed route.",
-  "duration": 114.125,
+  "duration": 125.5,
   "chapters": [
     {
       "title": "Choose the team",
@@ -10,15 +10,15 @@
     },
     {
       "title": "Check the week",
-      "start": 30.75
+      "start": 42.125
     },
     {
       "title": "Review the proposed stops",
-      "start": 67.958
+      "start": 79.333
     },
     {
       "title": "Publish and share",
-      "start": 90.542
+      "start": 101.917
     }
   ]
 }

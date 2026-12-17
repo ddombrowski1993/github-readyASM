@@ -8,10 +8,10 @@ For each row the six stages in order are **recording, narration, captions, encod
 |---|---|---|---|---:|---:|---|
 | 01 · Getting Started with Field Planner | Getting Started | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:32 | 10.68 | Reviewed |
 | 02 · Importing and Managing Stores | Stores | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:45 | 7.21 | Reviewed |
-| 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:51 | 4.10 | Reviewed |
+| 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:04 | 4.46 | Reviewed |
 | 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 14.08 | Reviewed |
 | 06 · Creating Your First PMT Schedule | PMT Monthly Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:31 | 7.38 | Reviewed |
-| 07 · Brand Enhancement and BET Scheduling | BET Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:54 | 5.51 | Reviewed |
+| 07 · Brand Enhancement and BET Scheduling | BET Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:05 | 6.38 | Reviewed |
 | 08 · Calibration Scheduling | Calibration | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:48 | 4.85 | Reviewed |
 | 09 · Viewing and Downloading Published Schedules | Published schedules | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:45 | 4.90 | Reviewed |
 | 10 · Schedule Reconciliation | Schedule reconciliation | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:07 | 10.10 | Reviewed |
@@ -22,7 +22,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 28 · Landscaping Management | Landscaping | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:52 | 6.85 | Reviewed |
 | 35 · Follow-Ups | Follow-Ups | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:45 | 3.58 | Optional, off by default |
 | 36 · Deferred Work Orders | Deferred Work Orders | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:48 | 3.64 | Optional, off by default |
-| 37 · BET Service Tracker | Brand Enhancement | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:00 | 4.26 | Reviewed |
+| 37 · BET Service Tracker | Brand Enhancement | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:15 | 5.48 | Reviewed |
 | 39 · Daily Dashboard, Search and Undo | dashboard | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:24 | 6.24 | Reviewed |
 | 20 · Equipment Reporting | equipment | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 4:05 | 11.98 | Reviewed |
 | 21 · Work Order Analytics | Work Order Analytics | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:27 | 5.02 | Reviewed |
@@ -32,7 +32,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
 | 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:39 | 5.57 | Reviewed |
 | 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
-| 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:53 | 13.47 | Reviewed |
+| 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:46 | 12.85 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
 | 15 · Advanced PMT Scheduling | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:52 | 8.15 | Reviewed |
 | 16 · Custom PMT Routes and Route Reversal | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 9.24 | Reviewed |
@@ -47,7 +47,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 26 · Administration and User Account Management | Admin controls | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:55 | 6.40 | Reviewed |
 | 27 · Module and Feature Management | Admin controls | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:29 | 4.91 | Reviewed |
 | 38 · Workspace Settings and Backup Review | Settings | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:22 | 4.91 | Reviewed |
-| 29 · My Profile and Personal Preferences | My profile | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 1:58 | 4.58 | Reviewed |
+| 29 · My Profile and Personal Preferences | My profile | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:28 | 5.35 | Reviewed |
 
 ## Resume and evidence
 
@@ -87,7 +87,17 @@ No enabled sidebar area identified in the audit lacks an instructional path. Fol
 
 The 24 new lessons use separate disposable sessions with a recurring fictional roster. Each session illustrates a separate task. Equipment totals and assignments can differ between lessons. Forecast values are test observations processed by the application. No private GPS history, actual employee home locations or operational exports were used.
 
-### Verification record
+### December 17 refresh
+
+Re-recorded 02, 03, 04, 07, 14, 27, 29, 37 and 40 against the React production build at a769bae in disposable Lake District workspaces. Lesson 04 transfers four stores to Harbor and shows both saved team colors. Lesson 29 covers personal settings for ordinary accounts. Lesson 27 includes administrator controls and retains its access restriction.
+
+The 42 recordings contain 166 chapters and 2,085 English caption cues. Static assets total 311.77 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 433 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+
+All nine passed Help playback at 1440 px and 390 px with Chromium touch emulation for the smaller viewport. Checks included lazy loading, range requests, caption counts, chapter seeking, speed, mute, volume, pause, full screen, search and contextual Help. Role and availability tests and both setup journeys passed. Physical phones were outside this test run.
+
+All nine MP4 files also played through to the end in a separate accelerated Chromium run. The delivered assets and metadata matched the tested copies byte for byte.
+
+### Original 41-lesson verification record
 
 The complete static library occupies 294.06 MB including posters and captions. The 24 new sets account for 162.72 MB. Files stay on the current static delivery path. Opening Help does not fetch the videos, and expanding a lesson does not start playback. The application requires no live speech service.
 

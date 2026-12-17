@@ -3,6 +3,7 @@ Add a PMT technician with a home base, edit the monthly target and put a Brand E
 # Add a technician
 intro|Let's add Maya to the workforce. You'll need her service role and a reliable location for the start of her route.
 open|Under Set Up and Maintain, open Employees and Teams. These are operational records. Adding someone here doesn't create a website login.|reveal|~500|+b:Set Up & Maintain|+b:Employees & Teams
+tabs|Employee list is for individual workers. Use Teams to group people for shared assignments. Choose Support team for warehouses and support contacts. Return to Employee list to add a technician.|?b:Employee list|?b:Teams|+b:Support team|?b:Add warehouse|+b:Employee list
 search|Search first to avoid a duplicate. Clear the search before you add a new person.|#l:Search employees…=>Maya|~650|+b:Reset directory filters
 new|Select Add Employee. Enter the name and employee number so you can identify the correct person later.|+b:+ Add Employee|#l:First name=>Maya|#l:Last name=>Reed|#l:Employee number=>LD24
 roles|Maya works in preventive maintenance. Choose PMT. The team field disappears because these assignments go to individual technicians.|>f:Role=>PMT|?l:Monthly PMT store target

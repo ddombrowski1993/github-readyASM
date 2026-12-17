@@ -9,13 +9,13 @@ size|Adjust marker size independently. Reset it when you're done. Neither the co
 light|Full screen gives you more room to draw. Exit full screen to reach the other tools.|+b:Full screen|~900|+b:Full screen|~800|+b:Fit stores
 # Select precisely
 polygon|Choose Draw selection. Check precision mode, then click around the group to trace a polygon.|+b:Fit stores|~800|+b:Draw selection|?l:Precision mode|map|draw:lt,rt,rb,lb
-review|Remove the last point if needed. Select the stores, check the count and export the selection to review it.|?b:Remove last point|+b:Select stores|$b:Export selected stores
-circle|Clear the selection. Use a circle when you're working around one location. Check the stores before you continue.|+b:Clear selection|+b:Draw circle|map|draw:lt,rb|+b:Select stores
-rect|For this change a rectangle fits the western group. Draw it and verify that four stores are selected.|+b:Clear selection|+b:Draw rectangle|map|draw:lt,rb|+b:Select stores|?t:4 stores selected
+review|Remove the last point if needed. Stores inside are selected automatically. Check the count and export the selection to review it.|?b:Remove last point|+b:Assign stores|$b:Export selected stores
+circle|Clear the selection. Use a circle when you're working around one location. Check the stores before you continue.|+b:Clear selection|+b:Draw circle|map|draw:lt,rb|+b:Assign stores
+rect|For this change a rectangle fits the western group. Draw it and verify that four stores are selected.|+b:Clear selection|+b:Draw rectangle|map|draw:lt,rb|+b:Assign stores|?c:.map-count strong
 # Rebuild and inspect boundaries
 bulk|Choose Maya. This time we'll also rebuild the technician boundaries so we can review the geographic impact.|>l:New assignment=>Maya Reed|+l:Rebuild technician boundaries with this assignment
 territory|Preview the assignments and inspect the territory changes. Confirm both only when the proposed coverage is correct.|+b:Preview assignment changes|?t:Territory changes|+b:Confirm assignments and rebuild boundaries|~900
-inspect|Clear the selection and fit the map to the boundaries. Open Advanced territory tools to find the saved territory editor.|+b:Clear selection|+b:Fit territories|~600|map|+r:Advanced territory tools|?l:Edit saved territory
+inspect|Fit the map to the boundaries. Open Advanced territory tools to find the saved territory editor.|+b:Fit territories|~600|map|+r:Advanced territory tools|?l:Edit saved territory
 coverage|To find gaps, filter to Maya and include unassigned stores. Clear those filters before checking the whole area.|=l:Technician=>Maya Reed|+l:Include unassigned stores|map|+b:Clear filters and selection
 history|Open territory and assignment history. Search by store or action to investigate a change.|+b:Territory and assignment history|?l:Search map actions and details…
 export|Select the visible stores and export them. The assignment workbooks below also cover active locations that have no map coordinates.|+b:Select visible stores|$b:Export selected stores|+b:Clear selection

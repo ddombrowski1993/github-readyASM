@@ -28,144 +28,145 @@ These are private locations.
 00:00:21.106 --> 00:00:22.930 position:66% size:66%
 Turn them off before sharing the map.
 
-00:00:24.917 --> 00:00:28.309 position:66% size:66%
+00:00:24.292 --> 00:00:27.684 position:66% size:66%
 Drag to pan and use zoom to separate
 nearby markers.
 
-00:00:28.549 --> 00:00:30.935 position:66% size:66%
+00:00:27.924 --> 00:00:30.310 position:66% size:66%
 Fit stores brings the group back into
 view.
 
-00:00:35.458 --> 00:00:37.660 position:66% size:66%
+00:00:32.750 --> 00:00:34.951 position:66% size:66%
 Adjust marker size independently.
 
-00:00:37.900 --> 00:00:39.079 position:66% size:66%
+00:00:35.191 --> 00:00:36.371 position:66% size:66%
 Reset it when you're done.
 
-00:00:39.319 --> 00:00:42.073 position:66% size:66%
+00:00:36.611 --> 00:00:39.365 position:66% size:66%
 Neither the coordinates nor the
 assignments change.
 
-00:00:44.208 --> 00:00:46.608 position:66% size:66%
+00:00:41.875 --> 00:00:44.275 position:66% size:66%
 Full screen gives you more room to draw.
 
-00:00:46.848 --> 00:00:49.080 position:66% size:66%
+00:00:44.515 --> 00:00:46.747 position:66% size:66%
 Exit full screen to reach the other
 tools.
 
-00:00:50.333 --> 00:00:51.728 position:66% size:66%
+00:00:48.000 --> 00:00:49.394 position:66% size:66%
 Choose Draw selection.
 
-00:00:51.968 --> 00:00:55.956 position:66% size:66%
+00:00:49.634 --> 00:00:53.623 position:66% size:66%
 Check precision mode, then click around
 the group to trace a polygon.
 
-00:01:00.958 --> 00:01:02.777 position:66% size:66%
+00:00:57.708 --> 00:00:59.527 position:66% size:66%
 Remove the last point if needed.
 
-00:01:03.017 --> 00:01:05.130 position:66% size:66%
-Select the stores, check the count
+00:00:59.767 --> 00:01:02.537 position:66% size:66%
+Stores inside are selected
+automatically.
 
-00:01:05.130 --> 00:01:07.252 position:66% size:66%
-and export the selection to review it.
+00:01:02.777 --> 00:01:05.742 position:66% size:66%
+Check the count and export the selection
+to review it.
 
-00:01:08.542 --> 00:01:09.667 position:66% size:66%
+00:01:07.000 --> 00:01:08.125 position:66% size:66%
 Clear the selection.
 
-00:01:09.907 --> 00:01:12.909 position:66% size:66%
+00:01:08.365 --> 00:01:11.367 position:66% size:66%
 Use a circle when you're working around
 one location.
 
-00:01:13.149 --> 00:01:15.199 position:66% size:66%
+00:01:11.607 --> 00:01:13.657 position:66% size:66%
 Check the stores before you continue.
 
-00:01:20.083 --> 00:01:22.905 position:66% size:66%
+00:01:17.458 --> 00:01:20.280 position:66% size:66%
 For this change a rectangle fits the
 western group.
 
-00:01:23.145 --> 00:01:26.014 position:66% size:66%
+00:01:20.520 --> 00:01:23.389 position:66% size:66%
 Draw it and verify that four stores are
 selected.
 
-00:01:33.625 --> 00:01:34.526 position:66% size:66%
+00:01:29.083 --> 00:01:29.984 position:66% size:66%
 Choose Maya.
 
-00:01:34.766 --> 00:01:37.940 position:66% size:66%
+00:01:30.224 --> 00:01:33.398 position:66% size:66%
 This time we'll also rebuild the
 technician boundaries
 
-00:01:37.940 --> 00:01:40.283 position:66% size:66%
+00:01:33.398 --> 00:01:35.741 position:66% size:66%
 so we can review the geographic impact.
 
-00:01:41.542 --> 00:01:44.994 position:66% size:66%
+00:01:37.000 --> 00:01:40.453 position:66% size:66%
 Preview the assignments and inspect the
 territory changes.
 
-00:01:45.234 --> 00:01:48.712 position:66% size:66%
+00:01:40.693 --> 00:01:44.170 position:66% size:66%
 Confirm both only when the proposed
 coverage is correct.
 
-00:01:50.000 --> 00:01:52.901 position:66% size:66%
-Clear the selection and fit the map to
-the boundaries.
+00:01:45.458 --> 00:01:47.069 position:66% size:66%
+Fit the map to the boundaries.
 
-00:01:53.141 --> 00:01:57.444 position:66% size:66%
+00:01:47.309 --> 00:01:51.612 position:66% size:66%
 Open Advanced territory tools to find
 the saved territory editor.
 
-00:01:59.583 --> 00:02:03.231 position:66% size:66%
+00:01:53.250 --> 00:01:56.898 position:66% size:66%
 To find gaps, filter to Maya and include
 unassigned stores.
 
-00:02:03.471 --> 00:02:06.303 position:66% size:66%
+00:01:57.138 --> 00:01:59.970 position:66% size:66%
 Clear those filters before checking the
 whole area.
 
-00:02:07.583 --> 00:02:10.053 position:66% size:66%
+00:02:01.250 --> 00:02:03.719 position:66% size:66%
 Open territory and assignment history.
 
-00:02:10.293 --> 00:02:13.658 position:66% size:66%
+00:02:03.959 --> 00:02:07.325 position:66% size:66%
 Search by store or action to investigate
 a change.
 
-00:02:14.917 --> 00:02:17.344 position:66% size:66%
+00:02:08.583 --> 00:02:11.011 position:66% size:66%
 Select the visible stores and export
 them.
 
-00:02:17.584 --> 00:02:20.043 position:66% size:66%
+00:02:11.251 --> 00:02:13.710 position:66% size:66%
 The assignment workbooks below also
 cover
 
-00:02:20.043 --> 00:02:23.067 position:66% size:66%
+00:02:13.710 --> 00:02:16.733 position:66% size:66%
 active locations that have no map
 coordinates.
 
-00:02:24.333 --> 00:02:27.412 position:66% size:66%
+00:02:18.000 --> 00:02:21.079 position:66% size:66%
 Switch street views if the boundaries
 are hard to see.
 
-00:02:27.652 --> 00:02:29.719 position:66% size:66%
+00:02:21.319 --> 00:02:23.386 position:66% size:66%
 The underlying records stay the same.
 
-00:02:31.000 --> 00:02:35.288 position:66% size:66%
+00:02:24.667 --> 00:02:28.955 position:66% size:66%
 For a PMT assignment file, open the
 scheduler's advanced tools.
 
-00:02:35.528 --> 00:02:39.188 position:66% size:66%
+00:02:29.195 --> 00:02:32.854 position:66% size:66%
 Choose Import PMT assignments and select
 the workbook.
 
-00:02:40.458 --> 00:02:41.824 position:66% size:66%
+00:02:34.125 --> 00:02:35.491 position:66% size:66%
 Preview the assignments.
 
-00:02:42.064 --> 00:02:45.943 position:66% size:66%
+00:02:35.731 --> 00:02:39.610 position:66% size:66%
 Check the sheet, matched stores and
 employee names against the export.
 
-00:02:47.208 --> 00:02:50.163 position:66% size:66%
+00:02:40.875 --> 00:02:43.830 position:66% size:66%
 Save only after reviewing the proposed
 changes.
 
-00:02:50.403 --> 00:02:52.537 position:66% size:66%
+00:02:44.070 --> 00:02:46.204 position:66% size:66%
 We're leaving this workbook as a
 preview.

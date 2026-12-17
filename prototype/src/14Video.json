@@ -2,7 +2,7 @@
   "id": "14",
   "title": "Field Planner — Advanced Maps and Territory Management",
   "description": "Select closely grouped stores, rebuild boundaries, inspect assignment history and preview a PMT workbook.",
-  "duration": 173.042,
+  "duration": 166.708,
   "chapters": [
     {
       "title": "Inspect the map",
@@ -10,15 +10,15 @@
     },
     {
       "title": "Select precisely",
-      "start": 49.583
+      "start": 47.25
     },
     {
       "title": "Rebuild and inspect boundaries",
-      "start": 92.875
+      "start": 88.333
     },
     {
       "title": "Preview an assignment workbook",
-      "start": 150.25
+      "start": 143.917
     }
   ]
 }

@@ -1,5 +1,5 @@
 My Profile and Personal Preferences
-Update your work information, adjust the display and choose which fields to keep in a schedule export.
+Update your profile, manage your modules, adjust the display and choose which fields to keep in a schedule export.
 # Update your account
 intro|Let's set up Field Planner for your workday. Have your staff number and work address ready before you start.
 open|Open the account menu in the top corner. Choose My own profile. This is your website account, separate from the list of field employees.|reveal|~450|+b:Account menu|+b:My own profile|?h:Login information
@@ -7,6 +7,10 @@ login|Check the username and email. These are read only here. For a forgotten pa
 identity|We'll update this demonstration profile with a name, job title and staff number. Check the spelling against your records.|#c:[name=first_name]=>Casey|#c:[name=last_name]=>Lake|#c:[name=position_title]=>Planner|#c:[name=s_number]=>S437
 office|Complete the address, including a two letter state and ZIP code. We're using a fictional Cleveland office.|#c:[name=street_address]=>10 Sample Quay|#c:[name=city]=>Cleveland|#c:[name=state]=>OH|#c:[name=zip_code]=>44101
 save|Choose Save profile and check for Profile updated. Editing a job title doesn't grant manager access.|+b:Save profile|?t:Profile updated.
+# Manage my modules
+mine|Open the account menu and choose Manage my modules. Your choices apply to your account across workspaces. Search for Landscaping.|+b:Account menu|+b:Manage my modules|#c:[placeholder="Search modules"]=>Landscaping
+hide|Click Enabled to hide this tool for yourself. Check for Disabled for me. Everyone else's choices stay the same.|+c:[role=switch][aria-label=Landscaping]|?r:disabled for me
+show|Reset my modules restores all your allowed defaults. To restore just Landscaping, click its switch again. Only administrators can unlock restricted features.|?b:Reset my modules|+c:[role=switch][aria-label=Landscaping]|?r:enabled for me
 # Adjust your display
 theme|Try the theme button. Dark mode can help in low light. Use the same control to return to light mode.|+b:Switch to dark mode|~2400|+b:Switch to light mode
 side|Collapse the sidebar to make room for wider tables. Expand it to read the full labels. Your browser can remember navigation preferences.|+b:Collapse sidebar|~1500|+c:button[title="Expand sidebar"]

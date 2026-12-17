@@ -3,7 +3,8 @@ Plan a week for one Brand Enhancement team, check capacity and publish the revie
 # Choose the team
 intro|We're planning a week of Brand Enhancement visits. Start with the team responsible for those stores.
 team|In Employees and Teams, open Teams. Our Brand Enhancement team, or BET, is called Lakeside.|reveal|~450|+b:Set Up & Maintain|+b:Employees & Teams|+b:Teams|?t:Lakeside
-assign|Check its stores under Areas and Assignments. Choose Brand Enhancement and filter the map to Lakeside. PMT assignments are separate.|+b:Areas & Assignments|>l:Assignment layer=>Brand Enhancement|=l:Technician=>Lakeside|map
+assign|Check its stores under Areas and Assignments. Choose Brand Enhancement. Under Filter by BET team, select Lakeside. PMT assignments are separate.|+b:Areas & Assignments|>l:Assignment layer=>Brand Enhancement|=l:Filter by BET team=>Lakeside|map
+homes|Show BET home bases displays the team members with mapped home coordinates. Check those locations before planning and hide them before sharing the screen.|?l:Show BET home bases|map|+l:Show BET home bases
 open|Under Schedule Planning, open BET Scheduler and select Lakeside.|+b:Schedule Planning|+b:BET Scheduler|>l:Brand Enhancement team=>Lakeside
 # Check the week
 period|Enter the first and last work days. For this example we'll plan Monday through Friday.|>l:Schedule period=>Custom date range|%l:First work day=>2027-01-11|%l:Last work day=>2027-01-15
