@@ -11231,7 +11231,7 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         map_filters = {"view": "map", "owner": "team:1", "mode": "Power Washing", "status": "Power Wash Only", "q": "101"}
         map_result = client.get(base, params=map_filters).json()
         assert map_result["stores"][0]["completion_color"] == "#16a34a"
-        assert map_result["stores"][0]["assignment_color"] == "#16a34a"
+        assert map_result["stores"][0]["assignment_color"] == map_result["areas"][0]["color"] == "#2563eb"
         assert map_result["areas"][0]["geometry"]["type"] == "Polygon"
         assert client.get(base, params={**map_filters, "status": "Both Complete"}).json()["stores"] == []
         assert client.get(base.replace("/3/", "/4/"), params=map_filters).status_code == 403

@@ -367,7 +367,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   const rosterPanels = createPortal(<div hidden={!rosterOpen}>
     {Object.keys(rosters).map(layer => <div key={layer} hidden={service !== layer}>
       <Suspense fallback={<Pending />}>
-        {layer === 'bet' ? <BrandAreas path={path} revision={revision} onExpired={onExpired}
+        {layer === 'bet' ? <BrandAreas path={path} revision={revision} onExpired={onExpired} colors={data.betColors}
           onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}
           view={row => { setEmployee('team:' + row.id); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
           edit={id => setEditor(data.areas.find(area => area.id === id))} /> :
@@ -458,7 +458,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
       colorFor={color} describe={details} onExpired={onExpired}
       onSaved={message=>{setDrawingNotice(message);setTeamDrawing(false);setEmployee('');refresh()}}/>
-    :<GeographicMap warehouses codeFor={codeFor} title="Workspace store and territory map"
+    :<GeographicMap warehouses autoSelect codeFor={codeFor} title="Workspace store and territory map"
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, search, hideUnassigned,includeUnassigned,requiredTypes])} selected={selected} onSelection={setSelected} onStore={toggleStore}
@@ -481,7 +481,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
         onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
-      {areas.filter(area=>!area.owner).map(area=><span key={'boundary-'+area.id}>
+      {areas.filter(area=>!area.owner || area.color!==technicianColor(area.owner)).map(area=><span key={'boundary-'+area.id}>
         <i style={{background:area.color}}/>{area.area_name} · Boundary only</span>)}
     </div>
     <p className="thresholds">{serviceLabels[service]} · Solid markers and linked boundaries use the assignment color.

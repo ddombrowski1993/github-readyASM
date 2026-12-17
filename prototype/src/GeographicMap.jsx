@@ -61,7 +61,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
-  onSelection, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
+  onSelection, autoSelect = false, onStartSelection, selectionHeader, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
@@ -137,7 +137,31 @@ export default function GeographicMap({
     return [stores.filter(row => located(row) && insidePolygon([row.longitude,row.latitude], vertices)).map(row => row.id), vertices]
   }
   const outline = drawnSelection()
+  const live = autoSelect && drawing
+  const count = live ? outline?.[0].length ?? 0 : selectionCount
+  const previous = useRef(null)
+  // The assignment editor owns the selection. Team drawings use the live
+  // outline directly until review, so a cancelled redraw preserves the draft.
+  React.useLayoutEffect(()=>{
+    if (!live || !previous.current) return
+    const draft = previous.current
+    if (draft.fitKey !== fitKey || (draft.vertices === vertices && selected !== draft.ids)) {
+      setVertices(null)
+      return
+    }
+    if (draft.vertices === vertices) return
+    draft.vertices = vertices
+    draft.ids = outline?.[0] ?? []
+    onSelection(draft.ids)
+  }, [live, vertices, selected, fitKey, onSelection, outline])
+  function finishSelection() {
+    if (!outline) return
+    onSelection(...outline)
+    setVertices(null)
+  }
   function startShape(kind) {
+    previous.current = autoSelect && !onStartSelection ? {selected,fitKey} : null
+    onStartSelection?.()
     setShape(kind)
     setVertices([])
   }
@@ -258,7 +282,7 @@ export default function GeographicMap({
         icon: L.divIcon({ className: 'field-map-marker', html: pin, iconSize: [24, 24], iconAnchor: [-9, 30] }) })
         .bindPopup(details).addTo(layers.markers)
     }
-    const selectedIds = new Set(selected)
+    const selectedIds = new Set(live ? outline?.[0] : selected)
     if (bubbles && !drawing) {
       for (const group of bubbles) {
         const count = group.ids.filter(id => selectedIds.has(id)).length
@@ -368,7 +392,7 @@ export default function GeographicMap({
       }
       activeFit.current = boundsKey
     }
-  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, boundsKey, fitBases, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, boundsKey, fitBases, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair, live, live && vertices])
 
   useEffect(() => {
     const map = mapRef.current
@@ -435,6 +459,7 @@ export default function GeographicMap({
   }
 
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
+    {selectionHeader}
     {warehouses && <WarehouseLayer mapRef={mapRef}/>}
     <div className="map-controls">
       <span className="map-stepper" role="group" aria-label="Map zoom">
@@ -465,20 +490,23 @@ export default function GeographicMap({
         {geometrySeed ? 'Edit boundary points' : 'Draw replacement boundary'}
       </Button>}
       {vertices !== null && <>
-        <Button variant="primary" disabled={pair ? !validPair : vertices.length < (lineActive ? 2 : 3)} onClick={() => {
+        {!autoSelect && <Button variant="primary" disabled={pair ? !validPair : vertices.length < (lineActive ? 2 : 3)} onClick={() => {
           if (lineActive) onLine(vertices)
           else if (onGeometry) onGeometry(vertices)
-          else if (outline) onSelection(...outline)
+          else return finishSelection()
           setVertices(null)
-        }}>{lineActive ? 'Generate from line' : onGeometry ? 'Use boundary' : 'Select stores'}</Button>
+        }}>{lineActive ? 'Generate from line' : onGeometry ? 'Use boundary' : 'Select stores'}</Button>}
         <Button disabled={!vertices.length} onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>
-        <Button onClick={() => setVertices(null)}>Cancel drawing</Button>
+        <Button onClick={() => {
+          if (previous.current) onSelection(previous.current.selected)
+          setVertices(null)
+        }}>Cancel drawing</Button>
       </>}
     </div>
     {vertices !== null && <p className="thresholds" role="status">{pair
       ? (circle ? 'Choose a center and an edge.' : 'Choose opposite corners.') + ' Drag handles to adjust.' +
         (radius ? ' Radius ' + (radius / 1609.344).toFixed(2) + ' miles.' : '')
-      : lineActive ? vertices.length + ' / 500 points · Click stores or map locations in order. Drag points to adjust.' : onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
+      : lineActive ? vertices.length + ' / 500 points · Click stores or map locations in order. Drag points to adjust.' : onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : autoSelect ? 'Add at least three points. Stores inside the outline are selected automatically.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
     {tileError && <div className="filterbar" role="status">
       <span>Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</span>
       <Button type="button" onClick={() => tiles.current?.redraw()}>Retry street map</Button>
@@ -496,13 +524,14 @@ export default function GeographicMap({
     </details>}
     <div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
     {selectionCount != null && <div className="map-count">
-      <strong role="status">{selectionCount} {selectionCount===1?'store':'stores'} selected</strong>
-      {drawing && <span>{outline?.[0].length ?? 0} inside drawing</span>}
-      {!drawing && selectionAction && children && <Button onClick={()=>{
+      <strong role="status">{count} {count===1?'store':'stores'} selected</strong>
+      {selectionAction && children && <Button onClick={()=>{
+        if (live) setVertices(null)
         selectionPanel.current.scrollIntoView({block:'nearest'})
         selectionPanel.current.querySelector('select')?.focus()
       }}>{selectionAction}</Button>}
     </div>}
-    {children && <div className="map-assignment-panel" ref={selectionPanel}>{children}</div>}
+    {children && <div className="map-assignment-panel" ref={selectionPanel}>{typeof children==='function'
+      ? children({drawing,outline,finishSelection}) : children}</div>}
   </div>
 }

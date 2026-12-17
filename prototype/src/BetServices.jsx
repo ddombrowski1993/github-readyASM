@@ -240,8 +240,8 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
     {error && map && <p role="alert">{error}</p>}
     {!map ? <Pending error={error} /> : <>
       <div className="filterbar" aria-label="BET map legend">
-        <span><span style={{ color: '#16a34a' }}>●</span> Selected BET team</span>
-        <span><span style={{ color: '#dc2626' }}>●</span> Other assigned team</span>
+        {[...new Map(map.stores.filter(row=>row.bet_team_id).map(row=>[row.bet_team_id,row])).values()]
+          .map(row=><span key={row.bet_team_id}><span style={{color:row.assignment_color}}>●</span> {row.bet_team_name}</span>)}
         <span><span style={{ color: '#9ca3af' }}>●</span> No team</span>
         {mode === 'Overall Completion' ? <><span>Yellow ring · one service complete</span><span>Green ring · both complete</span></>
           : <span>Green ring · {mode} complete</span>}

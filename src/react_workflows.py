@@ -225,7 +225,9 @@ def map_overlays(session):
     """)))
     from src import react_store_types
     react_store_types.annotate(session, stores)
-    return {"areas": areas, "stores": stores}
+    from src.react_bet_colors import bet_colors
+    colors = bet_colors([a for a in areas if a["area_type"] == "Brand Enhancement"], stores)
+    return {"areas": areas, "stores": stores, "betColors": colors}
 
 
 def reporting_snapshots(session):

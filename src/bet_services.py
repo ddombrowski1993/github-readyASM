@@ -86,7 +86,7 @@ def read_bet_service_data(session, service_year):
     return {"year": service_year, "stores": stores, "completions": completions, "expectations": expectations,
             "employees": [{"id": e.id, "name": e.full_name, "role": e.role, "active": e.active} for e in catalog[0].values()],
             "teams": [{"id": t.id, "name": t.team_name, "type": t.team_type, "active": t.active} for t in catalog[1].values()],
-            "areas": [{"team_id": a.team_id, "area_name": a.area_name, "geometry_json": a.geometry_json, "color": a.color} for a in catalog[3]]}
+            "areas": [{"id": a.id, "team_id": a.team_id, "area_name": a.area_name, "geometry_json": a.geometry_json, "color": a.color} for a in catalog[3]]}
 
 
 def service_status_rows(data):

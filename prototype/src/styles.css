@@ -18,6 +18,10 @@ small{font-size:12px}
 .button:hover,.icon-button:hover{background:var(--hover)}
 .button.primary{background:var(--primary);color:white}
 .button.primary:hover{background:var(--primary-hover)}
+.button.confirm-boundary:enabled{background:#08783c;border-color:#08783c;color:white}
+.button.confirm-boundary:enabled:hover{background:#055c2e}
+.button.cancel-boundary{background:#bf2424;border-color:#bf2424;color:white}
+.button.cancel-boundary:enabled:hover{background:#961b1b}
 .app{display:grid;grid-template-columns:var(--nav-width) minmax(0,1fr);min-height:100vh;transition:grid-template-columns .2s ease}
 .app.compact{--nav-width:74px}
 .sidebar{position:sticky;top:0;height:100dvh;background:var(--sidebar);color:var(--sidebar-text);display:flex;flex-direction:column;padding:23px 14px 15px;min-width:0;z-index:5}

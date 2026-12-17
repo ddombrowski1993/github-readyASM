@@ -2,6 +2,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {assignmentLayer} from '../prototype/src/assignmentLayer.js'
 
+test('BET boundaries use resolved colors and the primary color follows each team',()=>{
+  const stores=[1,2].map(id=>({bet_team_id:id,bet_team:'Team '+id,eligible:true}))
+  const areas=['#007d57','#2563eb','#9b46d5'].map((display_color,i)=>({
+    id:i+1,team_id:i===1?2:1,area_type:'Brand Enhancement',color:'#007d57',display_color
+  }))
+  const data={stores,areas,betColors:{1:'#007d57',2:'#2563eb'}}
+  const layer=assignmentLayer(data,'bet','Brand Enhancement')
+  assert.deepEqual(layer.areas.map(a=>a.color),areas.map(a=>a.display_color))
+  assert.deepEqual(stores.map(layer.color),['#007d57','#2563eb'])
+  assert.equal(layer.technicians.length,2)
+})
+
 test('Technician, supporting team and boundary colors stay distinct by identity',()=>{
   const stores=Array.from({length:45},(_,i)=>({id:i+1,pmt_id:i+1,pmt:i<2?'Same Name':'Member '+i,
     pmt_team_id:200+i,bet_team_id:1,bet_team:'BET West',eligible:true}))

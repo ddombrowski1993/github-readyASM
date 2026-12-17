@@ -68,7 +68,7 @@ def add_completion_legend(fmap, mode="Overall Completion"):
         '<b>BET Service Status</b><br>' + description + '</div>'))
 
 
-def build_service_map(rows, areas=(), mode="Overall Completion", selected_team_id=None):
+def build_service_map(rows, areas=(), mode="Overall Completion", selected_team_id=None, *, team_colors=None):
     valid = [r for r in rows if r.get('latitude') is not None and r.get('longitude') is not None
              and math.isfinite(float(r['latitude'])) and math.isfinite(float(r['longitude']))
              and -90 <= float(r['latitude']) <= 90 and -180 <= float(r['longitude']) <= 180]
@@ -94,18 +94,24 @@ def build_service_map(rows, areas=(), mode="Overall Completion", selected_team_i
         popup += '<br><br>' + completion_popup(row) + '<br><br>Use Service Changes below the map.'
         folium.CircleMarker([float(row['latitude']),float(row['longitude'])], radius=radius,
             color='#ffffff', weight=2 if state=='current_area' else 1, fill=True,
-            fill_color=assignment_status_color(state), fill_opacity=.92,
+            fill_color=assignment_status_color(state) if team_colors is None else team_colors.get(row['bet_team_id'], '#9ca3af'),
+            fill_opacity=.92,
             tooltip=map_text(f"Store {row['store_number']} — {row['owner_label']}"),
             popup=folium.Popup(popup,max_width=360)).add_to(fmap)
     if len(valid)>1:
         fmap.fit_bounds([[min(float(r['latitude']) for r in valid),min(float(r['longitude']) for r in valid)],
                          [max(float(r['latitude']) for r in valid),max(float(r['longitude']) for r in valid)]])
     add_completion_legend(fmap,mode)
+    legend = ('<span style="color:#dc2626">●</span> Assigned BET team / area<br>'
+              '<span style="color:#16a34a">●</span> Selected team / area<br>')
+    if team_colors is not None:
+        labels = {r["bet_team_id"]: r["bet_team_name"] for r in valid if r["bet_team_id"]}
+        legend = ''.join(f'<span style="color:{team_colors[k]}">●</span> {map_text(name)}<br>'
+                         for k, name in labels.items())
     fmap.get_root().html.add_child(folium.Element(
         '<div style="position:fixed;top:14px;right:14px;z-index:9999;background:white;padding:12px;border:1px solid #cbd5e1;border-radius:6px">'
         '<b>BET Territory Assignment</b><br>'
-        '<span style="color:#dc2626">●</span> Assigned BET team / area<br>'
-        '<span style="color:#16a34a">●</span> Selected team / area<br>'
+        f'{legend}'
         '<span style="color:#9ca3af">●</span> No team / area<br>Same inner-dot colors as Areas &amp; Maps.</div>'))
     return fmap
 

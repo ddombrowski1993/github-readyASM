@@ -8,7 +8,8 @@ from src.bet_services import (
     void_bet_service_completion, working_today, reporting_range,
 )
 from src.bet_service_reporting import STATUS_FILTERS, filter_status, history_table, status_table
-from src.bet_service_map import assignment_status_color, build_service_map, completion_halo_color
+from src.bet_service_map import build_service_map, completion_halo_color
+from src.react_bet_colors import bet_colors
 from src.maps import map_html
 from src.react_workflows import json_records
 
@@ -26,12 +27,9 @@ def service_map(session, year, query, params):
     filtered = filter_status([row for row in rows if (not owner or row["owner_key"] == owner)
                               and (not technician or row["technician_key"] == technician)
                               and query.casefold() in str(row["store_number"]).casefold()], status)
+    colors = bet_colors(data["areas"], data["stores"])
     for row in filtered:
-        state = (
-            "current_area" if row["bet_team_id"] and row["owner_key"] == owner
-            else "other_same_group" if row["bet_team_id"] else "unassigned"
-        )
-        row["assignment_color"] = assignment_status_color(state)
+        row["assignment_color"] = colors.get(row["bet_team_id"], "#9ca3af")
         row["completion_color"] = completion_halo_color(row, mode)
     areas = []
     for area in data["areas"]:
@@ -40,12 +38,12 @@ def service_map(session, year, query, params):
         except (TypeError, ValueError):
             continue
         if isinstance(geometry, dict) and geometry.get("type") in {"Polygon", "MultiPolygon"} and geometry.get("coordinates"):
-            areas.append({"area_name": area["area_name"], "color": area["color"],
+            areas.append({"area_name": area["area_name"], "color": area["display_color"],
                           "geometry": {"type": geometry["type"], "coordinates": geometry["coordinates"]}})
     if params.get("format") == "html":
         chosen_team = next((row["bet_team_id"] for row in filtered if row["owner_key"] == owner), None)
         overlays = [{**area, "geometry_json": json.dumps(area["geometry"])} for area in areas]
-        rendered = build_service_map(filtered, overlays, mode, chosen_team)
+        rendered = build_service_map(filtered, overlays, mode, chosen_team, team_colors=colors)
         if rendered is None:
             raise ValueError("No stores with coordinates match these filters.")
         return map_html(rendered)

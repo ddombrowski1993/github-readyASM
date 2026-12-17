@@ -61,6 +61,9 @@ export function assignmentLayer(data, service, type, live) {
   // links and swatches even after all of a technician's stores move elsewhere.
   const reference = live && assignmentLayer(live,service,type)
   const palette = new Map(reference?.technicians.map(t=>[t.value,t.color]))
+  if (bet && !reference) {
+    for (const [id,color] of Object.entries(data.betColors || {})) palette.set(key(id),color)
+  }
   const reserved = new Set([...palette.values(),...(reference?.areas.map(area=>area.color) || [])])
   let candidate = palette.size
   for (const id of [...labels.keys()].sort((a,b) => a.localeCompare(b,'en',{numeric:true}))) {
@@ -92,7 +95,8 @@ export function assignmentLayer(data, service, type, live) {
     used.add(color)
     outlines.set(area.id,color)
   }
-  const areas = reference?.areas || layer.map(area => ({...area,color:area.owner ? technicianColor(area.owner) : outlines.get(area.id)}))
+  const areas = reference?.areas || layer.map(area => ({...area,color:area.display_color ||
+    (area.owner ? technicianColor(area.owner) : outlines.get(area.id))}))
   const color = row => row.eligible ? technicianColor(owner(row)) : '#717780'
   return {technicians, areas, owner, color, technicianColor}
 }

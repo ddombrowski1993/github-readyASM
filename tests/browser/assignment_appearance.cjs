@@ -127,10 +127,11 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
       for (const [dx,dy] of [[-16,-16],[16,-16],[16,16],[-16,16]]) {
         await viewport.click({position:{x:x+dx,y:y+dy}})
       }
-      await button('Select stores').click()
+      assert.equal(await button('Select stores').count(),0)
       await page.getByText('2 stores selected',{exact:true}).waitFor()
       assert.deepEqual(await page.locator('.field-map-marker:has(.is-selected)').evaluateAll(
         markers=>markers.map(el=>el.title).sort()),['Store 101','Store 102'])
+      await button('Assign stores').click()
     }
     await drawPair()
     const centerBefore=await position()

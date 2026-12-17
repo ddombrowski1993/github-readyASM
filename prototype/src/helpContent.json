@@ -101,7 +101,7 @@
           "text": "Select an individual editable workspace and the correct service. PMT and Calibration use technicians. BET uses teams."
         },
         {
-          "text": "The map counts stores inside a drawing as you adjust it. Choose **Select stores** to replace your selection. On Brand Enhancement, choose **Assign BET** below the map. Choose a team by name or member. For an active BET employee without a team, confirm creation of a one-person team first. Preview and confirm the store changes separately. Use **Draw a team assignment** to save an outline as well."
+          "text": "Drawing a circle, rectangle or polygon automatically selects and counts the visible stores inside. Choose **Assign BET** to change just the assignments. To save a boundary too, open **Draw a team assignment**, choose the destination team, draw and choose **Review drawn stores**. Check the target and move settings before confirming. The green button saves eligible changes. The red button cancels the review and keeps your drawing."
         },
         {
           "text": "The Brand Enhancement layer and BET Service Tracker map show house markers for active BET employees with home coordinates when Areas & Assignments is enabled. Select a team to see its members. Use **Fit stores and bases** to bring homes into view or clear **Show BET home bases** to hide them. BET map downloads exclude private home locations."

@@ -1,5 +1,11 @@
 # Field Planner React feature parity
 
+Live assignment drawings now select enclosed stores as the shape changes. Review drawn stores uses the current geometry directly. The selected count includes stores that may be excluded in review by eligibility, target limits or protection against moves from other teams. Confirmation is green when available and Cancel review is red. Scenario selection still uses its own controls.
+
+Brand Enhancement boundaries share a palette with team markers on Areas & Assignments, the BET service map and downloaded maps. Duplicate colors are resolved for display before filtering. The oldest boundary supplies the team marker color when a team has multiple boundaries. Saved geometry, ownership, color preferences and completion rings are preserved.
+
+The production build, assignment color tests, duplicate palette test and ten isolated regression checks passed. Coverage included team drawing, protected transfers, service completion, map HTML export, home markers, map appearance and BET destination selection.
+
 Areas & Assignments shows a running store count and a separate count inside an unfinished polygon, circle or rectangle. Selected stores can be reviewed within the full-screen map. Brand Enhancement shows team members in the assignment and drawing pickers. An active BET employee with no team can be linked to a new one-person team with explicit confirmation and Employees access. This updates the employee profile separately from store reassignment. Existing review, eligibility, version checks and assignment confirmation still apply. Drawing limits and move restrictions can reduce the final included count.
 
 Verified the production build, mobile and desktop map selection, BET team creation and Undo, employee and workspace checks, named team selection, preview, save and PMT preservation on isolated PostgreSQL. Chromium regressions included 520-store assignment, team drawing and outline removal, BET completion, map appearance and home filtering.

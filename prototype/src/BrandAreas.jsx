@@ -3,7 +3,12 @@ import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
-export default function BrandAreas({ path, revision, onExpired, onSaved, view, edit }) {
+import { shade } from './assignmentLayer'
+
+export default function BrandAreas({ path, revision, onExpired, onSaved, view, edit, colors }) {
+  const used = new Set(Object.values(colors || {}))
+  let next = 0
+  while (used.has(shade(next))) next++
   const base = path + '/brand-team'
   const { data, error } = useResource(base + '?rev=' + revision, onExpired, true)
   const [search, setSearch] = useState('')
@@ -78,7 +83,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
               <select name={field}><option value="">None</option>{data.technicians.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
             </label>)}
             <label className="select-control">Starting address<input name="base" maxLength={255} /></label>
-            <label className="select-control">Area color<input type="color" name="color" defaultValue="#007d57" /></label>
+            <label className="select-control">Area color<input type="color" name="color" defaultValue={shade(next)} /></label>
           </>}
         </div>}
         {failure && <p role="alert">{failure}</p>}

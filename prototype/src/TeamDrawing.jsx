@@ -29,11 +29,11 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   },[endpoint,layer,onExpired])
 
   function reset() {setReview(null);setError('');setPage(1)}
-  async function submit(action,save=false){
+  async function submit(action,save=false,shape=drawing,extraIds=extras){
     setBusy(true)
     setError('')
     const draft = {action,layer,team:Number(team)}
-    if(action==='drawing') Object.assign(draft,drawing,{visible:stores.map(s=>s.id),versions:stores.map(s=>s.updated_at),extras,move,
+    if(action==='drawing') Object.assign(draft,shape,{visible:stores.map(s=>s.id),versions:stores.map(s=>s.updated_at),extras:extraIds,move,
       count:limit ? Number(target) : null, stretch:stretch.map(Number)})
     try {
       const result = await post(endpoint,{...draft,apply:save,confirm:save,signature:review?.signature})
@@ -51,6 +51,8 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   if(!teams.length && layer!=='bet') return <p>Create an active team for this service before drawing a team area.</p>
   const clearing=review?.action==='erase-outline'
   const included=new Set(review?.ids)
+  const blocked=Object.values(review?.reasons||{}).filter(reason=>reason==='Moving disabled').length
+  const capped=Object.values(review?.reasons||{}).filter(reason=>reason==='Outside target').length
   const rows=stores.filter(s=>review?.reasons[s.id]).map(s=>({
     id:s.id,store:s.store_number,city:s.city,current:[s[layer],s[layer+'_team']].filter(Boolean).join(' · ')||'Unassigned',
     proposed:included.has(s.id)? [layer==='bet'?s.bet:review.technician|| (layer==='calibration'?s.calibration:null),review.team].filter(Boolean).join(' · '):'Unchanged',
@@ -69,8 +71,8 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
   }
   const haloFor=s=>review?.reasons[s.id] ? included.has(s.id)?'#16a34a':'#ef4444':null
   const details=s=>[...describe(s),review?.reasons[s.id]].filter(Boolean)
-  return <div aria-busy={busy}>
-    <p>Draw around the stores to assign. Click a marker after drawing to include it beyond the target. Changing map filters starts a new draft.</p>
+  const controls=<>
+    <p>Choose a destination team and draw around the stores. Stores inside are selected automatically. Review the drawing before saving. Changing map filters starts a new draft.</p>
     <div className="filterbar">
       {layer==='bet'?<BetDestination drawing path={path} teams={teams} roster={roster} value={team}
         change={v=>{reset();setTeam(v)}} disabled={busy} onExpired={onExpired}/>:
@@ -88,24 +90,44 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
         <label className="select-control" key={direction}>{direction} miles<input type="number" min="0" max="250"
           value={stretch[i]} disabled={busy} onChange={e=>{reset();setStretch(stretch.map((v,j)=>i===j?e.target.value:v))}}/></label>)}</div>
     </details>
+  </>
+  return <div aria-busy={busy}>
     <GeographicMap title="Team assignment drawing" stores={stores} areas={overlays} focusStores fitKey={layer}
+      autoSelect selectionHeader={controls} onStartSelection={reset}
       colorFor={colorFor} describe={details} haloFor={haloFor}
       selectionCount={new Set([...inside,...extras]).size}
       onSelection={busy?undefined:(ids,points,radius)=>{reset();setInside(ids);setDrawing({points,radius});setExtras([])}}
-      selected={extras} selectOnMarker onStore={drawing&&!busy?id=>{
+      selected={[...inside,...extras]} selectOnMarker onStore={drawing&&!busy?id=>{
         reset();setExtras(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id])
-      }:undefined}/>
+      }:undefined}>
+    {({drawing:editing,outline,finishSelection})=>{
+      const reason=!team?'Choose a Destination team above. For a new one-person team, finish linking the employee first.'
+        : editing&&!outline?'Finish the shape above to review the stores inside.'
+        : !editing&&!drawing?'Draw a circle, rectangle or polygon to review.'
+        : limit&&(!Number.isInteger(Number(target))||Number(target)<1)?'Enter a positive whole number for Stores to assign or turn off Limit to target count.':''
+      return <>
+    {reason && !busy && !clearing && <p className="thresholds">{reason}</p>}
     <div className="map-selection">
-      {drawing && <><strong>{extras.length} extra stores</strong>
+      {drawing && !editing && <><strong>{extras.length} extra stores</strong>
         <Button disabled={busy} onClick={()=>{reset();setDrawing(null);setInside([]);setExtras([])}}>Clear draft drawing</Button></>}
-      <Button variant="primary" disabled={busy||!team||!drawing} onClick={()=>submit('drawing')}>Review drawn stores</Button>
-      <Button disabled={busy||!team} onClick={()=>submit('erase-outline')}>Review clearing saved outline</Button>
+      <Button variant="primary" disabled={busy||!!reason} onClick={()=>{
+        if(!editing) return submit('drawing')
+        // React batches the new selection. Preview this exact outline, never the previous draft.
+        const [,points,radius]=outline
+        finishSelection()
+        submit('drawing',false,{points,radius},[])
+      }}>Review drawn stores</Button>
+      {!editing && <Button disabled={busy||!team} onClick={()=>submit('erase-outline')}>Review clearing saved outline</Button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {review && <div>
       <h3>{review.team}</h3>
       {clearing ? <p>Remove only this team's outline. All store assignments will remain in place.</p>:<>
         <p role="status">{review.ids.length} included in green · {rows.length-review.ids.length} excluded in red · {review.added} added by stretch</p>
+        {blocked>0 && <p>{blocked} already assigned to another team. To transfer those stores, check <b>Allow moves from other teams in this service</b> and review again.</p>}
+        {capped>0 && <p>{capped} outside the target. Increase <b>Stores to assign</b> or turn off <b>Limit to target count</b> and review again.</p>}
+        {!rows.length && <p>No visible stores inside the drawing. Check your map filters and the outline.</p>}
+        {!!rows.length && !included.size && !blocked && !capped && <p>No eligible stores. Check the service classification of the selected stores.</p>}
         <p>{review.replaces?'Replace the saved boundary':'Create a boundary'} and assign included stores. Other stores stay assigned.</p>
         <MapDownload title={review.team+' assignment preview'} filename={layer+'_drawing.html'} stores={stores}
           areas={overlays.map(a=>a.radius?{...a,geometry:review.geometry}:a)} color={colorFor} haloFor={haloFor}
@@ -113,9 +135,12 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
         <Grid rows={rows.slice((page-1)*25,page*25)} id="id" columns={{store:'Store',city:'City',current:'Current',proposed:'Proposed',decision:'Selection'}}/>
         <Pager page={page} setPage={setPage} total={rows.length}/>
       </>}
-      <Button disabled={busy||(!clearing&&!review.ids.length)} onClick={()=>submit(review.action,true)}>
+      <Button variant={clearing?'secondary':'confirm-boundary'} disabled={busy||(!clearing&&!review.ids.length)} onClick={()=>submit(review.action,true)}>
         {clearing?'Confirm clearing outline':'Confirm boundary and assignments'}</Button>
-      <Button disabled={busy} onClick={reset}>Cancel review</Button>
+      <Button variant="cancel-boundary" disabled={busy} onClick={reset}>Cancel review</Button>
     </div>}
+    </>
+    }}
+    </GeographicMap>
   </div>
 }
