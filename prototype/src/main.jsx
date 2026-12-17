@@ -1,3 +1,4 @@
+import {HelpScope, PageHint} from './ContextHelp'
 import FieldSearch from './FieldSearch'
 import { ServiceDrafts } from './ServiceDrafts'
 import {mayLeavePage} from './draftGuard'
@@ -491,6 +492,7 @@ function App() {
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
       <main className="content" key={entry+':'+restored?.revision}>
+        <HelpScope page={standalone || (page==='Admin controls' && unavailable) ? 'Module management' : page} role={session.user.role}>
         {accessIssue && <p role="alert" className="panel">{accessIssue}</p>}
         {!workspace ? <p>Use the Workspace selector above or contact an administrator if your area is missing.</p> : <>
         {page === 'No modules' ? <h1>No modules are available for your account.</h1>
@@ -521,6 +523,7 @@ function App() {
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
           {!['Getting Started','GPS Activity & Store Visits'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
+          {page!=='Help' && <PageHint/>}
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
@@ -607,7 +610,7 @@ function App() {
         </Suspense>}
 
         </>}
-      </>}</main>
+      </>}</HelpScope></main>
     </div>
   </div></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
 }

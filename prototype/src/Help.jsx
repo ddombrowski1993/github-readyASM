@@ -1,3 +1,4 @@
+import {PageHint} from './ContextHelp'
 import React, {useEffect, useRef, useState} from 'react'
 import {ArrowUpRight} from 'lucide-react'
 import {label, useEnabled} from './availability'
@@ -18,11 +19,11 @@ function Article({section,navigate,close}) {
   </div>
 }
 
-export default function Help({topic,navigate,role,playbook,page,close}) {
+export default function Help({topic,navigate,role,playbook,page,close,lessonNumber}) {
   const enabled = useEnabled()
   const [search,setSearch] = useState(topic||'')
   const filter=search.trim().toLowerCase()
-  const sections=content.sections.filter(item=>
+  const sections=lessonNumber ? [] : content.sections.filter(item=>
     (!item.module || (enabled(item.module) && permitted({user:{role}},item.module))) &&
     (!item.requires || enabled(item.requires)) && (!page || item.module===page) &&
     [item.title,item.module && label(item.module),...item.items.map(row=>row.text)].some(value=>
@@ -30,7 +31,7 @@ export default function Help({topic,navigate,role,playbook,page,close}) {
   const groups = playbook ? [] : trainingLibrary(id=>enabled(id) && permitted({user:{role}},id),page,filter)
   const videos = groups.map(({category,lessons})=><section key={category}>
     <h3>{category}</h3>
-    {lessons.map(lesson=><TrainingVideo key={lesson.id} lesson={lesson}/>)}
+    {lessons.filter(item=>!lessonNumber || item.number===lessonNumber).map(lesson=><TrainingVideo initialOpen={!!lessonNumber} key={lesson.id} lesson={lesson}/>)}
   </section>)
   const resources=[
     ['Reporting & Analytics', ['equipment','Work Order Analytics','GPS Activity & Store Visits','Report generation']],
@@ -50,7 +51,7 @@ export default function Help({topic,navigate,role,playbook,page,close}) {
       <Article section={section} close={()=>dialog.current.close()}/></section>)}
   </dialog>
   return <>
-    <h1>Help &amp; How To</h1>
+    <h1 className="help-page-title">Help &amp; How To <PageHint/></h1>
     <Panel title="Field Planner guide" subtitle={content.notice}
       action={<SearchBox value={search} onChange={setSearch} placeholder="Search the guide…" />}>
       {videos}

@@ -1,3 +1,4 @@
+import {PageHint} from './ContextHelp'
 import React, { useState } from 'react'
 import { Button, Panel, SearchBox, Select } from './ui'
 import { Pending, post, useResource } from './live'
@@ -6,7 +7,7 @@ import { label } from './availability'
 export default function ModuleControls({onExpired, onChanged, standalone}) {
   const [open,setOpen] = useState(standalone)
   return <Panel title="Module & Feature Management" subtitle="Global availability for every account and workspace on Render."
-    action={!standalone && <Button aria-expanded={!!open} onClick={()=>setOpen(!open)}>{open?'Close management':'Manage modules'}</Button>}>
+    action={standalone ? <PageHint/> : <Button aria-expanded={!!open} onClick={()=>setOpen(!open)}>{open?'Close management':'Manage modules'}</Button>}>
     {(standalone || open) && <Choices onExpired={onExpired} onChanged={onChanged}/>}
   </Panel>
 }

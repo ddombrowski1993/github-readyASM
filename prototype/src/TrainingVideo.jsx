@@ -6,8 +6,8 @@ function clock(seconds) {
   return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
 }
 
-export default function TrainingVideo({lesson}) {
-  const [open, setOpen] = useState(false)
+export default function TrainingVideo({lesson,initialOpen=false}) {
+  const [open, setOpen] = useState(initialOpen)
   const player = useRef(null)
   const base = '/training/' + lesson.id
   function jump(seconds) {
@@ -16,7 +16,7 @@ export default function TrainingVideo({lesson}) {
     video.scrollIntoView({block:'nearest'})
     video.focus({preventScroll:true})
   }
-  return <details className="training" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details open={open} className="training" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Video {lesson.number} · {clock(lesson.duration)} · {lesson.level}
       <strong>{lesson.title}</strong>
     </summary>
