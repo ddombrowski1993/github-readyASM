@@ -17,6 +17,13 @@ def prepare(conn, number):
             values (:i,:first,:last,:name,:role,:team,true,3,'Cleveland','OH',41.49,:lon,now(),now())"""),
             dict(i=i,first=first,last=last,name=first+' '+last,role=role,team=team,lon=-81.69-i*.006))
     conn.exec_driver_sql("select setval('employees_id_seq',4)")
+    if number == 3:
+        import os
+        conn.exec_driver_sql("update employees set team_id=null where id=2")
+        if os.environ.get("LESSON") == "03":
+            conn.exec_driver_sql("""insert into employees
+                (first_name,last_name,full_name,role,employee_number,active,created_at,updated_at)
+                values ('Robin','Dale','Robin Dale','Brand Enhancement','LD25',true,now(),now())""")
     with Path(__file__).with_name('Lake-District.csv').open() as file:
         for i,row in enumerate(csv.DictReader(file),1):
             excluded = i == 6

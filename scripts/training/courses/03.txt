@@ -1,5 +1,5 @@
 Adding and Managing Employees
-Add a PMT technician with a home base, edit the monthly target and put a Brand Enhancement employee on a team.
+Add a PMT technician with a home base, edit the monthly target and pair two Brand Enhancement employees.
 # Add a technician
 intro|Let's add Maya to the workforce. You'll need her service role and a reliable location for the start of her route.
 open|Under Set Up and Maintain, open Employees and Teams. These are operational records. Adding someone here doesn't create a website login.|reveal|~500|+b:Set Up & Maintain|+b:Employees & Teams
@@ -15,6 +15,6 @@ save|Keep Active employee checked for someone who's available for work. Save and
 edit|Her workload has changed. Choose Edit, change her monthly target to three, and save. Check the new target when you build the next draft.|+e:Maya Reed|#l:Monthly PMT store target=>3|+b:Save employee|?t:Maya Reed
 # Set up a team
 teams|For Brand Enhancement, work can go to a team. Open Teams, select Add team, and enter a name everyone will recognize.|+b:Teams|+b:+ Add team|#l:Team name=>Harbor
-crew|Choose Brand Enhancement and save. Check for Harbor in the list before adding members.|>l:Team type=>Brand Enhancement|+b:Save team|?t:Harbor
-member|Return to Employee list and edit Jordan, an existing Brand Enhancement employee. Select Harbor as the team and save.|+b:Employee list|+e:Jordan Lane|>f:Team=>Harbor|+b:Save employee
+crew|Choose Brand Enhancement. Check Jordan and Robin. A team needs at least two active employees. Adding an employee alone won't create a team.|>l:Team type=>Brand Enhancement|+l:Jordan Lane · Brand Enhancement|+l:Robin Dale · Brand Enhancement · LD25
+member|Check the selected names, then save the team. Verify both members beside Harbor and return to the employee list.|?t:Jordan Lane, Robin Dale|+b:Save team|?t:Harbor|+b:Employee list
 finish|Filter the directory to Harbor and check the membership. Now you're ready to assign stores to the people who will service them.|>c:select[aria-label="Team"]:visible=>Harbor|?t:Jordan Lane

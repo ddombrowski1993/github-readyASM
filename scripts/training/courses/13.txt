@@ -15,8 +15,8 @@ upload|Choose Import Employees and select the roster file. Check names and emplo
 apply|Import the new worker and verify the results. Collapse the review before moving to team membership.|?c:.import-counts|+b:Import employees|?c:[aria-label="Import results"] .stats|+b:− Collapse workbook review
 # Manage team membership
 teams|Add a team named Harbor. Choose Brand Enhancement for a crew that shares responsibility for a route.|+b:Teams|+b:+ Add team|#l:Team name=>Harbor|>l:Team type=>Brand Enhancement
-crew|Save the team. Back in the employee list, edit Robin, the person we just imported.|+b:Save team|?t:Harbor|+b:Employee list|+e:Robin Dale
-member|Choose Harbor and save. Filter the directory to Harbor to verify membership.|>f:Team=>Harbor|+b:Save employee|>c:select[aria-label="Team"]:visible=>Harbor|?t:Robin Dale
+crew|Check Jordan, then Robin, the person we imported. Save becomes available when you select at least two active employees. Verify both names before saving.|+l:Jordan Lane · Brand Enhancement|+l:Robin Dale · Brand Enhancement · LD25|?t:Jordan Lane, Robin Dale|+b:Save team
+member|Check the members beside Harbor. Use Edit team to change the pairing. In Employee list, filter by Harbor to verify both employees.|?t:Harbor|?b:Edit team|+b:Employee list|>c:select[aria-label="Team"]:visible=>Harbor|?t:Robin Dale
 # Review a departure
 leave|Before a PMT technician leaves, check assigned stores. Reset the filters, edit Avery and expand territory redistribution.|+b:Reset directory filters|+e:Avery Bell|+t:PMT territory redistribution
 split|Review the receiving technicians for a split. Check coverage and capacity before transferring work. We'll cancel this example and keep Avery's assignments.|>l:Reassignment option=>Split stores across nearby technicians|?l:Receiving technicians|+b:Cancel

@@ -10,7 +10,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [01 · Getting Started with Field Planner](../prototype/public/training/setup.mp4) | Standard | 3:32 | 10.68 | [71](../prototype/public/training/setup.vtt) | 0:00 Find the next task · 0:34 Bring in your stores · 1:06 Add your employee · 1:52 Assign the work · 2:25 Create and publish |
 | [02 · Importing and Managing Stores](../prototype/public/training/02.mp4) | Standard | 2:45 | 7.21 | [55](../prototype/public/training/02.vtt) | 0:00 Prepare your workbook · 0:31 Check and import · 1:24 Find and edit a store · 1:57 Update types in bulk · 2:26 Filter map markers |
-| [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | Standard | 2:04 | 4.46 | [39](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:59 Set a starting point · 1:32 Set up a team |
+| [03 · Adding and Managing Employees](../prototype/public/training/03.mp4) | Standard | 2:07 | 4.51 | [40](../prototype/public/training/03.vtt) | 0:00 Add a technician · 0:59 Set a starting point · 1:32 Set up a team |
 | [04 · Assigning Stores to Technicians](../prototype/public/training/04.mp4) | Standard | 3:12 | 13.46 | [65](../prototype/public/training/04.vtt) | 0:00 Choose the right layer · 0:48 Assign one store · 1:17 Assign a group · 1:57 Draw a BET team boundary |
 
 ## Scheduling
@@ -53,7 +53,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [12 · Advanced Store Management](../prototype/public/training/12.mp4) | Advanced | 2:57 | 8.30 | [57](../prototype/public/training/12.vtt) | 0:00 Investigate a workbook · 1:00 Protect existing records · 1:41 Correct a location · 2:33 Filter and export |
 | [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 2:56 | 8.72 | [55](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:43 Review the receiving side · 2:22 Verify ownership |
 | [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:58 | 6.37 | [61](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:03 Verify the saved warehouse · 1:22 Assign support coverage · 2:12 Verify coverage in the field |
-| [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:48 | 6.82 | [45](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:33 Manage team membership · 1:59 Review a departure |
+| [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:39 | 6.43 | [47](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:24 Manage team membership · 1:52 Review a departure |
 | [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:42 | 13.12 | [49](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:46 Select precisely · 1:20 Rebuild and inspect boundaries · 2:19 Preview an assignment workbook |
 | [05 · Territory Scenario Planning](../prototype/public/training/05.mp4) | Advanced | 3:12 | 10.69 | [54](../prototype/public/training/05.vtt) | 0:00 Create a proposal · 0:40 Model a new hire · 1:32 Compare alternatives · 2:13 Resolve and publish |
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | Advanced | 2:52 | 8.15 | [49](../prototype/public/training/15.vtt) | 0:00 Set scheduling rules · 0:47 Compare route methods · 1:22 Test release and capacity · 2:11 Review draft changes |
@@ -81,6 +81,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**42 videos** · 25 standard · 17 advanced · 112:37 total · 310.59 MB of MP4 files · 2101 captions.
+**42 videos** · 25 standard · 17 advanced · 112:31 total · 310.26 MB of MP4 files · 2104 captions.
 
 [Production status and known limitations](training-verification.md) · [Recording instructions](../scripts/training/README.md)

@@ -8,7 +8,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 |---|---|---|---|---:|---:|---|
 | 01 · Getting Started with Field Planner | Getting Started | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:32 | 10.68 | Reviewed |
 | 02 · Importing and Managing Stores | Stores | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:45 | 7.21 | Reviewed |
-| 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:04 | 4.46 | Reviewed |
+| 03 · Adding and Managing Employees | Employees | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:07 | 4.51 | Reviewed |
 | 04 · Assigning Stores to Technicians | Areas & Maps | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 13.46 | Reviewed |
 | 06 · Creating Your First PMT Schedule | PMT Monthly Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:31 | 7.38 | Reviewed |
 | 07 · Brand Enhancement and BET Scheduling | BET Scheduler | Standard | ✓ ✓ ✓ ✓ ✓ ✓ | 2:05 | 6.38 | Reviewed |
@@ -31,7 +31,7 @@ For each row the six stages in order are **recording, narration, captions, encod
 | 12 · Advanced Store Management | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:57 | 8.30 | Reviewed |
 | 41 · Transferring Stores Between Workspaces | Stores | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:56 | 8.72 | Reviewed |
 | 40 · Support Contacts and Warehouse Coverage | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:58 | 6.37 | Reviewed |
-| 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:48 | 6.82 | Reviewed |
+| 13 · Advanced Employee and Team Management | Employees | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:39 | 6.43 | Reviewed |
 | 14 · Advanced Maps and Territory Management | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:42 | 13.12 | Reviewed |
 | 05 · Territory Scenario Planning | Areas & Maps | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 3:12 | 10.69 | Reviewed |
 | 15 · Advanced PMT Scheduling | PMT Monthly Scheduler | Advanced | ✓ ✓ ✓ ✓ ✓ ✓ | 2:52 | 8.15 | Reviewed |
@@ -91,7 +91,9 @@ The 24 new lessons use separate disposable sessions with a recurring fictional r
 
 Re-recorded 02, 03, 04, 07, 14, 27, 29, 37 and 40 against the React production build at a769bae in disposable Lake District workspaces. Lesson 04 transfers four stores to Harbor and shows both saved team colors. Lesson 29 covers personal settings for ordinary accounts. Lesson 27 includes administrator controls and retains its access restriction.
 
-The 42 recordings contain 167 chapters and 2,101 English caption cues. Static assets total 312.22 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine replacements, inspected rendered frames and narration samples and compared all 449 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+The 42 recordings contain 167 chapters and 2,104 English caption cues. Static assets total 311.90 MB including posters and captions. Checked the script, timing, poster, duration, embedded chapter markers and media formats across the catalog. For the nine earlier replacements, inspected rendered frames and narration samples and compared all 449 caption intervals against the Kokoro af_heart source audio. Minimum correlation was 0.9885 or higher.
+
+Re-recorded lessons 03 and 13 for the two-person minimum. Both show Jordan and Robin joining Harbor from the team form. Verified the saved roster, inspected rendered footage and narration, and checked all 87 caption intervals against Kokoro af_heart audio with minimum correlation above 0.9967. Desktop and phone-sized playback and chapter seeking passed.
 
 Lesson 14 demonstrates the top-right X in the expanded map and Light streets. The recording uses the in-page expansion to keep a constant frame size. Separate browser checks cover native full screen and the phone fallback.
 
