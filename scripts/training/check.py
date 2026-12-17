@@ -12,8 +12,10 @@ from PIL import Image
 work = Path(os.environ['FILM'])
 number = os.environ['LESSON']
 app = Path(sys.argv[1])
-base = app/'public/training'/number
-metadata = json.loads((app/f'src/{number}Video.json').read_text())
+slug = 'setup' if number == '01' and not (app/'src/01Video.json').exists() else number
+base = app/'public/training'/slug
+metadata = json.loads((app/f'src/{slug}Video.json').read_text())
+assert metadata['id'] == slug
 ff = [imageio_ffmpeg.get_ffmpeg_exe(), '-loglevel','error','-xerror','-i',base.with_suffix('.mp4')]
 pcm = subprocess.check_output(ff+['-ar','22050','-f','s16le','-'])
 signal = np.frombuffer(pcm,'<i2').astype(float)/32768

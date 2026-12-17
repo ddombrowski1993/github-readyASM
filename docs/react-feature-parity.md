@@ -620,3 +620,11 @@ The production build and 91 targeted data tests passed. Sixteen selected browser
 The complete library passed desktop and touch-emulated Chrome checks at 1440 and 390 pixels, including lazy loading, HTTP ranges, playback controls, captions, chapter seeks, search and contextual Help. Every file also reached the end in a separate accelerated playback check. See the [verification record](usability.md) for measured changes, regression coverage and reruns. A missing mapping storage warning surfaced in the final import checks. Storage notices now remain visible with advanced import tools closed. The rebuilt client and unavailable mapping import passed. The existing Vite chunk size warning remains.
 
 No physical handset, production geocoder, deployment bandwidth or first-time human comprehension test was run. The exercises use fictional records in isolated test workspaces. The dashboard and specialist reporting views retain their existing navigation. No changes to the scheduling engine, persistent schema, deployment services or independent Streamlit application were required.
+
+### Follow-up verification against 8850b60
+
+The dashboard again offers service selection in a multi-service workspace without a saved preference. An explicit preference restores a direct shortcut. The four-step guide still suggests an applicable service. The setup browser test checks both dashboard states, including a new sign-in.
+
+Four isolated checks passed against the rebuilt client. They covered setup navigation, [matching PMT inputs and outputs](usability.md#follow-up-comparison-with-the-original-client) across two builds, and publication through Excel export in empty and 426-store workspaces. The frontend comparison used the same API and scheduling logic for both builds. It covered one- and two-month recommended cycles.
+
+All 17 lessons passed another Help playback run at 1440 and 390 pixels. The 51 delivered MP4, JPEG and VTT files matched the reviewed copies byte for byte. The recording checker accepts both the numbered introduction during production and its published setup filename. A fresh decode of the published introduction matched the original mix across all 71 caption intervals. On narrow screens, use full screen in landscape to read dense map and schedule labels.
