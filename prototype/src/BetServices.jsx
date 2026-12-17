@@ -1,4 +1,5 @@
 import {SectionHint} from './ContextHelp'
+import {useBetHomes} from './BetHomes'
 import {SectionActions, SectionCenter, catalogSections, exportFilters} from './SectionExports'
 import { ServiceForm } from './ServiceDrafts'
 import React, { useEffect, useState } from 'react'
@@ -218,9 +219,11 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
   const row = map?.stores.find(store => String(store.id) === selected) ?? map?.stores[0]
   const mode = filters.mode ?? 'Overall Completion'
   const missing = map?.stores.filter(store => !located(store)).length ?? 0
+  const {homes, control} = useBetHomes(base.split('/')[1], revision, onExpired, true, filters.owner, filters.technician)
   return <Panel title="BET service map" action={<SectionActions workspace={base.split('/')[1]} title="Service map stores" id="bet.map" filters={exportFilters(params)}/>}>
     <div className="filterbar">
       <Select label="Map BET owner" value={filters.owner ?? ''} options={options(map?.owners)} onChange={value => change('owner', value)} />
+      {control}
       <Select label="Map BET technician" value={filters.technician ?? ''} options={options(map?.technicians)}
         onChange={value => change('technician', value)} />
       <Select label="Completion display" value={mode} options={map?.modes ?? ['Overall Completion']} onChange={value => change('mode', value)} />
@@ -243,10 +246,11 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
         {mode === 'Overall Completion' ? <><span>Yellow ring · one service complete</span><span>Green ring · both complete</span></>
           : <span>Green ring · {mode} complete</span>}
       </div>
-      {map.stores.some(located) ? <>
-        {!error && <a className="button secondary" href={'/api/' + path + '&format=html'}>
+      {!map.stores.some(located) && <p>{row ? 'Matching stores have no map coordinates.' : 'No current BET stores match these filters.'}</p>}
+      {(map.stores.some(located) || homes.length > 0) && <>
+        {!error && map.stores.some(located) && <a className="button secondary" href={'/api/' + path + '&format=html'}>
           <Download size={16} />Export BET service map</a>}
-        <GeographicMap title="BET service completion map" stores={map.stores} areas={map.areas}
+        <GeographicMap title="BET service completion map" stores={map.stores} areas={map.areas} bases={homes} fitBases
         describe={store => [store.address, [store.city, store.state].filter(Boolean).join(', '),
           'BET technician: ' + (store.bet_employee_name || 'Team-based assignment'), 'BET team: ' + store.owner_label,
           ...Object.entries(data.services).flatMap(([key, label]) => [
@@ -255,8 +259,7 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
           ])]}
         colorFor={store => store.assignment_color} haloFor={store => store.completion_color}
         fitKey={path} selected={row ? [row.id] : []} selectOnMarker onStore={id => setSelected(String(id))} />
-      </>
-        : <p>{row ? 'Matching stores have no map coordinates.' : 'No current BET stores match these filters.'}</p>}
+      </>}
       {!!missing && <p>{missing} matching stores have no coordinates and can be selected below.</p>}
       {row && <>
         <Select label="Store selected on map" value={String(row.id)} onChange={setSelected}

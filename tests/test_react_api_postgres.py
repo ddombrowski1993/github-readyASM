@@ -8484,6 +8484,12 @@ def test_assignment_bases_and_unassigned_preview(api_environment):
         conn.exec_driver_sql("""
             UPDATE fp_member.employees SET home_address='Fixture home',home_latitude=40,home_longitude=-82;
             UPDATE fp_member.employees SET active=false WHERE id=2;
+            INSERT INTO fp_member.employees(full_name,role,team_id,home_address,home_latitude,home_longitude,active,created_at,updated_at)
+            VALUES ('Brand member','Brand Enhancement',1,'Private street',39,-84,true,now(),now()),
+                   ('Unattached BET','BET',null,'Private street',40,-85,true,now(),now()),
+                   ('Inactive','BET',1,null,39,-84,false,now(),now()),
+                   ('Missing','BET',1,null,null,-84,true,now(),now()),
+                   ('Invalid','BET',1,null,92,-84,true,now(),now());
             INSERT INTO fp_member.stores (store_number, active, created_at, updated_at)
             SELECT (n + 300)::text, true, now(), now() FROM generate_series(1,26) n;
         """)
@@ -8491,12 +8497,16 @@ def test_assignment_bases_and_unassigned_preview(api_environment):
     endpoint = "/api/workspaces/3/map"
     with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
         assert client.get(endpoint + "?bases=pmt").status_code == 401
+        assert client.get(endpoint + "?bases=bet").status_code == 401
         assert client.get(endpoint + "?summary=pmt").status_code == 401
         for user in ("member", "manager", "admin"):
             assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
             assert "Fixture home" not in client.get(endpoint).text
             base, = client.get(endpoint + "?bases=pmt").json()
             assert base["name"] == "Field Technician" and base["address"] == "Fixture home"
+            homes = client.get(endpoint + "?bases=bet").json()
+            assert [(h["name"], h["team_id"]) for h in homes] == [("Brand member",1), ("Unattached BET",None)]
+            assert all("address" not in h for h in homes)
             assert client.get(endpoint + "?bases=calibration").json() == []
             assert client.get(endpoint + "?bases=unknown").status_code == 400
             for layer, total in [("pmt", 26), ("calibration", 27), ("bet", 26)]:
@@ -8523,7 +8533,20 @@ def test_assignment_bases_and_unassigned_preview(api_environment):
                 ]
             if user == "member":
                 assert client.get(endpoint.replace("/3/", "/4/") + "?bases=pmt").status_code == 403
+                assert client.get(endpoint.replace("/3/", "/4/") + "?bases=bet").status_code == 403
                 assert client.get(report.replace("/3/", "/4/") + "&preview=1").status_code == 403
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_bet_homes_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            INSERT INTO fp_member.employees(full_name,role,team_id,home_latitude,home_longitude,active,created_at,updated_at)
+            VALUES ('Morgan Sample','Brand Enhancement',1,39.76,-84.19,true,now(),now()),
+                   ('Taylor Example','BET',1,39.35,-83.9,true,now(),now()),
+                   ('Unattached BET','BET',null,40.6,-83.7,true,now(),now());
+        """)
+    run_browser_workflow(monkeypatch, "bet_homes.cjs")
 
 
 def test_edited_rebalance_and_filtered_exports(api_environment):

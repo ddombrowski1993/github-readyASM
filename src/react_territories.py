@@ -852,10 +852,12 @@ def technician_roster(session, layer, *, staffing=False):
 
 
 def technician_bases(session, layer):
-    if layer not in ("pmt", "calibration"):
-        raise ValueError("Choose a PMT or Calibration layer.")
+    if layer not in LAYERS:
+        raise ValueError("Choose a PMT, Brand Enhancement or Calibration layer.")
+    # BET maps display team members without sending their street addresses.
+    detail = Employee.team_id if layer == "bet" else Employee.home_address.label("address")
     rows = session.execute(select(
-        Employee.id, Employee.full_name.label("name"), Employee.role, Employee.home_address.label("address"),
+        Employee.id, Employee.full_name.label("name"), Employee.role, detail,
         Employee.home_city.label("city"), Employee.home_state.label("state"),
         Employee.home_latitude.label("latitude"), Employee.home_longitude.label("longitude")
     ).where(Employee.active.is_(True), Employee.home_latitude.between(-90, 90),

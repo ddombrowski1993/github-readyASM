@@ -1,0 +1,52 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+;(async()=>{
+  const browser=await chromium.launch()
+  try {
+    for (const width of [390,1440]) {
+      const page=await browser.newPage({viewport:{width,height:850},isMobile:width<500})
+      page.setDefaultTimeout(12000)
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.route('https://tile.openstreetmap.org/**',r=>r.abort())
+      const url='http://127.0.0.1:'+Number(process.argv[2])+'/?workspace=3&page='
+      const field=name=>page.getByLabel(name,{exact:true})
+      const button=name=>page.getByRole('button',{name,exact:true})
+      const pins=page.locator('.field-map-base')
+      async function count(n) {
+        if(n) await pins.nth(n-1).waitFor()
+        await pins.nth(n).waitFor({state:'detached'})
+        assert.equal(await pins.count(),n)
+      }
+      await page.goto(url+'Areas+%26+Maps&view=bet')
+      await page.locator('[name=identifier]').fill('member')
+      await page.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      await count(3)
+      const marker=page.locator('[title="Morgan Sample start / home base"]')
+      await marker.click()
+      await page.locator('.leaflet-popup-content').filter({hasText:'Morgan Sample'}).waitFor()
+      await field('Technician').selectOption('team:1')
+      await count(2)
+      await field('Show BET home bases').uncheck()
+      await count(0)
+      await field('Show BET home bases').check()
+      await count(2)
+      const [file]=await Promise.all([page.waitForEvent('download'),button('Download visible map').click()])
+      assert(!fs.readFileSync(await file.path(),'utf8').includes('Morgan Sample'))
+      await field('Assignment layer').selectOption('pmt')
+      await count(0)
+      await field('Assignment layer').selectOption('bet')
+      await count(3)
+      await page.goto(url+'Brand+Enhancement&view=map')
+      await count(3)
+      await field('Map BET owner').selectOption('team:1')
+      await count(2)
+      await field('Show BET home bases').uncheck()
+      await count(0)
+      assert.deepEqual(errors,[])
+      await page.close()
+    }
+  } finally { await browser.close() }
+})().catch(error=>{console.error(error);process.exitCode=1})

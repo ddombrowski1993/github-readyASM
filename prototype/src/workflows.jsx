@@ -1,4 +1,5 @@
 import {storeTypes,typeCodes} from './storeTypes'
+import {useBetHomes} from './BetHomes'
 import {SectionHint} from './ContextHelp'
 import EquipmentChanges from './EquipmentChanges'
 import { scheduleReports } from './ScheduleExports'
@@ -307,6 +308,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
   const basesEnabled = showBases && service !== 'bet'
+  const betHomes = useBetHomes(workspace, revision, onExpired, service === 'bet' && !managed && !overview, employee)
   const baseResult = useResource(basesEnabled ? path + '?bases=' + service + '&rev=' + revision : null, onExpired)
   if (!data) return <><h1>Areas & Maps</h1><Pending error={error} /></>
   const bases = basesEnabled ? baseResult.data || [] : []
@@ -399,7 +401,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         onChange={event=>setIncludeUnassigned(event.target.checked)} /> Include unassigned stores</label>}
       {!employee && <label className="checkbox-row"><input type="checkbox" checked={!hideUnassigned}
         onChange={event => setHideUnassigned(!event.target.checked)} /> Show unassigned stores</label>}
-      {service !== 'bet' && <label className="checkbox-row"><input type="checkbox" checked={showBases}
+      {service === 'bet' ? betHomes.control : <label className="checkbox-row"><input type="checkbox" checked={showBases}
         onChange={event => setShowBases(event.target.checked)} /> Show technician home bases and include in map downloads</label>}
       {allowCompletion && service==='bet' && <label className="checkbox-row"><input type="checkbox" checked={showCompletion}
         onChange={event=>{setShowCompletion(event.target.checked);setCompletionNotice('')}} /> Show BET service completion halos</label>}
@@ -457,7 +459,8 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, search, hideUnassigned,includeUnassigned,requiredTypes])} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      targetFor={row => !row.eligible || !owner(row)} colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} />}</Suspense>
+      targetFor={row => !row.eligible || !owner(row)} colorFor={color} haloFor={haloFor} describe={details}
+      bases={service === 'bet' ? betHomes.homes : shownBases} fitBases={service === 'bet'} />}</Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}

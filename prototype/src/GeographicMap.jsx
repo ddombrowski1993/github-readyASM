@@ -62,9 +62,11 @@ function validColor(value) {
 export default function GeographicMap({
   warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
   onSelection, selected = [], fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
-  onLine, numberFor, bubbles, onBubble, bases = [], clusterStores = false, focusStores = false, clickTolerance,
+  onLine, numberFor, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
+  // Refit once when asynchronously loaded homes arrive or their filter changes.
+  const boundsKey = fitBases ? JSON.stringify([fitKey, validBases.map(b=>[b.latitude,b.longitude])]) : fitKey
   const account = React.useContext(PreferenceOwner)
   const [offset, setOffset] = useState(() => {
     const value = preference(account, 'markerOffset')
@@ -340,8 +342,9 @@ export default function GeographicMap({
       }
       marker.addTo(layers.markers)
     }
-    if (!home.current || activeFit.current !== fitKey) {
+    if (!home.current || activeFit.current !== boundsKey) {
       const bounds = storeBounds()
+      if (fitBases && !focusStores) validBases.forEach(base=>bounds.extend([base.latitude,base.longitude]))
       if (!focusStores) bounds.extend(layers.areas.getBounds())
       if (bounds.isValid()) {
         const saved = !home.current && viewRef?.current.viewport
@@ -349,9 +352,9 @@ export default function GeographicMap({
         if (saved) map.setView(saved.center,saved.zoom,{animate:false})
         else fit(bounds)
       }
-      activeFit.current = fitKey
+      activeFit.current = boundsKey
     }
-  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, boundsKey, fitBases, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
 
   useEffect(() => {
     const map = mapRef.current

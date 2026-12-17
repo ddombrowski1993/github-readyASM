@@ -98,6 +98,9 @@
           "text": "Select an individual editable workspace and the correct service. PMT and Calibration use technicians. BET uses teams."
         },
         {
+          "text": "The Brand Enhancement layer and BET Service Tracker map show house markers for active BET employees with home coordinates when Areas & Assignments is enabled. Select a team to see its members. Use **Fit stores and bases** to bring homes into view or clear **Show BET home bases** to hide them. BET map downloads exclude private home locations."
+        },
+        {
           "text": "Choose the assignment layer. Select stores on the map or list, choose a recipient, check the proposed changes and confirm. Open **Advanced territory tools** for boundaries, assignment history and workbooks. For a rebalance, preview the source and receiving technicians, including any with no stores. Download the proposed moves before applying them."
         },
         {
