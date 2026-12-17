@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import EquipmentChanges from './EquipmentChanges'
 import { scheduleReports } from './ScheduleExports'
 import {ToolPage, ToolAction} from './ToolExports'
@@ -468,7 +469,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
     rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
   <details className="extra-tools" open={rosterOpen || !!editor || showHistory || showRebalance || showAuto}>
-    <summary>Advanced territory tools · boundaries, teams, history and workbooks</summary>
+    <summary>Advanced territory tools · boundaries, teams, history and workbooks<SectionHint title="Advanced territory tools"/></summary>
     <div className="map-selection">
       <Button disabled={Boolean(editor)||teamDrawing} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
       {editor && <small>Save or close the territory editor before changing layers.</small>}
@@ -883,7 +884,7 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
     null, !!data && valid && canExport)
   return <Panel title={run.run_name} action={reports.action('stops')} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
     {published && enabled('PMT Monthly Scheduler') && <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{view:'download'})}>Download Schedule</Button>}
-    {published && <details className="extra-tools"><summary>Manage schedule · edits, reconciliation and carryover</summary>
+    {published && <details className="extra-tools"><summary>Manage schedule · edits, reconciliation and carryover<SectionHint title="Manage schedule"/></summary>
     <div className="help-actions">
       {enabled('PMT Monthly Scheduler') && <>
         <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{route:{employee:technician,month:range.start?.slice(0,7)}})}>Edit scheduled dates and stop order</Button>
@@ -1073,7 +1074,7 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
       <summary>{review === 'duration' ? 'Work order duration review' : 'Work order cancellations'}</summary>
       <WorkOrderReview activation={jump?.section===review?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
     </details>)}
-    <details id="order-settings" className="panel"><summary>Work order duration settings</summary>
+    <details id="order-settings" className="panel"><summary>Work order duration settings<SectionHint title="Work order duration settings"/></summary>
       <WorkOrderDurationRules activation={jump?.section==='settings'?jump:null} path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
     {error && data && <p role="alert">{error}</p>}
@@ -1459,7 +1460,7 @@ function WorkOrderImport({ path, onExpired, onImported }) {
       {validation.mapping_errors.map(error => <p role="alert" key={error}>{error}</p>)}
       {validation.unrecognized_statuses.length > 0 && <p>Grouped as Other: {validation.unrecognized_statuses.join(', ')}</p>}
       <Grid rows={preview.rows} columns={tableColumns} />
-      {preview.duplicates.length > 0 && <details><summary>Duplicate work order preview</summary>
+      {preview.duplicates.length > 0 && <details><summary>Duplicate work order preview<SectionHint title="Duplicate work order preview"/></summary>
         <p>Showing {preview.duplicates.length} of {preview.duplicate_preview_count} duplicate work-order rows.</p>
         <Grid rows={preview.duplicates} id="source_row_number" columns={{ source_row_number: 'Workbook row', ...tableColumns, short_description: 'Description' }} />
         <Button icon={Download} disabled={busy} onClick={() => upload('duplicates')}>Download duplicate preview</Button></details>}
@@ -2018,7 +2019,7 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
     <EquipmentDefinitions data={data} />
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
-    <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis</summary>
+    <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis<SectionHint title="Equipment team and technician analysis"/></summary>
       <EquipmentTeam workspace={workspace} cutoff={snapshot.date} activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
         onCompare={name => visit('history', name)} thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
@@ -2038,7 +2039,7 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
           onClick={() => drill(key, row[key], true)}>{row.open} open</button> : <small>{row.open} open</small>}
       </div>)}</div>
     </Panel>)}</div>
-    <details id="equipment-performance" className="panel"><summary>Equipment performance comparison</summary>
+    <details id="equipment-performance" className="panel"><summary>Equipment performance comparison<SectionHint title="Equipment performance comparison"/></summary>
       <EquipmentPerformance activation={jump?.section === 'performance' ? jump : null} key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
         filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
@@ -2046,11 +2047,11 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
       onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
     <EquipmentStoreLookup key={JSON.stringify(scope)} path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
-    <details id="equipment-incomplete" className="panel"><summary>Incomplete stores and work orders</summary>
+    <details id="equipment-incomplete" className="panel"><summary>Incomplete stores and work orders<SectionHint title="Incomplete stores and work orders"/></summary>
       <EquipmentIncomplete activation={jump?.section === 'incomplete' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/incomplete'} filters={scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} onStore={lookup} />
     </details>
-    <details id="equipment-outstanding" className="panel"><summary>Outstanding Equipment PMs</summary>
+    <details id="equipment-outstanding" className="panel"><summary>Outstanding Equipment PMs<SectionHint title="Outstanding Equipment PMs"/></summary>
       <EquipmentOutstanding activation={jump?.section === 'outstanding' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/outstanding'}
         population={population} setPopulation={setPopulation}
         filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
@@ -2075,7 +2076,7 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
         referenceRevision={referenceRevision} onExpired={onExpired} />
     </details>
     <details id="equipment-planned" className="panel">
-      <summary>PMT schedule and store progress</summary>
+      <summary>PMT schedule and store progress<SectionHint title="PMT schedule and store progress"/></summary>
       <EquipmentPlannedProgress activation={jump?.section === 'planned' ? jump : null} key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
@@ -2281,7 +2282,7 @@ function EquipmentTeam({ onCompare, workspace, cutoff, activation, path, filters
       closed: 'Completed', accepted: 'Accepted', wip: 'In progress', open: 'Open', completion: 'Completion', stores: 'Stores',
       workload_vs_region: 'Workload vs. benchmark', completion_difference_pp: 'Completion difference (points)',
       completion_rank: 'Completion rank', asm_relationships: 'ASM relationships', identity_review: 'Identity review', insight: 'Benchmark context' }} />
-    <details><summary>Advanced workload and benchmark details</summary>
+    <details><summary>Advanced workload and benchmark details<SectionHint title="Advanced workload and benchmark details"/></summary>
       <p>Workload counts eligible orders. It does not estimate hours worked.</p>
       <Grid id="technician_key" rows={ranked} columns={comparisonFields} />
     </details>
@@ -2914,7 +2915,7 @@ function EquipmentSnapshotHistory({ initial, onMap, activation, navigate, prefer
     if (data || error) restored.current = null
   }, [data, error])
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
-  return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison</summary>
+  return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison<SectionHint title="Snapshot history and comparison"/></summary>
     <ViewActions name="history" view="history" params={{...exportFilters(params),peer}}/>
     {peer && <ViewActions name="peer" view="history" params={{...exportFilters(params),peer}}/>}
     {expanded && peers.length > 0 && <>
@@ -3128,7 +3129,7 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />}
     <Pager page={page} total={data.total} setPage={setPage} />
     <details>
-      <summary>Schedule and reporting reconciliation</summary>
+      <summary>Schedule and reporting reconciliation<SectionHint title="Schedule and reporting reconciliation"/></summary>
       {run?.start && <p>{run.label} · {run.start} to {run.end} · Revised {run.revised || 'date unavailable'}.
         Saved totals · {run.technicians ?? '—'} PMTs and {run.stores ?? '—'} stores. The table shows the selected reporting scope.</p>}
       <p>A store can match even when its reported work-order assignee differs from the scheduled technician.</p>
@@ -4110,7 +4111,7 @@ export function PmtCarryover({ navigate, workspace, onExpired, initialTechnician
       <FinalEquipmentReview navigate={navigate} workspace={workspace} onExpired={onExpired} />
     </Suspense>}
     {enabled('PMT Monthly Scheduler') && <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
-      <summary>Manage schedule backlog and rotation gaps</summary>
+      <summary>Manage schedule backlog and rotation gaps<SectionHint title="Manage schedule backlog and rotation gaps"/></summary>
       {opened && <Suspense fallback={<Pending />}>
         <BacklogRotation workspace={workspace} endpoint={'workspaces/' + workspace + '/pmt-planning'} onExpired={onExpired} />
       </Suspense>}

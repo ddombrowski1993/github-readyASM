@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import React, { useState } from 'react'
 import SupportContacts from './SupportContacts'
 import { api, Pending, post, useResource } from './live'
@@ -62,7 +63,7 @@ function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
       setBusy(false)
     }
   }
-  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>PMT territory redistribution</summary>
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>PMT territory redistribution<SectionHint title="PMT territory redistribution"/></summary>
     <div className="filterbar">
       <Select label="Reassignment option" value={mode} disabled={busy}
         onChange={value => { setMode(value); setConfirmed(false); setFailure('') }} options={[
@@ -137,7 +138,7 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
       setBusy(false)
     }
   }
-  return <details><summary>Employee status</summary>
+  return <details><summary>Employee status<SectionHint title="Employee status"/></summary>
     <form onSubmit={event => change(event)}>
       {row.active ? <div className="filterbar">
         <label className="select-control">Reason for deactivation<input value={reason} maxLength={8000}

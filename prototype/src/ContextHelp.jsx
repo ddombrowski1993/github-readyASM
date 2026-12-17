@@ -4,7 +4,7 @@ import {Info} from 'lucide-react'
 import {label, useEnabled} from './availability'
 import {permitted} from './navigation'
 import catalog from './trainingCatalog.json'
-import {pages} from './contextTopics'
+import {pages,sections,reportSections} from './contextTopics'
 import './contextHelp.css'
 
 const Help = lazy(()=>import('./Help'))
@@ -152,4 +152,8 @@ export function Hint({title,topic,page=false}) {
       }}>Watch tutorial · Video {number}</button>}
     </div>,trigger.current.closest('dialog[open]') || document.fullscreenElement || document.body)}
   </>
+}
+
+export function SectionHint({title}) {
+  return <Hint title={title} topic={sections[title] || reportSections[title]}/>
 }

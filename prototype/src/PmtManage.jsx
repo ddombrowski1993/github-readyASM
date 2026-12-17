@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import { rebuildDates, visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
@@ -464,7 +465,7 @@ function Completions({ rows, busy, edited, submit, reset, allMonths }) {
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   })
   return <details className="help-section">
-    <summary>Mark PMT stores completed · {rows[0].technician} · {allMonths ? 'All months' : month(rows[0])}</summary>
+    <summary>Mark PMT stores completed · {rows[0].technician} · {allMonths ? 'All months' : month(rows[0])}<SectionHint title="Mark PMT stores completed"/></summary>
     {edited ? <p>Save or discard pending route edits before recording completions.</p> : <>
       <p>Only select visits that took place. The original schedule date and previous notes will be retained.</p>
       <div className="filterbar">

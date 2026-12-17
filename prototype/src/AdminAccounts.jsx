@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {useDraftGuard} from './draftGuard'
 import { ProfileFields } from './AccountProfile'
 import React, { useState } from 'react'
@@ -164,7 +165,7 @@ function AccountActions({ busy, setBusy, drafts, folded, row, accounts, onExpire
         <Button type="submit" variant="primary" disabled={busy}>Save user profile</Button>
       </form>
     </details>
-    <details><summary>Temporary password</summary><form className="inline-edit" onChangeCapture={()=>drafts.current.add('password')} onSubmit={event => {
+    <details><summary>Temporary password<SectionHint title="Temporary password"/></summary><form className="inline-edit" onChangeCapture={()=>drafts.current.add('password')} onSubmit={event => {
       event.preventDefault()
       update({ action: 'password', ...Object.fromEntries(new FormData(event.currentTarget)) })
     }}>
@@ -172,13 +173,13 @@ function AccountActions({ busy, setBusy, drafts, folded, row, accounts, onExpire
       <label className="select-control">Confirm temporary password<input type="password" name="confirmation" minLength={6} autoComplete="new-password" required /></label>
       <Button type="submit" disabled={busy}>Set temporary password</Button>
     </form></details>
-    <details><summary>Account status</summary><div className="filterbar">
+    <details><summary>Account status<SectionHint title="Account status"/></summary><div className="filterbar">
       <p>Disabling access preserves the account and workspace history. Permanent deletion is unavailable.</p>
       {row.active ? <><label className="select-control">Type DISABLE to confirm<input value={confirm} onChange={event => setConfirm(event.target.value)} /></label>
         <Button disabled={busy || confirm !== 'DISABLE'} onClick={() => update({ action: 'status', active: false, confirmation: confirm })}>Disable user</Button></>
         : <Button variant="primary" disabled={busy} onClick={() => update({ action: 'status', active: true })}>Reactivate user</Button>}
     </div></details>
-    <details><summary>Manager assignment</summary><div className="filterbar" onChangeCapture={()=>drafts.current.add('assign_manager')}>
+    <details><summary>Manager assignment<SectionHint title="Manager assignment"/></summary><div className="filterbar" onChangeCapture={()=>drafts.current.add('assign_manager')}>
       <Select label="Assign to manager" value={assignment} onChange={setAssignment} disabled={busy || !row.active || !!row.manager_user_id}
         options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
       <Button variant="primary" disabled={busy || !row.active || !assignment || !!row.manager_user_id}

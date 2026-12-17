@@ -1,3 +1,5 @@
+import {gpsMetrics,gpsTabs} from './contextTopics'
+import {Hint,SectionHint} from './ContextHelp'
 import React,{useContext,useEffect,useState} from 'react'
 import {ArrowLeft,ArrowRight,Upload} from 'lucide-react'
 import {Button,Panel,Select} from './ui'
@@ -210,7 +212,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
   const exportable=!!config.titles[id]||parent
   const definition=config.definitions[parent||id]
   const chart=['gps.history','gps.daily_activity','weekly','comparison','gps.repeat_visits'].includes(id)
-  return <Panel title={title} subtitle={total+' records'} action={exportable?<SectionActions workspace={workspace} id={parent||id} filters={parent?{...filters,variant:id}:filters} title={title}/>:null}>
+  return <Panel title={title} info={definition && [definition,"32"]} subtitle={total+' records'} action={exportable?<SectionActions workspace={workspace} id={parent||id} filters={parent?{...filters,variant:id}:filters} title={title}/>:null}>
     {definition && <details><summary>How this is calculated</summary><p>{definition}</p></details>}
     {id==='timeline' && day?.observed && (day.travel_percent==null || day.partly_included) && <p role="status">{day.driving_basis}</p>}
     {id==='timeline' && !evidence && <Select label="Timeline activity" value={filters.timeline_kind || ''}
@@ -245,7 +247,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
       {(expanded||fields.length<allFields.length)&&<Button onClick={()=>expand(!expanded)}>{expanded?'Show key columns':'Show all columns'}</Button>}
       <div tabIndex="0" role="region" aria-label={title+' records'} className="gps-scroll">
         <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?column(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
-          {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
+          {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}{gpsMetrics[k] && <Hint title={column(k)} topic={gpsMetrics[k]}/>}</th>)}</tr></thead>
           <tbody>{rows.map((r,i)=><tr key={i} ref={detail===r?selectedRow:null} aria-current={detail===r?'true':undefined}><td>
             <Button data-gps-row={id+'-'+i} disabled={r.coverage==='Outside coverage'} onClick={event=>open(r,event.currentTarget)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
             {config.management && (id==='gps.review_flags'||id==='by_subject'&&r.employee_id!=null) &&
@@ -331,7 +333,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
           {value:'missing',label:'Insufficient coverage'},{value:'matched',label:'Qualifying evidence'},{value:'pending',label:'Pending work'}]} />
     </TaskPanel>}
     {summary&&<div className="gps-key">{[['Driving share','travel_percent',5],['Measured travel (min)','travel_ratio_minutes',5],['Miles driven','miles',5],['Stores visited','unique_stores',2]].map(([title,k,target])=>
-      <button key={k} onClick={()=>go(target)}>{title}<strong>{show(k,summary[k])}<ArrowRight size={18}/></strong></button>)}</div>}
+      <div className="gps-total" key={k}><button onClick={()=>go(target)}>{title}<strong>{show(k,summary[k])}<ArrowRight size={18}/></strong></button>{gpsMetrics[k] && <Hint title={title} topic={gpsMetrics[k]}/>}</div>)}</div>}
     {summary && tab===5 && <TaskPanel title="Drive time" status={summary.driving_target}
       help="Use this to investigate travel patterns. Choose a technician, then open a month, week or day. Driving share divides reported travel by measured travel plus stops on eligible days. For example, 90 of 300 measured minutes is 30%. Unknown times and conflicting overlaps can limit coverage. Filters leave imports and schedules unchanged.">
       <p>{show('travel_ratio_minutes',summary.travel_ratio_minutes)} travel minutes ÷ {show('denominator_minutes',summary.denominator_minutes)} valid minutes · {show('travel_percent',summary.travel_percent)}</p>
@@ -477,7 +479,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
     {periods && <TaskPanel title="What do you want to check?" help="Choose a technician and period, then open a day to review the trip timeline. Store matching uses available identifiers and locations. Investigate uncertain matches before drawing conclusions. GPS alone cannot verify service, attendance or misconduct.">
       <div className="gps-nav" aria-label="GPS destinations" role="group">
         {[[0,'Overview'],[1,'Technician day'],[2,'Store visits'],[5,'Drive time'],[6,'Items to review']].map(([i,t])=>
-          <button key={i} aria-pressed={tab===i} onClick={()=>set({tab:i,filters:{...filters,...clean}})}>{t}</button>)}
+          <span className="hint-action" key={i}><button aria-pressed={tab===i} onClick={()=>set({tab:i,filters:{...filters,...clean}})}>{t}</button>{gpsTabs[t] && <Hint title={t+" report"} topic={gpsTabs[t]}/>}</span>)}
         <Select label="More GPS reports" value={[3,4,7,8].includes(tab)?String(tab):''}
           options={[{value:'',label:'Choose a report'},...[3,4,7,8].map(i=>({value:String(i),label:tabs[i]}))]}
           onChange={v=>{if(v)set({tab:Number(v),filters})}} />
@@ -507,7 +509,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
       {guest && <p role="status">This driver is outside the current team roster. Only activity attributed to both selections is shown.
         Team vehicle coverage cannot establish individual coverage.</p>}
       <details open={tab===2||tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
-        <summary>More filters and schedule comparison</summary><div className="gps-form">
+        <summary>More filters and schedule comparison<SectionHint title="More filters and schedule comparison"/></summary><div className="gps-form">
         <label>Store number<input type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>
         {pick('location_type','Location type',[{value:'',label:'All locations'},...config.categories.map(value=>({value,label:label(value)}))])}
         {pick('match_quality','Match quality',[{value:'',label:'All matches'},'Confirmed','Inferred','Ambiguous','Unmatched'])}

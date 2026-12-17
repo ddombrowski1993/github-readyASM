@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
@@ -56,7 +57,7 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
   const action = id => <SectionActions id={id} workspace={workspace} filters={scoped}
     title={catalogSections('landscaping')[id]} disabled={!data || unapplied}/>
   return <><h1>Landscaping</h1><p>Find a store or vendor and check coverage before importing or correcting vendor assignments.</p>
-    <details className="panel"><summary>Import landscaping assignments</summary>
+    <details className="panel"><summary>Import landscaping assignments<SectionHint title="Import landscaping assignments"/></summary>
       <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
         setPage(1); setRevision(value => value + 1)
       }} />

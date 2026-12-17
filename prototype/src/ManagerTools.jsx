@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {ToolPage, ToolAction} from './ToolExports'
 import { useEnabled } from './availability'
 import EmployeeClaims from './EmployeeClaims'
@@ -90,7 +91,7 @@ function StoreTrend({ manager, onExpired }) {
   const { data, error } = useResource(open ? 'managed-dashboard/pmt?' + params : null, onExpired)
   const selected = data?.trend.find(row => row.month === data.month)
   return <details className="panel" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Monthly PMT store coverage</summary>
+    <summary>Monthly PMT store coverage<SectionHint title="Monthly PMT store coverage"/></summary>
     <ToolAction name="trend" params={{month:month || data?.month}}/>
     <label className="select-control">Coverage through<input type="month" value={month || data?.month || ''}
       onChange={event => setMonth(event.target.value)} /></label>

@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Download, FileSpreadsheet, FileText } from 'lucide-react'
 import { useEnabled } from './availability'
@@ -160,7 +161,7 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     {!review.valid && <p role="alert">Resolve duplicate or conflicting stops before exporting the full team.</p>}
     {!review.saved && <p role="status">There are no saved stops to export.</p>}
     {reconcile && <details className="extra-tools">
-      <summary>Reconciliation Schedule Exports</summary>
+      <summary>Reconciliation Schedule Exports<SectionHint title="Reconciliation Schedule Exports"/></summary>
       <Select label="Compare with old snapshot" value={snapshot} disabled={!!busy} onChange={setSnapshot}
         options={[{value:'',label:'No snapshot'},...review.snapshots.map(row=>({value:String(row.id),label:'#'+row.id+' · '+row.run_name}))]}/>
       {!review.snapshots.length ? <p>No older snapshots are available.</p> :

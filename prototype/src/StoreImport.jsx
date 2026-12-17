@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {PreferenceOwner, preference, remember} from './preferences'
 import {useDraftGuard} from './draftGuard'
 import React, { useRef, useState } from 'react'
@@ -387,7 +388,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <PreviewTable rows={preview.detection} />
       </details>
       <details key={preview.sheet} open={!preview.identity_mapped}>
-        <summary>Advanced column mapping</summary>
+        <summary>Advanced column mapping<SectionHint title="Advanced column mapping"/></summary>
         <div className="filterbar">
           <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
             options={[{ label: 'Choose a saved mapping', value: '' }, ...Object.keys(patterns || {}).sort()]} />
@@ -485,7 +486,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           <label><input type="checkbox" checked={confirmReplace} disabled={busy || mappingChanged} onChange={event => setConfirmReplace(event.target.checked)} />
             Confirm deactivating active stores absent from this workbook and clearing their assignments</label>
         </section>)}
-        <Button variant="primary" disabled={busy || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
+        <Button explain="Import reviewed records" variant="primary" disabled={busy || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
 

@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import { visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { focusSection } from './ScheduleSteps'
@@ -76,13 +77,13 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
   return <><h1>PMT Scheduler</h1>
     <nav className="directory-tabs" aria-label="PMT schedule sections">
       <Button onClick={()=>focusSection('create')}>Create Schedule</Button>
-      {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Schedule Changes</Button>}
+      {enabled('Schedule reconciliation') && <Button explain="Schedule reconciliation" onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Schedule Changes</Button>}
       {enabled('Published schedules') && <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button>}
       {enabled('Carryover & Backlog') && <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>}
       {enabled('Published schedules') && <Button onClick={()=>downloads?focusSection('pmt-downloads'):setDownloads(true)}>Download Schedule</Button>}
     </nav>
     <details className="extra-tools" open={manage || !!assigning || !!importing || rotation}>
-      <summary>Advanced tools · imports, published route editing and rotation</summary>
+      <summary>Advanced tools · imports, published route editing and rotation<SectionHint title="Advanced tools"/></summary>
       <div className="help-actions"><Button onClick={() => {
         if (manage) rememberRun('')
         setManage(!manage)
@@ -129,7 +130,7 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder workspace={workspace} area={area} resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
-      {enabled('Carryover & Backlog') && <details className="extra-tools" onToggle={event=>{if(event.currentTarget.open)setPriority(true)}}><summary>Carryover priority route</summary>{priority && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
+      {enabled('Carryover & Backlog') && <details className="extra-tools" onToggle={event=>{if(event.currentTarget.open)setPriority(true)}}><summary>Carryover priority route<SectionHint title="Carryover priority route"/></summary>{priority && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}</details>}
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p>
       <Button destination="Areas & Maps" onClick={()=>navigate('Areas & Maps','',{layer:'pmt'})}>Assign PMT stores</Button></Panel>}
@@ -531,7 +532,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         <summary>Advanced scheduling options · {direction} · {mode}
           {mode==='Workdays with a stop limit' && ' · '+dailyLimit+' per day'}
           {' · Skip '+(['weekends','holidays','PTO / call-off'].filter((_,i)=>[options.avoid_weekends,options.avoid_holidays,options.avoid_pto][i]).join(', ') || 'no dates')}
-        </summary>
+        <SectionHint title="Advanced scheduling options"/></summary>
       <div className="inline-edit">
         <Select label="Default route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
         <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />
@@ -598,7 +599,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       <div className="inline-edit">
         <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>{generating ? 'Generating draft…' : 'Generate draft'}</Button>
         {!temporary && <details className="extra-tools">
-          <summary>Update employee targets</summary>
+          <summary>Update employee targets<SectionHint title="Update employee targets"/></summary>
           <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
           <Button type="button" disabled={busy || !targetsValid || !confirm} onClick={saveTargets}>Save monthly targets</Button>
         </details>}
@@ -992,7 +993,7 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
       {!!preview.route.length && !preview.issues.length && <div className="inline-edit">
         <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />
           Confirm replacing this technician’s listed visits in this release cycle with the reviewed stop order</label>
-        <Button variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to {preview.status === 'Published' ? 'published' : 'active'} schedule</Button>
+        <Button explain="Apply priority route" variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to {preview.status === 'Published' ? 'published' : 'active'} schedule</Button>
       </div>}
       </>}
     </>}
@@ -1100,7 +1101,7 @@ function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], 
       </>}
       {!sequence?.pending && <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>}
     </div>
-    {sequence && selectedOwner && <details className="extra-tools" open={routeTools || !!sequence.pending} onToggle={event=>setRouteTools(event.currentTarget.open)}><summary>Advanced route editing · reverse, restore or customize</summary>
+    {sequence && selectedOwner && <details className="extra-tools" open={routeTools || !!sequence.pending} onToggle={event=>setRouteTools(event.currentTarget.open)}><summary>Advanced route editing · reverse, restore or customize<SectionHint title="Advanced route editing"/></summary>
       <PmtSequence monthly={monthly} key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
       target={sequence.targets.find(row=>String(row.employee_id)===selectedOwner)?.monthly_target}
       choice={sequence.choices.find(row=>String(row.employee_id)===selectedOwner)}/></details>}

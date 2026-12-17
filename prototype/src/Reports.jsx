@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { lazy, Suspense, useState } from 'react'
 import { ClipboardList, Download } from 'lucide-react'
@@ -27,7 +28,7 @@ export default function Reports(props) {
   React.useEffect(() => rememberView?.(form.scope === 'managed' ? 'managed' : ''), [form.scope, rememberView])
   // Refresh options and retire old previews without discarding the workbook or filters.
   return <>
-    {!manager && <details className="panel"><summary>Upload weekly PM report</summary>
+    {!manager && <details className="panel"><summary>Upload weekly PM report<SectionHint title="Upload weekly PM report"/></summary>
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
     </details>}
     <ReportBuilder key={availability} {...props} path={path} template={template} setTemplate={setTemplate}

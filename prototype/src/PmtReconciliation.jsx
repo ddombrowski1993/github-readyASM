@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import DepartureReview, {DepartureHandoff} from './DepartureReview'
 import SectionActions from './SectionActions'
 import { scheduleReports } from './ScheduleExports'
@@ -337,7 +338,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
         <Stat label="Affected technicians" value={data.affected.length} icon={ClipboardList} tone="red" />
         <Stat label="Protected technicians" value={data.protected.length} icon={Shield} tone="green" />
       </div>
-      {!!run && <details className="extra-tools"><summary>Schedule history, snapshots and exports</summary>
+      {!!run && <details className="extra-tools"><summary>Schedule history, snapshots and exports<SectionHint title="Schedule history, snapshots and exports"/></summary>
         <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
         {!!data.snapshots.length && <p>{data.linked_snapshots ? 'Only snapshots linked to this plan are listed.' :
           'No snapshot records a link to this plan. Check the cycle and name before comparing older versions.'}</p>}
@@ -354,7 +355,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
         <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel></details>}
       <Panel title="Schedule conflicts" action={reports.action('conflicts')}>
-        <details><summary>Protect technicians during repair · {protectedIds.length} selected</summary>
+        <details><summary>Protect technicians during repair · {protectedIds.length} selected<SectionHint title="Protect technicians during repair"/></summary>
           <p>Selected people keep their dates, stops and route order. Changing protection clears this transfer preview. Reassign remaining work has separate protections.</p>
           <div className="filterbar">
             {[...data.affected,...data.protected].map(row=><label className="checkbox-row" key={row.employee_id}>

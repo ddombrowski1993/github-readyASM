@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {useDraftGuard} from './draftGuard'
 import React, { useState } from 'react'
 import { api, Pending, post, useResource } from './live'
@@ -221,7 +222,7 @@ function WorkspaceStatus({ workspace, onExpired }) {
     <details><summary>Sign-in security</summary>
       <p>Account login is enabled. Each workspace uses its own schema. Email verification is not required. Sign out before switching accounts.</p>
     </details>
-    <details><summary>Workspace table maintenance</summary>
+    <details><summary>Workspace table maintenance<SectionHint title="Workspace table maintenance"/></summary>
       <p>Check tables, known compatibility columns, and indexes for the selected workspace.</p>
       <div className="filterbar">
         <label><input type="checkbox" checked={confirmed} disabled={busy}

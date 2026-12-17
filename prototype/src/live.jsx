@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {ToolPage, ToolAction} from './ToolExports'
 import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
@@ -291,7 +292,7 @@ function RecordedTravel({ workspace, onExpired }) {
   const minutes = value => value == null ? 'Unavailable' : value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' min'
   const share = value => value == null ? 'Unavailable' : value + '%'
   return <details className="panel" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>Recorded travel by PM technician</summary>
+    <summary>Recorded travel by PM technician<SectionHint title="Recorded travel by PM technician"/></summary>
     <ToolAction name="travel" params={{month:month || data?.month,q:name}}/>
     <div className="filterbar">
       <label className="select-control">Work start month<input type="month" value={month || data?.month || ''}

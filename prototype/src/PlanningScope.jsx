@@ -14,7 +14,7 @@ export default function PlanningScope({ role, service, onExpired, children }) {
   return <>
     {available && <div className="filterbar" role="group" aria-label="Planning scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Planning workspace</Button>
-      <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
+      <Button explain="Workspace visibility" aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>}
     {managed && <Suspense fallback={<Pending />}>
       <ManagedPlanning service={service} onExpired={onExpired} />

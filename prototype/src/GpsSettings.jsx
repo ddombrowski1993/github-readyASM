@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import React,{useRef,useState} from 'react'
 import StoreAddresses from './StoreAddresses'
 import {useEnabled} from './availability'
@@ -171,7 +172,7 @@ export default function GpsSettings({identify,base,workspace,config,onSaved,open
       <Panel title="Match stops to stores" help="Review uncertain matches before changing the distance. For example, nearby stores can share a parking lot. Check the address and number too. A match describes location evidence and cannot confirm service." subtitle={config.located+' stores have coordinates. A nearby store also needs a matching number, address or business name.'}>
         {enabled('Stores')&&<Button aria-expanded={review} onClick={()=>setReview(!review)}>{review?'Close address review':'Find missing store addresses ('+config.missing_addresses+')'}</Button>}
         {review&&<StoreAddresses {...{workspace,onExpired,onSaved}}/>}
-        <details><summary>Parking distance · {config.radius??'50'} meters{config.radius==null?' by default':''}</summary>
+        <details><summary>Parking distance · {config.radius??'50'} meters{config.radius==null?' by default':''}<SectionHint title="Parking distance"/></summary>
           <p>Allow for parking lots and GPS drift. Zero turns off nearby matching. Saving changes the workspace’s existing reports and future imports. Original GPS records stay unchanged.</p>
           <div className="gps-flex"><label>Maximum distance in meters<input type="number" min="0" max="200" value={radius} onChange={e=>setRadius(e.target.value)}/></label>
             <Button disabled={busy||radius===''||Number(radius)<0||Number(radius)>200} onClick={()=>save('radius',{meters:Number(radius)})}>Save distance</Button></div>
@@ -219,11 +220,11 @@ export default function GpsSettings({identify,base,workspace,config,onSaved,open
           {config.mappings.map(r=><Facts key={r.id} values={{...r.data,actor:r.actor,at:r.at}}/>)}
         </details>
       </Panel></details>
-      <details className="gps-more"><summary>Data retention policy</summary><Panel title="Retention" subtitle="Record the approved policy for manual review. Nothing is automatically deleted.">
+      <details className="gps-more"><summary>Data retention policy<SectionHint title="Data retention policy"/></summary><Panel title="Retention" subtitle="Record the approved policy for manual review. Nothing is automatically deleted.">
         <div className="gps-form"><label>Policy reference<input value={policy.policy||''} onChange={e=>setPolicy({...policy,policy:e.target.value})}/></label>
           <label>Days to retain<input type="number" value={policy.days??''} min="1" onChange={e=>setPolicy({...policy,days:e.target.value?Number(e.target.value):null})}/></label></div>
         <Button disabled={busy} onClick={()=>save('retention',{days:null,...policy})}>Save policy</Button>
       </Panel></details></>:<p>Imports, source files, corrections and review notes require management access.</p>}
-    <details className="gps-more"><summary>Visit definitions and review rules</summary><Rules {...{config,save,busy}}/></details>
+    <details className="gps-more"><summary>Visit definitions and review rules<SectionHint title="Visit definitions and review rules"/></summary><Rules {...{config,save,busy}}/></details>
   </>
 }

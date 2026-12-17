@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
@@ -210,7 +211,7 @@ function BetRunDelete({ run, path, stops, onDeleted, onExpired }) {
     } finally { setBusy(false) }
   }
   return <details>
-    <summary>Delete saved BET schedule</summary>
+    <summary>Delete saved BET schedule<SectionHint title="Delete saved BET schedule"/></summary>
     <form onSubmit={remove}>
       <p>Deleting {run.schedule_name} permanently removes all {stops.length} schedule stops and releases unfinished deferred work orders.</p>
       {completed > 0 && <label className="checkbox-row"><input type="checkbox" checked={resetStores}
@@ -451,7 +452,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
         <details className="extra-tools">
           <summary>Advanced BET options · {manual?'Manual route':directionName(settings.direction)} · {settings.weekdays.join(', ')||'Select work days'}
             {!manual && settings.include_unassigned?' · Include unassigned':''}{settings.exclude_completed?' · Skip completed':' · Include completed'}
-          </summary>
+          <SectionHint title="Advanced BET options"/></summary>
         <div className="filterbar">
           <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
             options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />

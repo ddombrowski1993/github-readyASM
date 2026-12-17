@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import {SectionActions, SectionCenter, catalogSections, exportFilters} from './SectionExports'
 import { ServiceForm } from './ServiceDrafts'
 import React, { useEffect, useState } from 'react'
@@ -334,7 +335,7 @@ export function Completion({ data, base, selectedStore, scopedStores, onExpired,
         </details>}
         <Button type="submit" variant="primary" disabled={busy || !row.bet_assigned || !row.remaining_services}>Save service completion</Button>
       </ServiceForm>
-      {!!corrections.length && <details><summary>Undo or correct completion</summary>
+      {!!corrections.length && <details><summary>Undo or correct completion<SectionHint title="Undo or correct completion"/></summary>
         <ServiceForm key={identity} identity={identity + ':void'} busy={busy} save={event => submit(event, true)}>
           <label className="select-control">Completion to correct<select aria-label="Completion to correct" name="completion" required>
             {corrections.map(record => <option key={record.id} value={record.id}>{data.services[record.type]} · {record.date}</option>)}

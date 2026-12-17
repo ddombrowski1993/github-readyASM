@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
@@ -155,7 +156,7 @@ function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
     } finally { setBusy(false) }
   }
   return <details>
-    <summary>Weather or call-off pushback</summary>
+    <summary>Weather or call-off pushback<SectionHint title="Weather or call-off pushback"/></summary>
     <form onSubmit={submit}>
       <div className="filterbar">
         <Field label="Affected date" type="date" required value={form.affected} onChange={e => change('affected', e.target.value)} />
@@ -414,7 +415,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
           <summary>Advanced Calibration options · {settings.basis} · {settings.direction} · {settings.weekdays.join(', ')||'Select work days'}
             {settings.basis===manual && ' · '+[settings.location,settings.latitude,settings.longitude].filter(Boolean).join(' ')}
             {settings.basis===base && ' · '+[settings.base_city,settings.base_state].filter(Boolean).join(' ')}
-          </summary>
+          <SectionHint title="Advanced Calibration options"/></summary>
         <div className="filterbar">
           <Select label="Routing start" options={options.data.bases} value={settings.basis} onChange={value => set('basis', value)} />
           <Select label="Route direction" options={options.data.directions} value={settings.direction} onChange={value => set('direction', value)} />

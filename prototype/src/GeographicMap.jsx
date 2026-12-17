@@ -1,3 +1,4 @@
+import {Hint} from "./ContextHelp"
 import { PreferenceOwner, preference, remember } from './preferences'
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
@@ -416,7 +417,7 @@ export default function GeographicMap({
         <Button type="button" icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
       </span>
       <span className="map-stepper" role="group" aria-label="Marker size">
-        <span>Marker size</span>
+        <span>Marker size</span><Hint title="Marker size" topic={["Resize symbols for readability. This leaves geographic zoom, coordinates and assignments unchanged."]}/>
         <Button type="button" icon={Minus} aria-label="Decrease marker size" disabled={offset <= -6 || (drawing && precision)} onClick={() => resize(offset - 2)} />
         <Button type="button" icon={Plus} aria-label="Increase marker size" disabled={offset >= 6 || (drawing && precision)} onClick={() => resize(offset + 2)} />
       </span>

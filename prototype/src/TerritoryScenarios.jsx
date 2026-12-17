@@ -1,3 +1,4 @@
+import {SectionHint} from './ContextHelp'
 import React, {lazy, Suspense, useEffect, useState} from 'react'
 import SectionActions from './SectionActions'
 import ScenarioStaffing from './ScenarioStaffing'
@@ -166,7 +167,7 @@ function WorkloadComparison({data,run,compare,openPage}) {
     saveCsv([['PMT scenario','Compared with','Start','End',...source,...Object.values(columns)],...records],
       'pmt-workload-'+kind.toLowerCase()+'.csv')
   }
-  return <details><summary>Compare PMT workload and capacity</summary>
+  return <details><summary>Compare PMT workload and capacity<SectionHint title="Compare PMT workload and capacity"/></summary>
     <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Employees use current roster teams. Planning hires are grouped separately by proposed team. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates, approved leave and other service bookings. This comparison does not publish changes.">
       <div className="filterbar">
         <label>Workload start <input type="date" value={start} onChange={e=>{change(e.target.value);show(null)}}/></label>
@@ -401,7 +402,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
             </>}
             <PlanningMap key={id+layer+compare} data={data} live={live} layer={layer} run={run} comparing={compare}/>
           </>}
-          {catalog.history.length>0 && <details><summary>Assignment publications and rollback history</summary>
+          {catalog.history.length>0 && <details><summary>Assignment publications and rollback history<SectionHint title="Assignment publications and rollback history"/></summary>
             <Grid rows={catalog.history.map(row=>({...row,kind:row.rollback_of?'Rollback':'Publication'}))}
               columns={{name:'Scenario',layer:'Layer',kind:'Action',actor:'By',time:'Time'}} id="id"
               action={row=><><Button onClick={()=>run({action:'history',event:row.id,include_handoff:enabled('Schedule reconciliation')})}>View changes</Button>

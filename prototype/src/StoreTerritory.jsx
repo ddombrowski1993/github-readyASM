@@ -77,7 +77,7 @@ function TransferReview({ path, operation, batch, ids, recipients, onRefresh, on
       {canSave ? <>
         <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>confirm(e.target.checked)}/>
           I reviewed all {preview.rows.length} stores and the assignment and schedule impacts.</label>
-        <Button variant="primary" disabled={busy || !confirmed} onClick={()=>send(true)}>Confirm {actions[operation].toLowerCase()}</Button>
+        <Button explain="Store handoff" variant="primary" disabled={busy || !confirmed} onClick={()=>send(true)}>Confirm {actions[operation].toLowerCase()}</Button>
       </> : <p>Close the store form or workbook before confirming.</p>}
     </>}
   </>
