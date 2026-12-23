@@ -1,5 +1,7 @@
 # Field Planner course production
 
+The [accuracy review](../../docs/training-accuracy.md) tracks the current masters. The [chapter index](../../docs/training-library.md) lists durations and captions.
+
 The player uses static MP4, WebVTT and JPEG assets. Recording is offline except for public basemaps, authorized lookup providers and initial tool downloads. Only the repository's private test fixture may be used for capture. No recording or speech package belongs in the deployed application.
 
 The original Piper scripts and lessons are preserved. For historical captures use commit 8850b60 with [the original pipeline](legacy.md). Those selectors target the earlier layout. Current lessons use courses/NN.txt. The first two lines set the title and description. Chapter headings start with #. Each following line pairs one narration cue with ordered browser actions. The director uses real controls. The studio selects the appropriate Lake District fixture independently of the display number.
@@ -38,6 +40,8 @@ The revised voice is Kokoro af_heart at speed 0.93. Preserve the model hashes an
 
 The demo data comes from seed.py and operations.py. The database is recreated by the temporary test fixture. The fictitious account switch for lesson 41 stays behind the title card. Lesson 26 generates random values in password fields. Never export raw browser state, cookies, credentials or capture folders. For a new course, register its number, parent, level and any additional required feature in prototype/src/trainingCatalog.json and update the independent expected order in playback.cjs.
 
+Lesson 43 uses January-visits.csv to publish three existing visits. Lessons 44 and 45 use published.cjs before capture to create a practice week through the scheduler in the disposable workspace. Keep these separate from the first-publication lessons. The recorder waits for visible street tiles on map shots. If the map cannot finish, retry with a working provider before releasing the shot.
+
 Keep the same FILM folder after an interruption. Set FILM_RESUME to the failed cue key to replay prior actions against a fresh test fixture and capture from there. If a previous action or locator changes, restart at the first affected cue. Rendering reuses the saved timeline. Inspect the decoded contact sheet and caption intervals, listen to samples and check the result for authentication screens, private data and unexpected overlays. The checksum and alignment tests cannot judge teaching quality. For the introduction, publish the verified 01 assets and metadata using the existing setup filename and id to keep old direct links working.
 
 ## Verification
@@ -53,7 +57,7 @@ export FILM_VERIFY=1
 python3 -m pytest -sq scripts/training/studio.py
 ```
 
-The catalog check compares scripts with delivered captions and embedded MP4 chapters, checks branding, metadata, audio and video formats, dimensions and poster sizes. It requires no recording cache. A complete playback run also exercises User, Manager and Admin visibility and disables selected optional modules only in its own disposable fixture. FILM_ACCESS_ONLY=1 isolates that last check.
+The catalog check compares scripts with delivered captions and embedded MP4 chapters, checks branding, metadata, audio and video formats, dimensions and each poster against the title visible at the beginning of narration. It requires no recording cache. A complete playback run also exercises User, Manager and Admin visibility and disables selected optional modules only in its own disposable fixture. FILM_ACCESS_ONLY=1 isolates that last check.
 
 The playback test checks 1440 px desktop and 390 px emulated touch, caption counts against the served VTT, playback settings, every chapter, byte ranges, search, contextual help and end playback. Set FILM_FULL=1 for accelerated playback from beginning to end on desktop. Use FILM_ONLY with comma-separated numbers only for interim checks. With ASR_MODEL set, use listen.py with the client source folder and lesson numbers for additional offline speech checks.
 

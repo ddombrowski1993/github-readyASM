@@ -1,4 +1,6 @@
-# Training verification and resume checklist
+# Earlier training verification and resume checklist
+
+For the current 45-lesson library, use the [23 December accuracy review and production tracker](training-accuracy.md) and [chapter index](training-library.md). This page records the earlier releases. Its counts, durations and open production notes refer to those releases.
 
 Baseline 1648c9c preserves lessons 01–17. Keep their original IDs. Numbers 18–29 correspond to the twelve new standard and administrative subjects in request order. Lessons 30–34 correspond to A01–A05. The remaining numbers cover additional operational tools.
 

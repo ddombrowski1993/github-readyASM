@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 import av
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 
 def seconds(value):
@@ -35,7 +35,7 @@ def verify(app, course):
     assert words == narration.split()
     with Image.open(base.with_suffix(".jpg")) as poster:
         assert poster.size == (960, 540)
-        poster.verify()
+        thumbnail = poster.convert("RGB").resize((240, 135))
     with av.open(str(base.with_suffix(".mp4"))) as movie:
         video, = movie.streams.video
         audio, = movie.streams.audio
@@ -44,6 +44,17 @@ def verify(app, course):
         for mark, chapter in zip(movie.chapters(), chapters, strict=True):
             assert mark["metadata"]["title"] == chapter["title"]
             assert abs(float(mark["start"] * mark["time_base"]) - chapter["start"]) < 0.002
+        # Compare with the title displayed when narration starts. Historical
+        # recordings can contain a dashboard frame before the slate appears.
+        opening = None
+        for frame in movie.decode(video=0):
+            if frame.time > 0.2:
+                break
+            opening = frame
+        assert opening is not None
+        title_image = opening.to_image().resize(thumbnail.size)
+        difference = ImageChops.difference(thumbnail, title_image)
+        assert max(ImageStat.Stat(difference).mean) < 4, f"{slug} poster differs from the opening title"
     return len(chapters), len(captions)
 
 

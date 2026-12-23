@@ -91,6 +91,8 @@ The responsive run checked 27 destinations at 390, 820 and 1440 px for overflow,
 
 ## Training follow-up
 
+The [subsequent training accuracy review](../training-accuracy.md) records the disposition of each item below. The following priorities describe the state at the end of the usability project.
+
 All 42 MP4s, 42 caption files and 42 posters in the final test build matched the baseline byte for byte. The catalog, narration and chapter metadata were unchanged. Written Help and contextual topics were updated. The browser checked the contextual player, role visibility and module restrictions. The review did not play all 42 videos end to end.
 
 | Priority | Lessons | What to revisit at the next recording session |
