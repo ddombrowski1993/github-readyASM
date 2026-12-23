@@ -1,7 +1,7 @@
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { useEffect, useState } from 'react'
 import { CalendarDays, Download, Plus } from 'lucide-react'
-import { Button, Panel, Stat } from './ui'
+import { Button, Panel, SavedNotice, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { useDraftGuard } from './draftGuard'
 import { Grid } from './RecordTable'
@@ -26,8 +26,9 @@ function Field({ label, children }) {
   return <label>{label}{children}</label>
 }
 
-function Choices({ label, value, onChange, items, empty }) {
-  return <Field label={label}><select aria-label={label} value={value} onChange={e => onChange(e.target.value)} required={!empty}>
+function Choices({ label, value, onChange, items, empty, required=false, invalid=false }) {
+  return <Field label={label}><select aria-label={label} value={value} onChange={e => onChange(e.target.value)}
+    aria-required={required || undefined} aria-invalid={invalid || undefined} required={!empty}>
     {empty && <option value="">{empty}</option>}
     {items.map(item => <option key={item.id ?? item} value={item.id ?? item}>{item.full_name ?? item}</option>)}
   </select></Field>
@@ -51,7 +52,7 @@ function Calendar({ rows, start, end }) {
 }
 
 const views = ['calendar','add','summary','monthly','exports']
-export default function Attendance({ workspace, role, onExpired, initial, rememberView }) {
+export default function Attendance({ workspace, role, onExpired, initial, rememberView, navigate }) {
   const [tab, setTab] = useState(initial?.managed && ['Manager', 'Admin'].includes(role)
     ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
   const [calendar, setCalendar] = useState(false)
@@ -75,13 +76,21 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
   useDraftGuard(() => dirty)
   const [revision, refresh] = useState(0)
   const [feedback, setFeedback] = useState(null)
+  const [checked, setChecked] = useState(false)
+  const [endEdited, setEndEdited] = useState(false)
+  const missing = [!form.employee_id && 'employee', !form.event_type && 'event type', !form.status && 'status'].filter(Boolean)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const base = 'workspaces/' + workspace + '/attendance'
   const needsEvents = tab === tabs[0] || tab === tabs[1]
   const { data, error, pending } = useResource(needsEvents ? base + '?' + new URLSearchParams({ ...filters, revision }) : null, onExpired, true)
   const report = useResource(reporting ? base + '/report?' + new URLSearchParams({ month, revision }) : null, onExpired)
-  const field = key => value => setForm(previous => ({ ...previous, [key]: value }))
+  const field = key => value => {
+    setFeedback(null)
+    if (key==='end_date') setEndEdited(true)
+    setForm(previous => ({ ...previous, [key]: value,
+      ...(key==='event_date' && value && !previous.id && !endEdited ? {end_date:value} : {}) }))
+  }
   const filter = key => value => setFilters(previous => ({ ...previous, [key]: value }))
 
   function resetForm(row) {
@@ -89,6 +98,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank()
     setOriginal(next)
     setForm(next)
+    setEndEdited(false)
+    setChecked(false)
     setFeedback(null)
     setRemoving(false)
   }
@@ -116,10 +127,16 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     try {
       await post(base + (form.id ? '/' + form.id : ''), remove
         ? { version: form.version, remove: true, confirm: true } : { ...form, employee_id: Number(form.employee_id) })
-      if (!remove) setFilters({ ...initialFilters(), start: form.event_date, end: form.event_date })
+      // A valid long leave can exceed the attendance register's 370-day query limit.
+      const longLeave = Date.parse(form.end_date)-Date.parse(form.event_date)>370*86400000
+      const range = {start:form.event_date,end:longLeave ? form.event_date : form.end_date}
+      if (!remove) setFilters({ ...initialFilters(), ...range })
+      const employee = data.employees.find(item=>String(item.id)===String(form.employee_id))
       resetForm()
       refresh(value => value + 1)
-      setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.' })
+      setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.',
+        detail:[employee?.full_name,form.event_type,form.status,form.event_date===form.end_date ? form.event_date : form.event_date+' to '+form.end_date].filter(Boolean).join(' · '),
+        range:remove ? null : range, longLeave:!remove && longLeave })
       setTab(tabs[0])
     } catch (err) {
       if (err.status === 401) onExpired()
@@ -142,7 +159,13 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       {form.id ? 'Unsaved changes for ' + original.employee + ' · ' + original.event_date + '. Select Resume edit to continue.'
         : 'Unsaved attendance entry. Select Add Event to continue.'}
     </p>}
-    {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+    {feedback && !feedback.error && tab===tabs[0] && <SavedNotice>
+      <strong>{feedback.message}</strong> {feedback.detail}
+      {feedback.longLeave && <p>This leave exceeds the register limit. Only the first day is shown below.</p>}
+      {feedback.range && <div className="attendance-next">Published stops are unchanged.
+        <Button destination="View Schedule" onClick={()=>navigate('View Schedule','',{range:feedback.range})}>
+          {feedback.longLeave?'Review first day':'Review schedules for these dates'}</Button></div>}
+    </SavedNotice>}
     {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} initialRange={managedRange} rememberRange={setManagedRange} /> : needsEvents && !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
       {!pending && !error && <div className="stats-grid compact-summary">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
@@ -163,15 +186,27 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
             id="id" action={row => <Button onClick={() => openForm(row)}>Edit</Button>} />}
       </Panel>
     </>}
-    {tab === tabs[1] && <Panel title={form.id ? 'Edit attendance entry' : 'Record attendance'}>
+    {tab === tabs[1] && <Panel title={form.id ? 'Edit attendance entry' : 'Record attendance'}
+      subtitle="Choose an employee, event type, status and dates. Approver and notes are optional.">
       {form.id && <p>Editing {original.event_type} for {original.employee} · {original.event_date}</p>}
-      <form onSubmit={e => { e.preventDefault(); if (!removing && !busy) persist() }}>
+      <form onSubmit={e => {
+        e.preventDefault()
+        if (removing || busy) return
+        setChecked(true)
+        if (missing.length) {
+          Array.from(e.currentTarget.elements).find(item=>item.tagName==='SELECT' && !item.value)?.focus()
+          return
+        }
+        persist()
+      }}>
+        {checked && !!missing.length && <p className="field-error" role="alert">Still needed · {missing.join(', ')}</p>}
+        {feedback?.error && <p className="field-error" role="alert">{feedback.message}</p>}
         <fieldset disabled={busy || removing} style={{border:0, margin:0, padding:0, minWidth:0}}>
         <div className="attendance-fields">
-          <Choices label="Employee" value={form.employee_id} onChange={field('employee_id')}
+          <Choices label="Employee" required invalid={checked && !form.employee_id} value={form.employee_id} onChange={field('employee_id')}
             items={data.employees.filter(employee => employee.active || employee.id === Number(form.employee_id))} empty="Select an employee" />
-          <Choices label="Event type" value={form.event_type} onChange={field('event_type')} items={data.types} empty="Select a type" />
-          <Choices label="Status" value={form.status ?? ''} onChange={field('status')}
+          <Choices label="Event type" required invalid={checked && !form.event_type} value={form.event_type} onChange={field('event_type')} items={data.types} empty="Select a type" />
+          <Choices label="Status" required invalid={checked && !form.status} value={form.status ?? ''} onChange={field('status')}
             items={form.id && /^cancell?ed$/i.test(form.status?.trim()) ? [...data.statuses, form.status] : data.statuses} empty="Select a status" />
           <Field label="Start date"><input required type="date" value={form.event_date} onChange={e => field('event_date')(e.target.value)} /></Field>
           <Field label="End date"><input required type="date" min={form.event_date} value={form.end_date} onChange={e => field('end_date')(e.target.value)} /></Field>

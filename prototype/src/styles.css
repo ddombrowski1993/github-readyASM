@@ -663,3 +663,30 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
 .workbook-file input[type=file]{font-size:14px;max-width:100%}
 .workbook-file input::file-selector-button{cursor:pointer;background:var(--primary);color:white;border:0;border-radius:7px;min-height:40px;padding:0 14px;font-weight:650;margin-right:8px}
 .import-confirm{margin-block:16px 6px;font-size:17px}
+.attendance-next,.result-summary,.report-criteria{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.attendance-next{margin-top:5px}
+.attendance-fields select[aria-invalid=true]{border-color:var(--red-text);background:var(--red-bg)}
+.result-summary{justify-content:space-between;padding:12px 16px;border-radius:12px;background:var(--mint-bg);color:var(--mint-text)}
+.report-criteria{font-size:13px;margin-top:4px}
+.report-criteria span+span{border-left:1px solid currentColor;padding-left:8px}
+.result-summary>div{min-width:0;overflow-wrap:anywhere}
+.report-builder details{scroll-margin-top:24px}
+.report-builder button[type=submit]{margin-right:8px}
+[aria-label="Report preview"]>.result-summary{margin-bottom:14px}
+.filterbar[aria-label="Schedule scope"],.filterbar[aria-label="Planning scope"],.filterbar[aria-label="Published schedule views"]{justify-content:flex-start;gap:4px;padding:4px}
+.filterbar:is([aria-label="Schedule scope"],[aria-label="Planning scope"],[aria-label="Published schedule views"]) .button{margin:0}
+.filterbar:is([aria-label="Schedule scope"],[aria-label="Published schedule views"]) [aria-pressed=true]{background:var(--blue-bg);color:var(--blue-text)}
+.agenda-options .filterbar,.agenda-options .help-actions{padding:6px 0;margin:0;gap:8px}
+.agenda-options .filterbar .button{margin:0}
+.agenda-options .agenda-search{background:var(--base);padding:10px;border-radius:10px}
+.agenda-search input:not([type=checkbox]),.agenda-search select{padding:8px 10px;border:1px solid #8595ad88;border-radius:7px;min-height:40px;color:var(--ink);background:var(--surface)}
+.agenda-search .checkbox-row{display:flex;align-items:center;gap:6px;min-height:40px}
+.agenda-options [aria-label="Related workflows"]{margin-top:6px}
+.agenda-options [aria-label="Related workflows"]>:first-child{margin-right:auto}
+@media(max-width:760px){
+  .filterbar[aria-label="Schedule scope"] .button,.filterbar[aria-label="Published schedule views"] .button{flex:1 1 120px;white-space:normal;min-height:44px}
+  .agenda-options .form-fields .select-control{flex-basis:calc(50% - 8px)}
+  .agenda-options .form-fields .select-control:first-child{flex-basis:100%}
+  .agenda-search .select-control{width:100%;display:grid;gap:4px}
+  .agenda-options [aria-label="Related workflows"]>:first-child{width:100%}
+}

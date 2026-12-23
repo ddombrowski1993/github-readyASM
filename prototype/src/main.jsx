@@ -626,7 +626,7 @@ function App() {
           <Help key={context?.searchId || page} topic={context?.topic} navigate={navigate} role={session.user.role} playbook={context?.playbook} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
-          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
+          <Attendance key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page + (context?.searchId||'')} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}

@@ -2,7 +2,7 @@ import { scheduleReports } from './ScheduleExports'
 import {label, useEnabled} from './availability'
 import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, focusTask, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid, Pager } from './RecordTable'
 
@@ -19,7 +19,7 @@ const combinedColumns = { 'Store Number': 'Store', City: 'City', 'PMT Service Mo
 
 function AgendaControls({ group, title, review, onChange, onDraft }) {
   const [term, setTerm] = useState(review.search || '')
-  return <form className="filterbar" onSubmit={e => { e.preventDefault(); onChange({ ...review, search: term.trim() }) }}>
+  return <form className="filterbar agenda-search" onSubmit={e => { e.preventDefault(); onChange({ ...review, search: term.trim() }) }}>
     <label className="select-control">Search {title}<input value={term} onChange={e => {
       setTerm(e.target.value); onDraft?.(e.target.value.trim())
     }}
@@ -31,7 +31,7 @@ function AgendaControls({ group, title, review, onChange, onDraft }) {
     ]} onChange={order => onChange({ ...review, order, descending: !!order && review.descending === true })} />
     <label className="checkbox-row"><input type="checkbox" disabled={!review.order} checked={!!review.descending}
       onChange={e => onChange({ ...review, descending: e.target.checked })} />Descending</label>
-    <Button type="submit">Search {title}</Button>
+    <Button type="submit" variant={term.trim() !== (review.search || '') ? 'primary' : 'secondary'}>Search {title}</Button>
     <Button type="button" onClick={() => { setTerm(''); onDraft?.(''); onChange({}) }}>Reset {title} search and sort</Button>
   </form>
 }
@@ -251,7 +251,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
   const [group, setGroup] = useState(initial?.group || 'all')
   const day = {start:dateText(today), end:dateText(today)}
   const [range, setRange] = useState(initial?.range || (initial?.today ? day : year))
-  const [keepDates, setKeepDates] = useState(Boolean(initial?.range || initial?.today))
+  const [keepDates, setKeepDates] = useState(initial?.keepDates ?? Boolean(initial?.range || initial?.today))
+  const explicitDates = React.useRef(initial?.explicitDates ?? false)
   const [filters, setFilters] = useState(initial?.agendaFilters || { status: '', employee: initial?.employee || '', team: initial?.team || '', problems: false, active: false })
   const [map, setMap] = useState(initial?.map || false)
   const [page, setPage] = useState(initial?.number || 1)
@@ -262,8 +263,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
   const [draftSearch, setDraftSearch] = useState(initial?.review?.search || '')
   React.useEffect(()=>{
     rememberView(group,undefined,{...range,employee:filters.employee,team:filters.team})
-    keepView({workspace,page:'View Schedule',group,range,agendaFilters:filters,map,number:page,review})
-  },[rememberView,keepView,workspace,group,range,filters,map,page,review])
+    keepView({workspace,page:'View Schedule',group,range,keepDates,explicitDates:explicitDates.current,agendaFilters:filters,map,number:page,review})
+  },[rememberView,keepView,workspace,group,range,keepDates,filters,map,page,review])
   const unapplied = draftSearch !== (review.search || '')
   const query = { group, ...range, ...filters, ...review, revision }
   const { data, error } = useResource(base + '?' + new URLSearchParams(query), onExpired)
@@ -271,16 +272,20 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
     ...row, id: index + 1, store_number: row['Store Number'], latitude: row.Latitude, longitude: row.Longitude,
   } : { ...row, schedule_date: row.schedule_date?.slice(0, 10) })
   const setFilter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
+  function chooseRange(period) {
+    if (!explicitDates.current) setKeepDates(true)
+    setRange(period)
+    setPage(1)
+  }
   const setDate = (key, value) => {
-    if (value) { setRange(previous => ({ ...previous, [key]: value })); setPage(1) }
+    if (value) chooseRange(previous => ({ ...previous, [key]: value }))
   }
   const selectWeek = (offset, anchor = range.start) => {
     const start = new Date(anchor + 'T12:00:00')
     start.setDate(start.getDate() - (start.getDay() + 6) % 7 + offset * 7)
     const end = new Date(start)
     end.setDate(start.getDate() + 6)
-    setRange({ start: dateText(start), end: dateText(end) })
-    setPage(1)
+    chooseRange({ start: dateText(start), end: dateText(end) })
   }
   const [exceptionReview, setExceptionReview] = useState({})
   const reports = scheduleReports(workspace,'agenda',{...query, exceptions:exceptionReview[group] || {}},
@@ -289,8 +294,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
   const mapStores = rows.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
   return <>
     <h1>All Schedules</h1>
-    <Panel title="Schedule view" subtitle="Review store visits by service or compare all three services side by side.">
-      <div className="filterbar">
+    <Panel className="agenda-options" title="Schedule view" subtitle="Compare all services by store or choose one service to see individual stops.">
+      <div className="filterbar form-fields">
         <Select label="Schedule group" value={group} options={Object.entries(groups).map(([value, label]) => ({ value, label }))}
           onChange={value => {
             setGroup(value); setPage(1); setReview({}); setDraftSearch('')
@@ -299,8 +304,20 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
           }} />
         <label className="select-control">Start date <input type="date" value={range.start} onChange={e => setDate('start', e.target.value)} /></label>
         <label className="select-control">End date <input type="date" value={range.end} onChange={e => setDate('end', e.target.value)} /></label>
-        <label className="checkbox-row"><input type="checkbox" checked={keepDates} onChange={e => setKeepDates(e.target.checked)} />
+        <label className="checkbox-row"><input type="checkbox" checked={keepDates} onChange={e => {
+          explicitDates.current=true
+          setKeepDates(e.target.checked)
+        }} />
           Keep dates across services</label>
+      </div>
+      <div className="help-actions" role="group" aria-label="Agenda dates">
+        {!groupIsAll && <Button onClick={() => selectWeek(-1)}>Previous week</Button>}
+        {Object.entries({Today:day, 'This week':weeks, 'This year':year}).map(([title,period])=>
+          <Button key={title} aria-pressed={range.start===period.start && range.end===period.end}
+            onClick={()=>chooseRange(period)}>{title}</Button>)}
+        {!groupIsAll && <Button onClick={() => selectWeek(1)}>Next week</Button>}
+      </div>
+      <div className="filterbar">
         {groupIsAll ? <label className="checkbox-row"><input type="checkbox" checked={filters.active} onChange={e => setFilter('active', e.target.checked)} />
           Include all active stores</label> : <>
           <Select label="Status" value={filters.status} options={[{ value: '', label: 'All statuses' }, ...(data?.filters.status ?? [])]}
@@ -314,19 +331,14 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
       </div>
-      <div className="help-actions" role="group" aria-label="Agenda dates">
-        {Object.entries({Today:day, 'This week':weeks, 'This year':year}).map(([title,period])=>
-          <Button key={title} aria-pressed={range.start===period.start && range.end===period.end}
-            onClick={()=>{setRange(period);setPage(1)}}>{title}</Button>)}
-      </div>
       <AgendaControls key={group} title="agenda" group={group} review={review} onDraft={setDraftSearch}
         onChange={v => { setPage(1); setReview(v) }} />
       {unapplied && <p role="status">Apply or reset the agenda search before downloading this schedule.</p>}
-      {!groupIsAll && <div className="filterbar" role="group" aria-label="Agenda week">
-        <Button variant="secondary" onClick={() => selectWeek(-1)}>Previous week</Button>
-        <Button variant="secondary" onClick={() => selectWeek(1)}>Next week</Button>
-      </div>}
       <div className="filterbar" role="group" aria-label="Related workflows">
+        {data && !unapplied && (rows.length
+          ? <Button variant="primary" onClick={()=>focusTask(document.getElementById('agenda-list'))}>
+            View {rows.length} {groupIsAll ? (rows.length===1?'store':'stores') : (rows.length===1?'stop':'stops')}</Button>
+          : <p role="status">No {groupIsAll?'stores':'stops'} match. Try other dates or clear your filters.</p>)}
         {schedulerPages[group] && <Button variant="secondary" destination={schedulerPages[group]} navigate={navigate}>
           Open {label(schedulerPages[group])}
         </Button>}
@@ -365,7 +377,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
             row.technician || row.team_name || row['PMT Technician'], row['Brand Enhancement Team'], row['Calibration Technician'],
             row.status || row['Same-Day Overlap']].filter(Boolean)} />
       </Suspense></Panel>}
-      <Panel title={groups[group] + ' schedule'} action={groupIsAll ? reports.action('list','pdf') : null}>
+      <Panel id="agenda-list" title={groups[group] + ' schedule'} subtitle={range.start+' to '+range.end+(review.search?' · Search · '+review.search:'')}
+        action={groupIsAll ? reports.action('list','pdf') : null}>
         {!unapplied && <div className="download-row">{(groupIsAll ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
           <a key={format} className="button" href={'/api/' + base + '?' + new URLSearchParams({ ...query, format })}>
             <Download size={16} /> {({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' })[format]}

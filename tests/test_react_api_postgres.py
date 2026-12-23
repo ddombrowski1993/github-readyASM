@@ -4363,7 +4363,9 @@ def test_attendance_historical_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "attendance_history.cjs")
     with api_environment.connect() as conn:
         assert conn.execute(text("select status, notes from fp_member.calloff_pto order by id")).all() == [
-            ("Canceled", "Correction admin"), ("Cancelled", "Another cancellation"), ("Approved", "Active absence")]
+            ("Canceled", "Correction admin"), ("Cancelled", "Another cancellation"), ("Approved", "Active absence"),
+            ("Approved", "Four days off")]
+        assert conn.execute(text("select end_date - event_date + 1 from fp_member.calloff_pto where notes='Four days off'")).scalar_one() == 4
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

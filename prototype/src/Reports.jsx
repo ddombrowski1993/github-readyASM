@@ -2,7 +2,7 @@ import {SectionHint} from './ContextHelp'
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { lazy, Suspense, useState } from 'react'
 import { ClipboardList, Download } from 'lucide-react'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, focusTask, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './RecordTable'
 
@@ -43,11 +43,14 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const preview = React.useRef(null)
+  const configuration = React.useRef(null)
+  function editReport() {
+    configuration.current.open = true
+    configuration.current.querySelector('summary').focus({preventScroll:true})
+    configuration.current.scrollIntoView({block:'start'})
+  }
   React.useEffect(() => {
-    if (report && preview.current) {
-      preview.current.focus({preventScroll:true})
-      preview.current.scrollIntoView({block:'start'})
-    }
+    if (report) focusTask(preview.current)
   }, [report])
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
@@ -151,6 +154,9 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
   const guide = data.guides[form.type]
   const optional = [...Object.keys(data.choices),'status','priority']
   const applied = optional.filter(key=>form[key] && form[key]!=='All')
+  const criteria = recipe && [recipe.work_group,recipe.exceptions_only && 'Exceptions only',
+    recipe.type==='PM Completion' && (recipe.report_week ? 'Upload week · '+recipe.report_week : 'All upload weeks'),
+    ...optional.filter(key=>recipe[key] && recipe[key]!=='All').map(key=>readable(key)+' · '+recipe[key])].filter(Boolean)
   function clearOptional() {
     setForm(previous=>({...previous,...Object.fromEntries(optional.map(key=>[key,'All']))}))
     setReport(null)
@@ -165,7 +171,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
-      <details open><summary>Report configuration</summary>
+      <details ref={configuration} open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
         {pending && !error && <p role="status">Loading reporting filters…</p>}
         <div className="filterbar form-fields report-choices">
@@ -219,6 +225,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
           </div>
         </details>
         <Button variant="primary" type="submit" disabled={busy || !valid}>{busy ? 'Working…' : 'Generate report'}</Button>
+        {report && <Button type="button" onClick={()=>focusTask(preview.current)}>Return to preview</Button>}
         </fieldset>
       </form>
       </details>
@@ -229,8 +236,14 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {report && <>
-      {notice && <p role="status">{notice}</p>}
       <div tabIndex={-1} ref={preview} role="region" aria-label="Report preview">
+      <div className="result-summary">
+        <div><strong>Report ready</strong>
+          <div className="report-criteria" aria-label="Report selections">{criteria.map(item=><span key={item}>{item}</span>)}</div>
+        </div>
+        <Button disabled={busy} onClick={editReport}>Edit report settings</Button>
+      </div>
+      {notice && <p role="status">{notice}</p>}
       <Panel title={report.title} subtitle={[report.scope, report.date_range, report.generated_at].filter(Boolean).join(' · ')}
         action={<div className="download-row">{['xlsx', 'pdf', 'csv'].map(format => <Button icon={Download} key={format}
           disabled={busy || (format === 'csv' && !report.tables.some(table => table.total))} onClick={() => download(format)}>

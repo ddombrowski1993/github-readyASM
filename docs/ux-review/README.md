@@ -34,3 +34,13 @@ On fresh and established Lake District data the browser followed setup through p
 The starting guide highlighted Next even with an empty directory. The store import opened under directory tools and confirmation left its receipt above the viewport. A new PMT employee defaulted to Brand Enhancement. Saving assignments returned to a map showing zero selected with the confirmation above the map.
 
 The four-step guide now identifies the current task, keeps Next secondary and opens the selected form or workbook in view. The preview distinguishes checking from saving. Completed imports show counts, location gaps and row details. New profiles in the guide suggest the selected service and keep the role editable. Existing profiles retain their role. The form identifies the name requirement and keeps the other fields when it is missed. Teams show when another active member is needed. The map shows saved changes beside the selection controls. No service assignments are applied without the existing preview and confirmation.
+
+### Daily work
+
+[687cae7](https://github.com/ddombrowski1993/github-readyASM/commit/687cae71bd5987a65e4ed9d6a6967f6bb40dde50) completed the setup increment. Seven browser cases passed, including both workspace journeys and assignment of 520 stores followed by reversal.
+
+Call-Off & PTO previously reopened a multi-day absence on day one, making a correct save look incomplete. Missing selections now receive inline guidance and focus. The end date follows a new start until explicitly edited. Saving shows the employee, status and period, opens the matching register and offers schedule review. Very long periods outside the register limit show the first day with an explanation. Recorded leave does not automatically move published stops.
+
+All Schedules previously dropped custom dates on a service change. Choosing dates now carries them forward unless the user opts out. Date controls sit together and a count links to the filtered results. Unapplied searches still block downloads. Generated reports show their work group and applied criteria with direct access back to the settings. Changing a selection still invalidates the preview.
+
+Browser checks passed for managed dashboards, attendance history and same-name employees, schedule service changes and exports, report generation, reporting drafts and setup. In the added attendance scenario, the calendar was still open after save. The test now checks all four calendar days before switching to the table and verifies the additional saved row and date span in PostgreSQL.
