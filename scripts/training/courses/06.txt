@@ -13,12 +13,12 @@ capacity|Close the row and check capacity. Three stores a month gives Maya room 
 generate|Select Generate draft. This is a preview. Nothing has been published.|+b:Generate draft|?c:[aria-label="Generated draft summary"]
 summary|Compare the released and scheduled counts. Check for unscheduled stores and conflicts before moving on.|?c:[aria-label="Technician cycle review"] h3
 distance|Review the estimated miles. These are straight line estimates, so actual driving distances can differ.|?t:Route comparison|?t:Full route miles
-person|Select Maya and open Monthly routes and store order. Check which locations fall in each month.|=l:Preview technician=>Maya Reed|+t:Monthly routes and store order|?r:Store order
+person|Choose Review stops and map. Select Maya and open Monthly routes and store order to check the locations in each month.|+b:Review stops and map|=l:Preview technician=>Maya Reed|+t:Monthly routes and store order|?r:Store order
 month|Look at January, then February. Return to Full range to check the whole cycle.|+b:2027-01|~900|+b:2027-02|~900|+b:Full range
 map|Show the draft map. Follow the numbered stops in order. If a stop is missing here, check its coordinates against the list.|+b:Show draft map|?r:without usable coordinates|map
 marker|Highlight store 4101 to match the entry to its marker. We're happy with this order, so we'll keep it.|+b:Highlight store 4101|map|?c:[title="Store 4101"] .is-selected
 # Publish and find the result
-name|Hide the map. Give the schedule a recognizable name. We're starting a new cycle.|+b:Hide draft map|#l:Schedule name=>Lake PMT Winter
+name|Hide the map and choose Publication options. Give the schedule a recognizable name. We're starting a new cycle.|+b:Hide draft map|+b:Publication options|#l:Schedule name=>Lake PMT Winter
 review|Select Review new cycle. Look for any unfinished stops that would be archived. Stop here if the affected work isn't what you expected.|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
 publish|When you're satisfied, check the confirmation and select Publish new cycle. The saved run number tells you it worked.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
 finish|Open Review and export saved plan. Check the name and dates. This is the schedule you can share with your team.|+b:Review and export saved plan|?l:Schedule run|?a:Full team Excel · Run #1

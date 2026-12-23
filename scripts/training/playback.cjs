@@ -96,7 +96,7 @@ async function verify(browser,width){
   await p.getByLabel('Search the guide…').fill('video training')
   await list.first().waitFor()
   await p.getByLabel('Search the guide…').fill('Start Here')
-  await p.getByText('Start Here',{exact:true}).first().waitFor()
+  await p.locator('summary[data-guide=article]').filter({hasText:/^Start Here$/}).waitFor()
 
   await p.getByLabel('Search the guide…').fill('Video 02')
   await p.getByText(/Importing and Managing/).first().waitFor()

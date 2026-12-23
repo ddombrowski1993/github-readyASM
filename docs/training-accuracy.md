@@ -52,3 +52,7 @@
 | 40 | Support Contacts and Warehouse Coverage | 178.0 | 4 | 61 | Completed |
 | 41 | Transferring Stores Between Workspaces | 176.12 | 4 | 55 | Completed |
 | 42 | Move One Store on a Published PMT Schedule | 134.58 | 4 | 41 | Completed |
+
+### First verified batch
+
+06, 18 and 23 passed full decode, speech and caption alignment, chapter and end playback, desktop and emulated touch checks before promotion. Their new durations are 152.333, 139.208 and 135.000 seconds. The playback check now selects the visible written guide when a hidden menu option has the same title.

@@ -12,11 +12,12 @@ check|Look for the saved entry in the list. If the coverage changes, choose Edit
 edit|Correct the note and save again. Check the revised text to confirm you updated the original entry.|#l:Notes=>Cover full route|+b:Save entry|?t:Cover full route
 # Plan time off
 pto|For planned time off, add a separate event. Choose Jordan, select PTO and record the approved status.|+b:Add event|>l:Employee=>Jordan Lane|>l:Event type=>PTO|>l:Status=>Approved
-dates|Jordan will be away on the fourteenth and fifteenth. Set the end date first, then the start. Both days count.|%l:End date=>2027-01-15|%l:Start date=>2027-01-14|+b:Save entry|?t:Attendance entry saved.
+dates|Jordan's away on the fourteenth and fifteenth. Set the start date, then the end date. Save and check that both days appear.|%l:Start date=>2027-01-14|%l:End date=>2027-01-15|+b:Save entry|?t:Attendance entry saved.
+coverage|Review schedules for these dates takes you to the visits that may need cover. Saving time off leaves published stops in place.|?b:Review schedules for these dates
 early|If someone started work and left before the end of the day, use Left Early. We'll log that for Eli.|+b:Add event|>l:Employee=>Eli Park|>l:Event type=>Left Early|>l:Status=>Logged|+b:Save entry
 absent|Use No Call No Show only after checking the facts. Here we've confirmed Avery's absence and can log the event.|+b:Add event|>l:Employee=>Avery Bell|>l:Event type=>No Call No Show|>l:Status=>Logged|+b:Save entry
 # Review and download
-range|Saving focuses the list on the start day. Extend Through to Friday and open the calendar to check upcoming absences.|%l:Through=>2027-01-15|+b:Show calendar|?c:.attendance-calendar
+range|The list follows the dates you saved. Let's check the whole period. Set From to Tuesday and Through to Friday, then open the calendar.|%l:From=>2027-01-12|%l:Through=>2027-01-15|+b:Show calendar|?c:.attendance-calendar
 one|Filter to Jordan. Check for conflicts before assigning cover. An empty day means no matching event, so verify availability with the team.|>l:Employee=>Jordan Lane|?r:Jordan Lane · PTO
-summary|Open Employee Summary for monthly totals. Review absences when building schedules that avoid time off. Recording an event doesn't move existing published visits.|+b:Employee Summary|?l:Report month|?c:main table
+summary|Open Employee Summary for monthly totals. Check these dates when you plan around time off.|+b:Employee Summary|?l:Report month|?c:main table
 file|For a workspace copy, open Import and Export and choose Excel. Denied and cancelled entries are excluded. This record doesn't update an external payroll system.|+b:Import / Export|$a:Excel|?a:PDF

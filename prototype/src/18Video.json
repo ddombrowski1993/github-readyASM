@@ -2,7 +2,7 @@
   "id": "18",
   "title": "Field Planner — Call-Off & PTO Management",
   "description": "Record four types of absence, correct an entry and check upcoming availability before planning work.",
-  "duration": 134.083,
+  "duration": 139.208,
   "chapters": [
     {
       "title": "Check the day",
@@ -14,11 +14,11 @@
     },
     {
       "title": "Plan time off",
-      "start": 60.75
+      "start": 60.792
     },
     {
       "title": "Review and download",
-      "start": 91.792
+      "start": 101.333
     }
   ]
 }

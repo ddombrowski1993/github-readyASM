@@ -2,7 +2,7 @@
   "id": "06",
   "title": "Field Planner — Creating Your First PMT Schedule",
   "description": "Use current assignments and saved monthly targets to generate, review and publish a recommended PMT cycle.",
-  "duration": 151.792,
+  "duration": 152.333,
   "chapters": [
     {
       "title": "Choose the months",
@@ -14,11 +14,11 @@
     },
     {
       "title": "Review the recommendation",
-      "start": 65.208
+      "start": 65.25
     },
     {
       "title": "Publish and find the result",
-      "start": 118.25
+      "start": 117.792
     }
   ]
 }

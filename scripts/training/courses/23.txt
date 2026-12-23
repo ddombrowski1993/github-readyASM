@@ -7,8 +7,8 @@ template|A template can set several options together. We'll keep Custom and sele
 period|Choose Custom Date Range. Enter the first and last days of January. A different period can change both the totals and the detail rows.|>l:Date range=>Custom Date Range|%l:Start=>2027-01-01|%l:End=>2027-01-31
 # Limit the audience
 group|Read the report guide. Choose the PMT work group. Other services have separate responsibilities and won't be part of this review.|?c:[aria-label="Report guide"]|=l:Work group=>PMT
-person|Open More filters and select Maya in Employee. Leave the other filters open so we can review all of her matching visits, including unfinished work.|+c:.report-filters summary|=l:Employee=>Maya Reed|?l:Status|?l:Priority
-generate|Select Generate report. This builds a preview from the saved records. Check the scope and dates on the result before downloading.|+b:Generate report|?b:Download Excel
+person|Open More filters and choose Maya under Employee. Leave the other filters at All so you can see unfinished visits too.|+c:.report-filters summary|=l:Employee=>Maya Reed|?l:Status|?l:Priority
+generate|Choose Generate report. Under Report ready, check for PMT and Maya Reed. Verify the workspace and January dates before downloading.|+b:Generate report|?c:.report-criteria|?b:Download Excel
 # Read the preview
 summary|Review the summary and expand All summary metrics. Check the number of scheduled stops against the plan. Investigate any unexpected difference before distributing a copy.|+t:All summary metrics|?c:main details[open] table
 table|In Report details, choose Schedule Detail. Check the technician, store numbers and visit dates. A scheduled row alone doesn't establish that service was completed.|?h:Report details|=l:Detail table=>Schedule Detail|~600|?c:main section:has(h2:text-is("Report details")) table tbody tr
@@ -17,4 +17,4 @@ excel|Choose Download Excel to work with the report tables. Open the workbook an
 pdf|Download PDF for a readable copy. Review the heading and any sensitive details before sharing it with authorized recipients.|$b:Download PDF
 csv|Use Download detail CSV for a flat list. Check the headings before using it in another workbook.|$b:Download detail CSV
 section|For just the summary metrics, use the Excel button beside that section. This keeps unrelated report tables out of the file.|$b:Download Summary metrics as Excel
-finish|To review a different month, change the dates and generate a fresh preview. A file you've already sent won't update automatically.|%l:End=>2027-02-28|?b:Generate report
+finish|Need another month? Choose Edit report settings, change the dates and generate a fresh preview. Files you've already shared stay the same.|+b:Edit report settings|%l:End=>2027-02-28|?b:Generate report
