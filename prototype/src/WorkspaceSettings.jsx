@@ -10,14 +10,21 @@ const blank = { city: '', state: '', latitude: '', longitude: '', notes: '' }
 
 export default function WorkspaceSettings({ workspace, onExpired, navigate, openWorkspace }) {
   const [tab, setTab] = useState('City anchors')
+  function section(label) {
+    return <Button key={label} aria-pressed={tab === label} variant={tab === label ? 'primary' : 'secondary'}
+      onClick={() => setTab(label)}>{label}</Button>
+  }
   return <>
     <div className="page-title"><h1>Settings</h1></div>
     <div className="filterbar" role="group" aria-label="Settings sections">
-      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete', 'Workspace wipe'].map(label => <Button key={label} aria-pressed={tab === label}
-        variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts'].map(section)}
       <Button onClick={()=>navigate('My Settings')}>Manage my modules</Button>
       <Button destination="Admin controls" navigate={navigate}>Account access</Button>
       <Button destination="My profile" navigate={navigate}>My profile</Button>
+    </div>
+    <div className="filterbar permanent-actions" role="group" aria-label="Permanent removal">
+      <strong>Permanent removal</strong>
+      {['Hard delete', 'Workspace wipe'].map(section)}
     </div>
     <div hidden={tab!=='City anchors'}><CityAnchors workspace={workspace} onExpired={onExpired} /></div>
     {tab === 'Status' ? <WorkspaceStatus workspace={workspace} onExpired={onExpired} />

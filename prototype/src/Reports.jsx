@@ -42,6 +42,13 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
   const [removed, setRemoved] = useState(false)
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
+  const preview = React.useRef(null)
+  React.useEffect(() => {
+    if (report && preview.current) {
+      preview.current.focus({preventScroll:true})
+      preview.current.scrollIntoView({block:'start'})
+    }
+  }, [report])
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
   const [detail, setDetail] = useState(null)
@@ -142,27 +149,31 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
     setProblem('')
   }
   const guide = data.guides[form.type]
+  const optional = [...Object.keys(data.choices),'status','priority']
+  const applied = optional.filter(key=>form[key] && form[key]!=='All')
+  function clearOptional() {
+    setForm(previous=>({...previous,...Object.fromEntries(optional.map(key=>[key,'All']))}))
+    setReport(null)
+    setProblem('')
+  }
   const sectionProps = {workspace, filters:{...recipe,...scope}}
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
     <Panel title="Generate an operations report"
       subtitle="Choose a report and period, preview the results, then download Excel, PDF or available detail CSV."
-      action={!manager && <div className="help-actions"><Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>
-        <Button destination="equipment" navigate={navigate}>Open Equipment Reporting</Button></div>}>
+    >
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
       <details open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
-        <div className="filterbar form-fields">
+        {pending && !error && <p role="status">Loading reporting filters…</p>}
+        <div className="filterbar form-fields report-choices">
           {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope} disabled={busy}
             options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
             onChange={switchScope} />}
-        </div>
-        {pending && !error && <p role="status">Loading reporting filters…</p>}
-        <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <div className="filterbar form-fields">
+          <fieldset disabled={busy || pending || !!error} style={{display:"contents"}}>
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
           <label className="select-control"><span>Report type</span><select aria-label="Report type" value={form.type} onChange={event=>{
             setTemplate('Custom'); change('type',event.target.value)
@@ -183,7 +194,9 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
             {readable(key)} <input aria-label={readable(key)} type="date" required value={form[key] ?? ''}
               onChange={event => change(key, event.target.value)} />
           </label>)}
+          </fieldset>
         </div>
+        <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {guide && <div className="thresholds" aria-label="Report guide" role="group">
           <strong>{guide.answers}</strong>
           <p>{guide.use}</p>
@@ -193,21 +206,32 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
         {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
         <div className="filterbar form-fields">
           <Select label="Work group" value={form.work_group} options={form.work_group ? data.groups : ['', ...data.groups]} onChange={value => change('work_group', value)} />
+          <label className="checkbox-row"><input type="checkbox" checked={form.exceptions_only}
+            onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>
+        </div>
+        <details className="extra-tools report-filters">
+          <summary>More filters · {applied.length ? applied.map(key=>readable(key)+' · '+form[key]).join(' / ') : 'Employee, team, city, status and priority'}</summary>
+          <div className="filterbar form-fields">
           {Object.entries(data.choices).map(([key, choices]) => <Select key={key} label={readable(key)} value={form[key]}
             options={choices} onChange={value => change(key, value)} />)}
           <Select label="Status" value={form.status} options={data.statuses} onChange={value => change('status', value)} />
           <Select label="Priority" value={form.priority} options={data.priorities} onChange={value => change('priority', value)} />
-          <label className="checkbox-row"><input type="checkbox" checked={form.exceptions_only}
-            onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>
-        </div>
+          <Button type="button" disabled={!applied.length} onClick={clearOptional}>Clear additional filters</Button>
+          </div>
+        </details>
         <Button variant="primary" type="submit" disabled={busy || !valid}>{busy ? 'Working…' : 'Generate report'}</Button>
         </fieldset>
       </form>
       </details>
+      {!manager && <div className="help-actions">
+        <Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>
+        <Button destination="equipment" navigate={navigate}>Open Equipment Reporting</Button>
+      </div>}
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {report && <>
       {notice && <p role="status">{notice}</p>}
+      <div tabIndex={-1} ref={preview} role="region" aria-label="Report preview">
       <Panel title={report.title} subtitle={[report.scope, report.date_range, report.generated_at].filter(Boolean).join(' · ')}
         action={<div className="download-row">{['xlsx', 'pdf', 'csv'].map(format => <Button icon={Download} key={format}
           disabled={busy || (format === 'csv' && !report.tables.some(table => table.total))} onClick={() => download(format)}>
@@ -219,6 +243,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
         <details><summary>All summary metrics</summary><SectionActions {...sectionProps} title="Summary metrics" id="builder.summary"/><Grid columns={{ item: 'Metric', value: 'Value' }}
           rows={Object.entries(report.summary).map(([item, value]) => ({ item, value }))} /></details>
       </Panel>
+      </div>
       <div className="report-findings">
         <Panel title="Key findings" action={<SectionActions {...sectionProps} title="Key findings" id="builder.findings"/>}><ul>{report.insights.map(item => <li key={item}>{item}</li>)}</ul></Panel>
         <Panel title="Recommended actions" action={<SectionActions {...sectionProps} title="Recommended actions" id="builder.actions"/>}><ul>{report.actions.map(item => <li key={item}>{item}</li>)}</ul></Panel>

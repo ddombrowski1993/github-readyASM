@@ -999,7 +999,7 @@ function AnalysisMenu({title,groups,sections,active='overview',busy,visit}) {
 const orderSections = {
   overview:'Overview',daily:'Daily changes',technicians:'Technician performance',categories:'Work categories',
   duration:'Duration review',cancellations:'Cancellations',explorer:'Work order explorer',
-  history:'Upload history',settings:'Duration settings'
+  history:'Upload history',settings:'Duration settings',schema:'Schema diagnostic'
 }
 
 export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial, rememberView }) {
@@ -1062,6 +1062,9 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
   const fields = { normalized_status: 'Normalized status', pm_technician: 'PM technician', work_type_group: 'Work type', priority: 'Priority' }
   const searches = { store_number: 'Store search', work_order_id: 'Work-order search', category: 'Category search',
     short_description: 'Description or notes', created_start: 'Created from', created_end: 'Created to' }
+  const applied = [query && 'Search · ' + query, ...Object.entries(filters).filter(([, value]) => value.length)
+    .map(([key, value]) => (fields[key] ?? searches[key]) + ' · ' + (Array.isArray(value) ? value.join(', ') : value))]
+    .filter(Boolean).join(' / ')
   const detailColumns = { work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store',
     location: 'Location', assigned_to: 'Assigned to', pm_technician: 'PM technician', normalized_status: 'Status',
     original_status: 'Source status', priority: 'Priority', category: 'Category', subcategory: 'Subcategory',
@@ -1079,40 +1082,12 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
     <p>Compare uploaded snapshots, investigate changes and explore the full filtered order list. The first import establishes the baseline.</p>
     <AnalysisMenu title="Work order sections" sections={orderSections} busy={!data||pending} active={jump?.section} visit={visit}
       groups={{'Current work':['overview','daily','explorer'], 'People & services':['technicians','categories'],
-        'Exceptions':['duration','cancellations'], 'Sources & settings':['history','settings']}}/>
-    <details className="panel"><summary>Snapshot schema diagnostic</summary>
-      <WorkOrderSchema path={base + '/schema?rev=' + revision} onExpired={onExpired} />
-    </details>
+        'Exceptions':['duration','cancellations'], 'Sources & settings':['history','settings','schema']}}/>
     <WorkOrderImport path={base + '/import'} onExpired={onExpired}
       onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
-    <details className="panel" id="order-history"><summary>Upload history</summary>
-      <WorkOrderHistory activation={jump?.section==='history'?jump:null} key={revision} path={base + '/history'} onExpired={onExpired} onReview={run => {
-        setChangeRun(run)
-        setChangeOpened(true)
-        changePanel.current.open = true
-        changePanel.current.querySelector('summary').focus()
-      }} />
-    </details>
-    <details className="panel" id="order-daily" ref={changePanel}><summary>Daily work-order changes</summary>
-      <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
-        loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
-    </details>
-    <details id="order-categories" className="panel"><summary>Category and line-of-service analysis</summary>
-      <WorkOrderCategories activation={jump?.section==='categories'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
-    </details>
-    <details id="order-technicians" className="panel"><summary>Work order technician performance</summary>
-      <WorkOrderTechnicians activation={jump?.section==='technicians'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
-    </details>
-    {['duration', 'cancellations'].map(review => <details id={'order-'+review} className="panel" key={review}>
-      <summary>{review === 'duration' ? 'Work order duration review' : 'Work order cancellations'}</summary>
-      <WorkOrderReview activation={jump?.section===review?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
-    </details>)}
-    <details id="order-settings" className="panel"><summary>Work order duration settings<SectionHint title="Work order duration settings"/></summary>
-      <WorkOrderDurationRules activation={jump?.section==='settings'?jump:null} path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
-    </details>
     {error && data && <p role="alert">{error}</p>}
     {data ? <>
-      {active && <Panel title="Active filter drill-down" subtitle="Matching work orders across the selected filters"
+      {active && <Panel title="Active filter drill-down" subtitle={applied}
         action={<Button onClick={clearFilters}>Clear all filters</Button>}>
         {pending || error ? <Pending error={error} /> : <>
           <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
@@ -1151,10 +1126,7 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
         </details>
       </Panel>
       <Panel title="Work Order Explorer" id="order-explorer" action={<><ViewActions name="detail"/><SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" /></>}>
-        {Object.entries(filters).some(([, value]) => value.length > 0) && <p>
-          Active filters · {Object.entries(filters).filter(([, value]) => value.length > 0)
-            .map(([key, value]) => (fields[key] ?? searches[key]) + ': ' + (Array.isArray(value) ? value.join(', ') : value)).join(' · ')}
-        </p>}
+        {applied && <p>Active filters · {applied}</p>}
         <form onSubmit={event => { event.preventDefault(); setFilters(draft); resetPage(1) }}>
           <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
             <select multiple aria-label={label} value={draft[key] ?? []}
@@ -1185,6 +1157,34 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
         })}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+    <details className="panel" id="order-history"><summary>Upload history</summary>
+      <WorkOrderHistory activation={jump?.section==='history'?jump:null} key={revision} path={base + '/history'} onExpired={onExpired} onReview={run => {
+        setChangeRun(run)
+        setChangeOpened(true)
+        changePanel.current.open = true
+        changePanel.current.querySelector('summary').focus()
+      }} />
+    </details>
+    <details className="panel" id="order-daily" ref={changePanel}><summary>Daily work-order changes</summary>
+      <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
+        loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
+    </details>
+    <details id="order-categories" className="panel"><summary>Category and line-of-service analysis</summary>
+      <WorkOrderCategories activation={jump?.section==='categories'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    </details>
+    <details id="order-technicians" className="panel"><summary>Work order technician performance</summary>
+      <WorkOrderTechnicians activation={jump?.section==='technicians'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    </details>
+    {['duration', 'cancellations'].map(review => <details id={'order-'+review} className="panel" key={review}>
+      <summary>{review === 'duration' ? 'Work order duration review' : 'Work order cancellations'}</summary>
+      <WorkOrderReview activation={jump?.section===review?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
+    </details>)}
+    <details id="order-settings" className="panel"><summary>Work order duration settings<SectionHint title="Work order duration settings"/></summary>
+      <WorkOrderDurationRules activation={jump?.section==='settings'?jump:null} path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
+    </details>
+    <details className="panel" id="order-schema"><summary>Snapshot schema diagnostic</summary>
+      <WorkOrderSchema path={base + '/schema?rev=' + revision} onExpired={onExpired} />
+    </details>
   </SectionPage>
 }
 
@@ -1635,7 +1635,7 @@ function WorkOrderHistory({ path, onExpired, onReview, activation }) {
   </>
 }
 
-function EquipmentDataset({ snapshots, selected, onSelect }) {
+function EquipmentDataset({ snapshots, selected, onSelect, results }) {
   const recent = [...snapshots].sort((a, b) => b.id - a.id)
   const cycles = [...new Set(recent.map(row => row.cycle))].sort().reverse()
   const series = row => JSON.stringify([row.scope, row.label])
@@ -1646,7 +1646,10 @@ function EquipmentDataset({ snapshots, selected, onSelect }) {
     const key = dataset || series(recent.find(row => row.cycle === cycle))
     onSelect(String(snapshots.find(row => row.cycle === cycle && series(row) === key).id))
   }
-  return <Panel title="Reporting snapshot">
+  return <Panel title="Reporting snapshot" action={<Button onClick={() => {
+    results?.focus({ preventScroll: true })
+    results?.scrollIntoView({ block: 'center' })
+  }} disabled={!results}>Jump to results</Button>}>
     <div className="filterbar">
       <Select label="Reporting cycle" value={selected.cycle} options={cycles} onChange={cycle => activate(cycle)} />
       <Select label="Dataset scope" value={series(selected)} options={[...scopes].map(([value, label]) => ({ value, label }))}
@@ -1702,6 +1705,7 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
   const enabled = useEnabled()
   const [receipt, setReceipt] = useState(null)
   const [byCycle, setByCycle] = useState({})
+  const [results, setResults] = useState(null)
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
   const [referenceRevision, setReferenceRevision] = useState(0)
@@ -1740,7 +1744,7 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
       <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
     </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
-      <EquipmentDataset snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
+      <EquipmentDataset results={results} snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
       {receipt?.id === snapshot.id && receipt.stores && <div role="status">
         <p>Reported stores · {receipt.stores.Complete || 0} finished · {receipt.stores['Partly complete'] || 0} partly complete · {receipt.stores['No completions'] || 0} still to start · {receipt.stores['Check evidence'] || 0} need evidence · {receipt.stores['No applicable work'] || 0} without eligible work</p>
         {receipt.previous ? <Button onClick={() => {
@@ -1756,7 +1760,7 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
         onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
       <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
         setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot keepView={keepView} workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+        <EquipmentSnapshot resultsRef={setResults} keepView={keepView} workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
           onExpired={onExpired} initial={preset} rememberView={rememberView} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
@@ -1892,7 +1896,7 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
+function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
   const comparison = useRef(initial?.comparison)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
@@ -1991,7 +1995,22 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
   function lookup(number, source) {
     setStoreLookup({ number, source, equipment: filters.equipment, status: filters.status })
   }
-  return <><Panel title="Reporting scope">{data ? <div className="filterbar" id="equipment-overview" tabIndex={-1}>
+  return <>
+    {data && <div ref={resultsRef} id="equipment-results" tabIndex={-1}>
+      <p aria-live="polite">{pending ? 'Updating reporting scope…' :
+        ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech,
+          filters.equipment, filters.status, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+      {!pending && <>
+        <div className="stats">
+          <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
+          <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
+          <Stat icon={ClipboardList} tone="blue" label="Closed complete" value={data.totals.closed} />
+          <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
+        </div>
+        <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
+      </>}
+    </div>}
+    <Panel title="Reporting scope">{data ? <div className="filterbar" id="equipment-overview" tabIndex={-1}>
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       if (key === 'equipment') selectScope({ ...filters, equipment: value }, overviewTech)
       else selectScope({ ...Object.fromEntries(Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index)),
@@ -2005,8 +2024,7 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
     <Button disabled={!data.my_team || pending} onClick={() => selectScope({ asm: data.my_team })}>My team</Button>
     <Button onClick={() => selectScope({})}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
-    {data && <><p aria-live="polite">{pending ? 'Updating reporting scope…' :
-      ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+    {data && <>
     <div className="filterbar">
       {choices.data ? <>
         <Select label="Reporting schedule" options={choices.data} value={selectedRun?.value || ''}
@@ -2033,13 +2051,6 @@ function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceR
     <SectionPage group="equipment" workspace={base.split('/')[1]} ready={!pending}
       filters={{...scope,rank,snapshot:snapshot.id,source:selectedRun?.value || 'none'}}>
     <div style={{display: pending ? 'none' : 'contents'}}>
-    <div className="stats">
-      <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
-      <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
-      <Stat icon={ClipboardList} tone="blue" label="Closed complete" value={data.totals.closed} />
-      <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
-    </div>
-    <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
     <div className="dashboard-grid">
       <Suspense fallback={<Pending />}><EquipmentStatusChart totals={data.totals}
         select={status => selectScope({ ...filters, status: status === filters.status ? '' : status }, overviewTech)} /></Suspense>
@@ -3430,7 +3441,12 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
           { value: 'all', label: 'All follow-ups' }, { value: 'open', label: 'Open' },
           { value: 'attention', label: 'Needs attention' }, { value: 'completed', label: 'Completed' },
         ]} onChange={value => { setQueue(value); setFilters({}); setPage(1) }} />
-        <FollowupFilters choices={data?.choices} filters={filters} onChange={filter} />
+        <details className="extra-tools followup-options">
+          <summary>More filters · {followupSummary(filters)}</summary>
+          <div className="filterbar">
+            <FollowupFilters choices={data?.choices} filters={filters} onChange={filter} />
+          </div>
+        </details>
         <Button onClick={() => { setFilters({}); setText(''); setPage(1) }}>Clear filters</Button>
         {!changing && !error && (queue === 'all' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
           <a key={format} className="button secondary" href={'/api/' + base + '?' + params + '&format=' + format}>
@@ -3686,6 +3702,15 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
       </>}
     </> : <Pending error={error} />}
   </Panel>
+}
+
+function followupSummary(filters) {
+  const labels = { status:'Status', priority:'Priority', vendor:'Vendor', owner:'Assigned to', store:'Store' }
+  return Object.entries(filters).filter(([, value]) => value).map(([key, value]) => {
+    if (key === 'overdue') return 'Overdue only'
+    if (key === 'category') return value === 'blank' ? 'Uncategorized' : 'Category · ' + value.slice('category:'.length)
+    return labels[key] + ' · ' + value
+  }).join(' / ') || 'Priority, store, owner and more'
 }
 
 function appendFollowupFilters(params, filters) {

@@ -115,6 +115,9 @@ const origin = 'http://127.0.0.1:' + port
  await require('./open_tools.cjs')(p,'More filters')
  await label('City').selectOption('Dallas')
  await label('Search stores…').fill(number)
+ await label('Search stores…').press('Enter')
+ await p.locator('#directory-results h2:focus').waitFor()
+ await button('Show results · 1').waitFor()
  await p.getByText('1 results',{exact:true}).waitFor()
  for(const [name,ext] of [['Download Excel','xlsx'],['Download CSV','csv']]){
    await download(p.getByRole('link',{name,exact:true}),'list.'+ext)

@@ -32,7 +32,9 @@ async function exercise(browser, user, width) {
     await page.waitForURL(/page=dashboard&workspace=3/)
     assert.equal((await page.request.get(origin + '/api/workspaces/3/settings/wipe')).status(), 403)
   } else {
-    await button('Workspace wipe').click()
+    const removal = page.getByRole('group', {name:'Permanent removal'})
+    await removal.getByRole('button', {name:'Hard delete',exact:true}).waitFor()
+    await removal.getByRole('button', {name:'Workspace wipe',exact:true}).click()
     await page.getByText(/Wipe is blocked/).waitFor()
     assert(await button('Wipe workspace records').isDisabled())
     await button('Hard delete').click()

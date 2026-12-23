@@ -590,6 +590,19 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   }
   return <><div className="page-title"><h1>{title}</h1></div>
     {employeeViews}
+    {browsing && !planning && <form className="directory-search" role="search" aria-label={'Search ' + kind}
+      onSubmit={event => {
+        event.preventDefault()
+        const heading = document.querySelector('#directory-results h2')
+        if (heading) {
+          heading.tabIndex = -1
+          heading.focus({preventScroll:true})
+          heading.scrollIntoView({block:'center'})
+        }
+      }}>
+      <SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />
+      <Button type="submit">Show results{!updating && data && !error ? ' · ' + data.total.toLocaleString() : ''}</Button>
+    </form>}
     {employees ? browsing && <div>
       <p>Add the people who service your stores. Select their role and home location for routing. Website accounts control who can sign in.</p>
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
@@ -669,8 +682,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     {browsing && canReviewAddresses && addressReview && <Suspense fallback={<Pending/>}>
       <StoreAddresses key={workspace+':'+revision} workspace={workspace} onExpired={onExpired} onSaved={()=>setRevision(v=>v+1)}/>
     </Suspense>}
-    {browsing && !planning && <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
-      action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
+    {browsing && !planning && <Panel id="directory-results"
+      title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}>
       {employees && data?.options && <div className="filterbar">
         {!inactiveEmployees && <Select label="Directory status" value={filters.activity}
           onChange={value => {

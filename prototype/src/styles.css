@@ -608,3 +608,23 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
 }
 .store-type-drop{display:grid;gap:8px;border:2px dashed var(--line);border-radius:12px;padding:14px;max-width:100%}
 .store-type-drop input{max-width:100%}
+.directory-search{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.directory-search .search{background:var(--surface);flex:1 1 150px;max-width:510px;border:1px solid var(--track);min-height:44px}
+.directory-search input{flex:1;min-width:0;width:100%}
+.directory-search .button{background:var(--blue-bg);color:var(--blue-text);min-height:44px}
+.filterbar.permanent-actions{justify-content:flex-start;background:var(--red-bg);color:var(--red-text);gap:8px}
+.permanent-actions .button{margin:0}
+.permanent-actions .button[aria-pressed=true]{background:var(--red-text);color:var(--red-bg)}
+.filterbar[aria-label="Planning scope"] .button[aria-pressed=true]{background:var(--blue-bg);color:var(--blue-text)}
+.followup-options{margin:0}
+@media(max-width:760px){
+  .directory-search .button,.permanent-actions .button{font-size:13px;padding-inline:8px}
+  .permanent-actions strong{width:100%}
+  .filterbar[aria-label="Planning scope"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px}
+  .directory-tabs[aria-label="PMT schedule sections"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-bottom:0}
+  .directory-tabs[aria-label="PMT schedule sections"]>:last-child:nth-child(odd){grid-column:1/-1}
+  :is(.directory-tabs[aria-label="PMT schedule sections"],.filterbar[aria-label="Planning scope"]) .button{
+    min-height:44px;height:100%;font-size:13px;white-space:normal;line-height:1.2;padding:5px;overflow-wrap:anywhere
+  }
+  .directory-tabs[aria-label="PMT schedule sections"] + .extra-tools{margin:0}
+}

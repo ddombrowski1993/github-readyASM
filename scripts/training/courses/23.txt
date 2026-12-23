@@ -7,7 +7,7 @@ template|A template can set several options together. We'll keep Custom and sele
 period|Choose Custom Date Range. Enter the first and last days of January. A different period can change both the totals and the detail rows.|>l:Date range=>Custom Date Range|%l:Start=>2027-01-01|%l:End=>2027-01-31
 # Limit the audience
 group|Read the report guide. Choose the PMT work group. Other services have separate responsibilities and won't be part of this review.|?c:[aria-label="Report guide"]|=l:Work group=>PMT
-person|Select Maya in Employee. Leave the other filters open so we can review all of her matching visits, including unfinished work.|=l:Employee=>Maya Reed|?l:Status|?l:Priority
+person|Open More filters and select Maya in Employee. Leave the other filters open so we can review all of her matching visits, including unfinished work.|+c:.report-filters summary|=l:Employee=>Maya Reed|?l:Status|?l:Priority
 generate|Select Generate report. This builds a preview from the saved records. Check the scope and dates on the result before downloading.|+b:Generate report|?b:Download Excel
 # Read the preview
 summary|Review the summary and expand All summary metrics. Check the number of scheduled stops against the plan. Investigate any unexpected difference before distributing a copy.|+t:All summary metrics|?c:main details[open] table

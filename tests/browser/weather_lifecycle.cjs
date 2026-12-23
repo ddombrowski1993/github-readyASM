@@ -27,6 +27,7 @@ const origin = 'http://127.0.0.1:' + port
  assert.ok((await legacy.getAttribute('href')).startsWith('/legacy/Weather?'))
  if(user!=='member') await label('Weather scope').selectOption('managed')
  await label('City').selectOption('Fixture Columbus, Ohio')
+ await p.locator('.weather-options summary').click()
  await label('Sort by').selectOption('Date')
  await p.getByRole('cell',{name:'Severe / Major Weather'}).first().waitFor()
  await label('Day of week').selectOption({index:1})

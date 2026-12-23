@@ -81,6 +81,14 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
     setFilters({ ...empty, scope: nextScope }); setPage(1); setSeverity(Object.keys(bands)); setHourly(false)
   }
 
+  function filterChoice(key) {
+    const options=data?.options[key] ?? []
+    return <Select key={key} label={filterLabels[key]} value={filters[key] ?? ''}
+      options={[{value:'',label:'All'}, ...options,
+        ...(filters[key] && !options.includes(filters[key]) ? [{value:filters[key],label:filters[key]+' (unavailable)'}] : [])]}
+      onChange={value=>set(key,value)}/>
+  }
+
   return <ToolPage group="weather" workspace={workspace} filters={{...base,hourly}}
       names={['risk','daily','details',...(hourly && data?.hourly?.length ? ['hourly'] : [])]}>
     <Panel title="Weather outlook" subtitle="Check forecast dates and affected areas. Review changes to planned work in the scheduler."
@@ -91,18 +99,21 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
         {['Manager', 'Admin'].includes(role) && <Select label="Weather scope" value={scope}
           options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
           onChange={reset} />}
-        {Object.entries(filterLabels).map(([key, label]) => <Select key={key} label={label} value={filters[key] ?? ''}
-          options={[{ value: '', label: 'All' }, ...(data?.options[key] ?? []),
-            ...(filters[key] && !data?.options[key]?.includes(filters[key]) ? [{value: filters[key], label: filters[key] + ' (unavailable)'}] : [])]}
-          onChange={value => set(key, value)} />)}
+        {locations.map(filterChoice)}
         <label className="select-control">From <input aria-label="Weather from date" type="date" value={filters.start ?? ''}
           onChange={e => set('start', e.target.value)} /></label>
         <label className="select-control">Through <input aria-label="Weather through date" type="date" value={filters.end ?? ''}
           onChange={e => set('end', e.target.value)} /></label>
-        <Select label="Sort by" value={filters.sort} options={data?.sorts ?? [filters.sort]} onChange={value => set('sort', value)} />
-        <Select label="Sort direction" value={filters.direction} options={data?.directions ?? [filters.direction]} onChange={value => set('direction', value)} />
         <Button onClick={() => reset(scope)}>Reset weather filters</Button>
       </div>
+      <details className="extra-tools weather-options">
+        <summary>Forecast filters and sorting · {[...conditions.map(key=>filters[key]), filters.sort, filters.direction].filter(Boolean).join(' · ')}</summary>
+        <div className="filterbar">
+        {conditions.map(filterChoice)}
+        <Select label="Sort by" value={filters.sort} options={data?.sorts ?? [filters.sort]} onChange={value => set('sort', value)} />
+        <Select label="Sort direction" value={filters.direction} options={data?.directions ?? [filters.direction]} onChange={value => set('direction', value)} />
+        </div>
+      </details>
       <div className="filterbar" aria-label="Weather severity filters">
         {Object.keys(bands).map(value => <label className="checkbox-row" key={value}>
           <input type="checkbox" checked={severity.includes(value)} onChange={e => {

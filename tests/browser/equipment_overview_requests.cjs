@@ -30,6 +30,8 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
     const order = page.getByText('WO-open',{exact:true})
     await order.waitFor()
     console.log('Initial equipment requests',sources,'sign-in to order ms',Date.now()-start)
+    await page.getByRole('button',{name:'Jump to results'}).click()
+    await page.locator('#equipment-results:focus .stats').waitFor()
     assert.deepEqual(sources,['1'])
     await page.route('**/equipment/1/sources?*',route=>route.fulfill({status:409,json:{
       error:'Schedule choices are unavailable. Workbook totals are still available.'

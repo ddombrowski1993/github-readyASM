@@ -15,7 +15,7 @@ custom|Choose Customize Report and Clear All. Select only Summary metrics and Ke
 remember|Check Remember My Selection and download the selected reports as a PDF. Saved choices help repeat the same review. They don't freeze the data.|+l:Remember My Selection|$b:Download selected reports as PDF
 # Change the scope
 other|Return to the builder and select Schedule Completion. Set January through February. This broader range can include visits outside the weekly report.|+b:Cancel|>l:Report type=>Schedule Completion|>l:Date range=>Custom Date Range|%l:Start=>2027-01-01|%l:End=>2027-02-28
-employee|Choose PMT and select Maya. Generate a fresh preview. Select Schedule Detail and verify dates and store numbers for that technician.|=l:Work group=>PMT|=l:Employee=>Maya Reed|+b:Generate report|=l:Detail table=>Schedule Detail
+employee|Choose PMT, open More filters and select Maya. Generate a fresh preview. Select Schedule Detail and verify dates and store numbers for that technician.|=l:Work group=>PMT|+c:.report-filters summary|=l:Employee=>Maya Reed|+b:Generate report|=l:Detail table=>Schedule Detail
 table|Use the table's Excel button to keep just this detail. Verify the resulting workbook before passing it to the recipient.|$b:Download Schedule Detail as Excel
 snapshot|For equipment, open Equipment Reporting and verify the snapshot date and cycle. Choose the area manager scope before exporting a chart's supporting data.|+b:Open Equipment Reporting|?l:Reporting cycle|?l:Snapshot|=l:ASM=>Area Manager
 chart|The Excel control for a chart exports its underlying figures. Check the release months. The schedule's date range doesn't set these months.|?h:Work order completion by release month|$b:Download Work order completion by release month as Excel
