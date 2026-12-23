@@ -14,12 +14,12 @@ function Inputs({ fields, row }) {
   </label>)
 }
 
-export default function EmployeeProfile({ workspace, navigate, identifier, onExpired, onClose, onSaved, mapRole }) {
+export default function EmployeeProfile({ workspace, navigate, identifier, onExpired, onClose, onSaved, mapRole, guide }) {
   const base = 'workspaces/' + workspace
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
-    {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
+    {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} guide={guide} />
       {identifier && <SupportContacts workspace={workspace} onExpired={onExpired} employee={identifier}/>}
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
@@ -162,9 +162,11 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
   </details>
 }
 
-function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, mapRole }) {
+function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, mapRole, guide }) {
   const row = data.employee
-  const [role, setRole] = useState(row?.role || mapRole || 'Brand Enhancement')
+  const suggested = !row && (guide === 'pmt' ? 'PMT' : guide === 'calibration' ? 'Calibration' : '')
+  const [role, setRole] = useState(row?.role || mapRole || (data.roles.includes(suggested) && suggested) || 'Brand Enhancement')
+  const [missingName, setMissingName] = useState(false)
   const [team, setTeam] = useState(String(row?.team_id ?? ''))
   const [store, setStore] = useState(String(row?.drop_ship_store_id ?? ''))
   const [lat, setLat] = useState(row?.home_latitude ?? '')
@@ -176,6 +178,13 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
     event.preventDefault()
     const values = Object.fromEntries(new FormData(event.currentTarget))
     const lookup = event.nativeEvent.submitter?.value === 'locate'
+    const name = [values.first_name.trim(),values.last_name.trim()].filter(Boolean).join(' ')
+    if (!lookup && !name) {
+      setError('')
+      setMissingName(true)
+      event.currentTarget.elements.first_name.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -195,7 +204,8 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
       await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         ...values, role, map_profile: Boolean(mapRole), team_id: role === 'Brand Enhancement' ? team : '', drop_ship_store_id: store, active, version: row?.updated_at,
       }) })
-      onSaved()
+      onSaved(mapRole ? undefined : <><strong>Employee saved.</strong> {name} · {role} · {active?'Active':'Inactive'}
+        {guide==='bet' && active && !team && ' · Open Teams to pair active employees before assigning BET stores.'}</>)
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
@@ -205,7 +215,11 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
   }
   return <form className="employee-fields" onSubmit={save}>
     <h3>Employee information</h3>
-    <div className="filterbar">
+    <p className="field-guidance">Enter a first or last name and check the role. {role==='PMT' && 'The monthly target is used when planning PMT visits.'}</p>
+    {missingName && <p className="field-error" role="alert">Enter a first or last name to save this employee.</p>}
+    <div className="filterbar" onInput={event=>{
+      if (['first_name','last_name'].includes(event.target.name) && event.target.value.trim()) setMissingName(false)
+    }}>
       <Inputs fields={identity} row={row} />
       <Select label="Role" value={role} options={data.roles} onChange={setRole} disabled={Boolean(mapRole)} />
       {role === 'Brand Enhancement' && <Select label="Team" value={team} onChange={setTeam}
@@ -222,6 +236,7 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
       <p className="thresholds">Area splits use this city first. Leave both fields empty to use the home city.</p>
     </>}
     <h3>Home location</h3>
+    <p className="field-guidance">Optional for saving. For routing, enter an address and look up its coordinates or enter both coordinates directly.</p>
     <div className="filterbar">
       <Inputs fields={location} row={row} />
       <label className="select-control">Home latitude<input name="home_latitude" type="number" step="any" min="-90" max="90"

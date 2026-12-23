@@ -5,7 +5,7 @@ import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Store, Users } from 'lucide-react'
-import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
+import { Button, focusTask, Panel, Progress, SavedNotice, SearchBox, Select, Stat } from './ui'
 
 const StoreTerritory = lazy(() => import('./StoreTerritory'))
 const ManagedMap = lazy(() => import('./ManagedMap'))
@@ -473,7 +473,7 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 
 const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
 
-export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExpired, initial, rememberView, keepDirectory, navigate }) {
+export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExpired, initial, rememberView, keepDirectory, navigate, guide }) {
   const [ownership,showOwnership]=useState(initial?.view==='ownership')
   const [area,setArea]=useState('')
   const [owners,setOwners]=useState([])
@@ -497,6 +497,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     if (edit && next && edit.id === next.id) { setFolded(!folded); return }
     if (dirty.current && !window.confirm('Discard unsaved changes to this record?')) return
     dirty.current = false
+    setNotice('')
     setEdit(next)
     setFolded(false)
   }
@@ -582,6 +583,13 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     </>}
   </div>
   const formVisible = browsing && editing && Boolean(edit?.inactive) === inactiveEmployees
+  const workbook = React.useRef(null)
+  useEffect(() => {
+    if (formVisible) focusTask(panel.current)
+  }, [formVisible, edit])
+  useEffect(() => {
+    if (showImport) focusTask(workbook.current)
+  }, [showImport])
   const saved = message => {
     dirty.current = false
     setEdit(null)
@@ -643,7 +651,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     {supportMounted && <div hidden={!showSupport}>
       <Suspense fallback={<Pending/>}><SupportContacts key={workspace} workspace={workspace} visible={showSupport} onExpired={onExpired} initial={initial?.support}/></Suspense>
     </div>}
-    {!planning && !showSupport && notice && <p role="status">{notice}</p>}
+    {!planning && browsing && notice && <SavedNotice key={revision}>{notice}</SavedNotice>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
       <Suspense fallback={<Pending />}><EmployeeTeams key={workspace} employeeRevision={revision} initialTeamId={initial?.teamId} initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>
@@ -668,14 +676,14 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
       </Suspense></div>}
     <div hidden={!formVisible} ref={panel} onChangeCapture={() => { dirty.current = true }}>
       {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile navigate={navigate} key={edit.id ?? 'new'} workspace={workspace}
-        identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>
+        guide={guide} identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>
         : <StoreForm area={name} key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
           onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} />)}
     </div>
     {browsing && !employees && typeImport && <Suspense fallback={<Pending/>}>
       <StoreTypeImport key={workspace} workspace={workspace} onExpired={onExpired} onSaved={()=>setRevision(v=>v+1)}/>
     </Suspense>}
-    {importMounted && <div hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
+    {importMounted && <div ref={workbook} hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
       <StoreImport key={workspace} workspace={workspace} employees={employees} onStorage={setStorage}
         onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => {setRevision(value => value + 1);if(canReviewAddresses)showAddresses(true)}} />
     </Suspense></div>}
@@ -700,7 +708,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         {canDownload && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
           <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
       </div>}
-      {!employees && data?.options && !error && !pending && <p>{name} · {data.options.active_count} active · {data.options.inactive_count} inactive · {data.options.missing_count} active stores missing coordinates</p>}
+      {!employees && data?.options && !error && !pending && <p>{name} · {data.options.active_count} active · {data.options.inactive_count} inactive · {data.options.missing_count} active {data.options.missing_count===1?'store':'stores'} missing coordinates</p>}
       {!employees && data?.options && <div className="filterbar">
         <Select label="Active status" value={filters.activity} onChange={changeFilter('activity')} options={[
           { label: 'Active stores', value: 'active' }, { label: 'Inactive stores', value: 'inactive' },

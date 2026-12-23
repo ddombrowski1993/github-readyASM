@@ -586,7 +586,7 @@ function App() {
             openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
         </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory ownWorkspace={String(session.user.id) === String(workspace)} name={workspaceName} navigate={navigate} key={workspace + page + (context?.searchId||'')} workspace={workspace}
-          initial={context} rememberView={rememberView} keepDirectory={keepDirectory}
+          initial={context} rememberView={rememberView} keepDirectory={keepDirectory} guide={guided}
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning intent={context?.view} key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}

@@ -635,3 +635,31 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
   }
   .directory-tabs[aria-label="PMT schedule sections"] + .extra-tools{margin:0}
 }
+
+/* Guided work and the result of a completed save. */
+.quick-heading,.saved-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.quick-heading h2{margin-right:auto}
+.quick-start>p,.field-guidance{color:var(--muted);margin-block:6px 12px}
+.setup-shortcuts strong{display:flex;align-items:center;gap:8px;font-size:15px}
+.step-number{display:grid;place-items:center;flex:none;background:var(--track);border-radius:50%;width:26px;height:26px;font-size:13px}
+.setup-shortcuts [aria-current]{background:var(--mint-bg);color:var(--mint-text)}
+.setup-shortcuts [aria-current] .step-number{background:var(--primary);color:white}
+.setup-return small strong{display:block;color:var(--ink);font-size:14px}
+.setup-return .button:last-child{color:var(--blue-text);background:var(--surface);border:1px solid currentColor}
+.saved-notice,.workbook-stage,.field-error{border-radius:10px;padding:12px 14px;margin-block:10px;overflow-wrap:anywhere}
+.saved-notice{align-items:flex-start;flex-wrap:nowrap;background:var(--mint-bg);color:var(--mint-text);line-height:1.45}
+.saved-notice>svg{flex:none}
+.saved-notice.attention{background:var(--yellow-bg);color:var(--yellow-text)}
+.import-details{margin-block:12px}
+.import-details summary{cursor:pointer;font-weight:650;padding:10px;background:var(--base);border-radius:8px}
+.saved-notice>div{min-width:0}
+.saved-notice strong,.workbook-stage strong{font-size:15px}
+.saved-notice:focus,.workbook-stage:focus{outline:2px solid currentColor;outline-offset:2px}
+.field-error{color:var(--red-text);background:var(--red-bg)}
+.field-guidance{font-size:13px}
+.workbook-stage{background:var(--blue-bg);color:var(--blue-text)}
+.workbook-file{padding:14px;background:var(--base)}
+.workbook-file .select-control{flex-wrap:wrap;max-width:100%;gap:8px}
+.workbook-file input[type=file]{font-size:14px;max-width:100%}
+.workbook-file input::file-selector-button{cursor:pointer;background:var(--primary);color:white;border:0;border-radius:7px;min-height:40px;padding:0 14px;font-weight:650;margin-right:8px}
+.import-confirm{margin-block:16px 6px;font-size:17px}

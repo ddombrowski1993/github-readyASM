@@ -4,7 +4,7 @@ import {useDraftGuard} from './draftGuard'
 import React, { useRef, useState } from 'react'
 import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
 import { api, post, useResource } from './live'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, focusTask, Panel, SavedNotice, Select, Stat } from './ui'
 import { Pager } from './RecordTable'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
@@ -25,21 +25,25 @@ function PreviewTable({ rows }) {
 function ImportResults({ result, employees }) {
   const messages = [...result.errors, ...result.review]
   const prefix = employees ? 'home_' : ''
+  const missing = result[prefix+'coordinates_still_missing']
   const metrics = [
     ['coordinates_from_upload', 'Coordinates from file'], ['coordinates_geocoded', 'Coordinates found'],
     ['coordinates_still_missing', 'Missing coordinates'], ['addresses_from_coordinates', 'Addresses found'],
     ['addresses_still_missing', 'Addresses unresolved'],
   ]
   return <section aria-label="Import results">
-    <p role="status">{result.created} created, {result.updated} updated, {employees ? result.inactive + ' inactive, ' :
-      result.deactivated + ' deactivated, '}{result.skipped} skipped. {result.errors.length} errors · {result.review.length} review notes</p>
+    <SavedNotice attention={result.errors.length>0}><strong>{employees?'Employee':'Store'} import {result.errors.length?'finished with errors':'complete'}</strong>
+      <p>{result.created} created, {result.updated} updated, {employees ? result.inactive + ' inactive, ' :
+        result.deactivated + ' deactivated, '}{result.skipped} skipped. {result.errors.length} {result.errors.length===1?'error':'errors'} · {result.review.length} {result.review.length===1?'review note':'review notes'}</p>
+      {!!missing && <p>Missing coordinates for {missing} {missing===1?'record':'records'}. Check locations before mapping.</p>}
+    </SavedNotice>
     <div className="stats">
       <Stat icon={CirclePlus} tone="mint" label="Created" value={result.created} />
       <Stat icon={FilePenLine} tone="violet" label="Updated" value={result.updated} />
       <Stat icon={SkipForward} tone="orange" label="Skipped" value={result.skipped} />
       <Stat icon={Copy} tone="orange" label="Duplicates" value={result.duplicates ?? 'Unavailable'} />
     </div>
-    <details><summary>Import details</summary>
+    <details className="import-details" open={result.errors.length>0}><summary>Import details</summary>
       <div className="filterbar">
         {employees && <span>Active employees in file · {result.active}</span>}
         {metrics.map(([key, name]) => <span key={key}>{name} · {result[prefix + key] ?? 'Unavailable'}</span>)}
@@ -102,6 +106,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const fileInput = useRef(null)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
+  const reviewStart = useRef(null)
+  React.useEffect(()=>{
+    if (preview) focusTask(reviewStart.current)
+  },[!!preview])
   const [mapping, setMapping] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -338,8 +346,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     <p>Choose a CSV or Excel file. {employees?'Include employee names.':'Include a store number for each location. Add an address or coordinates for mapping.'} Review the preview before importing.</p>
     {pending && <div role="status">{busy?'Checking import…':'Import outcome unknown. Check before retrying.'}
       <Button disabled={busy} onClick={reconcile}>Check import result</Button></div>}
-    {receipt && <p role="status">Import confirmed · {receipt.created} created · {receipt.updated} updated · {receipt.skipped} skipped · {receipt.errors} errors · {receipt.review} review notes. Check the directory before another import.</p>}
-    {preview && !result && !receipt && !pending && <p>Preview only. Import {record}s saves the reviewed changes in this workspace.</p>}
+    {receipt && <SavedNotice>Import confirmed · {receipt.created} created · {receipt.updated} updated · {receipt.skipped} skipped · {receipt.errors} errors · {receipt.review} review notes. Check the directory before another import.</SavedNotice>}
     {patternError && <p role="alert">{patternError}</p>}
     {recoveryNotice && <p role="status">{recoveryNotice}</p>}
     {library?.storage === 'temporary' && <p role="status">Saved mappings are temporary. Back them up before a server restart.</p>}
@@ -358,7 +365,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <label><input type="checkbox" checked={replace} disabled={busy || !!pending || !!result || !!receipt} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>
     </div>}
     </details>
-    <div className="filterbar">
+    <div className="filterbar workbook-file">
       <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy || !!pending}
         onChange={event => {
           const source=event.target.files[0] || null
@@ -377,6 +384,11 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <Button onClick={onClose}>Return to directory</Button>
     </>}
     {preview && !result && !receipt && <>
+      <div className="workbook-stage" ref={reviewStart}>
+        <strong>Review {record}s · Preview only</strong>
+        <p>{preview.summary.ready} of {preview.summary.rows} rows ready. Check the columns and rows below, then choose Import {record}s to save.</p>
+        {replace && <strong>Replacement selected · Review removals before confirming.</strong>}
+      </div>
       <div className="filterbar"><Select label={'Detected ' + record + ' sheet'} value={preview.sheet} disabled={busy}
         options={preview.sheets.filter(sheet => sheet.usable).map(sheet => sheet.name)} onChange={sheet => scan(sheet)} />
         <span>Header row {preview.header_row}</span></div>
@@ -455,7 +467,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           onClick={() => scan(preview.sheet, mapping, format)}>Download review {format === 'xlsx' ? 'Excel' : 'CSV'}</Button>)}</div>
         <PreviewTable rows={preview.review} />
       </>}
-      <h3>Confirm import</h3>
+      <h3 className="import-confirm">Confirm import</h3>
       <p>{mode==='fill_missing'?'Fill blanks and preserve existing values.':'Uploaded values will update existing fields.'} {replace && 'Replacement also deactivates absent stores.'}</p>
       {geocode && <p role="status">Missing locations may require external address lookups. Large uploads can take longer.</p>}
       {!employees && preview.locked.length > 0 && <p>Assignment columns · {preview.locked.map(label).join(', ')}</p>}

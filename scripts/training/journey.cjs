@@ -33,7 +33,7 @@ const existing=process.env.JOURNEY==='established'
       await click('+ Add Employee')
       await field('First name').fill('Maya')
       await field('Last name').fill('Reed')
-      await p.locator('.employee-fields').getByLabel('Role',{exact:true}).selectOption('PMT')
+      assert.equal(await p.locator('.employee-fields').getByLabel('Role',{exact:true}).inputValue(),'PMT')
       await field('Home latitude').fill('41.49')
       await field('Home longitude').fill('-81.69')
     }

@@ -1,7 +1,7 @@
 import {useDraftGuard} from './draftGuard'
 import React, { useState } from 'react'
 import { api, Pending, useResource } from './live'
-import { Button, Panel, SearchBox, Select } from './ui'
+import { Button, focusTask, Panel, SavedNotice, SearchBox, Select } from './ui'
 
 export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, onExpired, calibration = false, employeeRevision = 0 }) {
   const path = 'workspaces/' + workspace + '/employee-teams'
@@ -9,6 +9,10 @@ export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, 
   const [search, setSearch] = useState(initialQuery||'')
   const [editing, setEditing] = useState(null)
   const [folded, collapse] = useState(false)
+  const editor = React.useRef(null)
+  React.useEffect(()=>{
+    if (editing && !folded) focusTask(editor.current)
+  },[editing,folded])
   const dirty = React.useRef(false)
   const [saving, savingTeam] = useState(false)
   useDraftGuard(()=>dirty.current)
@@ -41,7 +45,7 @@ export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, 
       {editing?.id && <Button disabled={saving} aria-expanded={!folded} onClick={()=>collapse(!folded)}>
         {folded?'+ Resume':'− Collapse'} edit · {editing.team_name}</Button>}
     </div>}>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <SavedNotice>{notice}</SavedNotice>}
       {!calibration && <p>Pair at least two active employees to create a team. Individual technicians stay on the Employee list.</p>}
       <SearchBox value={search} onChange={setSearch} placeholder="Search teams…" />
       {error || !data ? <Pending error={error} /> : <div className="table-wrap"><table>
@@ -53,7 +57,7 @@ export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, 
         </tr>)}</tbody>
       </table>{!visible.length && <p className="empty">{!data.rows.length && !calibration ? 'No teams yet. Choose Add team to get started.' : 'No matching teams.'}</p>}</div>}
     </Panel>
-    {data && editing && <div hidden={folded} onChangeCapture={()=>{dirty.current=true}}>
+    {data && editing && <div ref={editor} hidden={folded} onChangeCapture={()=>{dirty.current=true}}>
       <TeamForm busy={saving} setBusy={savingTeam} key={editing.id ?? 'new'} row={editing} calibration={calibration} types={calibration ? ['Calibration'] : data.types} path={path}
       people={people} directory={data.rows} rosterVersion={data.roster_version}
       onExpired={onExpired} onClose={() => open(null)} onSaved={() => {
@@ -107,7 +111,8 @@ function TeamForm({ busy, setBusy, row, types, path, onExpired, onClose, onSaved
       </div>
       {!calibration && <fieldset>
         <legend>Team members · {selected.length} selected</legend>
-        <p>{selected.length ? selected.map(p=>p.name).join(', ') : 'Choose two or more active employees.'}</p>
+        <p role="status">{selected.length ? selected.map(p=>p.name).join(', ') : 'Choose two or more active employees.'}
+          {selected.length===1 && ' · Select at least one more active employee to save.'}</p>
         <SearchBox value={query} onChange={setQuery} placeholder="Find a team member…" />
         <div style={{maxHeight:260,overflowY:'auto'}}>
           {people.filter(p=>[p.name,p.role,p.number].join(' ').toLowerCase().includes(query.trim().toLowerCase())).map(p=>

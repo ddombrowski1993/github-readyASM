@@ -23,10 +23,12 @@ export function SetupBar({page,view,guide,navigate}) {
   const next=page==='Stores' ? ['Employees','Employees & Teams']
     : page==='Employees' && service ? [maps,service.name+' assignments',key]
     : page===maps && service ? [service.page,label(service.page)] : null
+  const stage=page==='Stores' ? '1 of 4 · Stores' : page==='Employees' ? '2 of 4 · People'
+    : page===maps ? '3 of 4 · Assignments' : page===service?.page ? '4 of 4 · Schedule' : ''
   return <nav className="setup-return" aria-label="Guided setup">
     <Button onClick={()=>navigate('Getting Started')}>Return to Setup</Button>
-    <small>Save your work before moving on.</small>
-    {next && enabled(next[0]) && view!=='managed' && <Button variant="primary"
+    <small><strong>{service?.name} {stage}</strong> Save before leaving this page.</small>
+    {next && enabled(next[0]) && view!=='managed' && <Button
       onClick={()=>navigate(next[0],'',{guided:key,view:next[2]})}>Next · {next[1]}</Button>}
   </nav>
 }
@@ -249,7 +251,7 @@ function QuickStart({data,service,facts,coverage,run,currentDraft,open,openRun,e
   const steps=[
     ['Add your stores',data.stores && data.stores.active+' active of '+data.stores.total,
       data.stores?.active,'Stores','Import stores','import'],
-    ['Add your employees',facts?.people!=null && facts.people+(layer==='bet'?' eligible teams':' eligible technicians'),
+    [layer==='bet'?'Add people and form a team':'Add your employees',facts?.people!=null && facts.people+(layer==='bet'?' eligible teams':' eligible technicians'),
       facts?.people,'Employees','Open employees'],
     ['Assign your stores',coverage && coverage.assigned+' assigned · '+coverage.unassigned+' eligible unassigned',
       coverage?.assigned,maps,'Open assignments',layer],
@@ -257,20 +259,20 @@ function QuickStart({data,service,facts,coverage,run,currentDraft,open,openRun,e
       run,service?.page,currentDraft?'Resume draft':run?'New schedule':'Create schedule',currentDraft?'resume':undefined]
   ]
   const next=steps.findIndex(([, ,done])=>!done)
-  return <section className="panel">
-    <div className="filterbar">
-      <h2>{next<0?'First schedule published':'Next · '+steps[next][0]}</h2>
+  return <section className="panel quick-start">
+    <div className="quick-heading">
+      <h2>{next<0?'First schedule published':currentDraft && next===3?'Review your saved draft':'Next · '+steps[next][0]}</h2>
       {run && (layer!=='pmt'||enabled('Published schedules')) &&
         <Button onClick={()=>openRun(layer)}>View published schedule</Button>}
       <Button aria-expanded={!collapsed} onClick={toggle}>{collapsed?'Show setup':'Hide setup'}</Button>
     </div>
     {!collapsed && <>
-      <p>Work on one service at a time. After saving, choose Next to continue or Return to Setup to check progress. You can schedule a subset of assigned stores without drawing boundaries.</p>
-      {layer==='bet' && <p>In Employees &amp; Teams, add active employees first. Open Teams to pair them for BET assignments.</p>}
+      <p>Save each step, then choose Next. Return here anytime to check your progress.</p>
+      {layer==='bet' && <p>Open Teams to pair at least two active employees for BET assignments.</p>}
       <div className="setup-shortcuts">{steps.map(([title,count,done,id,action,view],i)=>
         <div key={title} aria-current={i===next?'step':undefined}>
-          <strong>{i+1}. {title}</strong>
-          <span>{done?'✓ ':''}{count || 'Check access'}</span>
+          <strong><b className="step-number">{done?'✓':i+1}</b>{title}</strong>
+          <span>{count || 'Check access'}</span>
           {id && enabled(id) && <Button variant={i===next?'primary':'secondary'} onClick={()=>open(id,view)}>{action}</Button>}
         </div>)}</div>
       {coverage && !!(coverage.review || coverage.missing) && <p role="status">{attention(coverage)}</p>}

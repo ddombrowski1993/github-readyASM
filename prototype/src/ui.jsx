@@ -3,7 +3,24 @@ import {Hint} from './ContextHelp'
 import {actions,fields,panels,metrics} from './contextTopics'
 import React, {useId,useState} from 'react'
 import './SectionActions.css'
-import { ArrowUpRight, Info, Search, X, Zap } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, CircleAlert, Info, Search, X, Zap } from 'lucide-react'
+
+// Keep the heading visible above a newly opened form or a result that replaced it.
+export function focusTask(element) {
+  if (!element?.getClientRects().length) return
+  element.tabIndex = -1
+  element.focus({preventScroll:true})
+  element.scrollIntoView({block:'start'})
+}
+
+export function SavedNotice({children,attention=false}) {
+  const result = React.useRef(null)
+  const Icon = attention ? CircleAlert : CheckCircle2
+  React.useEffect(() => { focusTask(result.current) }, [])
+  return <div ref={result} className={'saved-notice'+(attention?' attention':'')} role="status">
+    <Icon size={19} aria-hidden="true"/><div>{children}</div>
+  </div>
+}
 
 export function Brand({ compact = false }) {
   return <div className="brand"><span className="brand-symbol"><Zap size={19} fill="currentColor" /></span>{!compact && <div>Field<span>Planner</span><small>OPERATIONS SUITE</small></div>}</div>

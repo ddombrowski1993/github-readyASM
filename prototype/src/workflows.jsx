@@ -15,7 +15,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ClipboardList, Download } from 'lucide-react'
 import { Grid, Pager } from './RecordTable'
 import { api, post, useResource, Pending } from './live'
-import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
+import { Button, Panel, Progress, SavedNotice, SearchBox, Select, Stat } from './ui'
 
 export { Grid, Pager }
 
@@ -279,6 +279,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
+  useEffect(() => { if (selected.length) setDrawingNotice('') }, [selected])
   const basesEnabled = showBases && service !== 'bet'
   const betHomes = useBetHomes(workspace, revision, onExpired, service === 'bet' && !managed && !overview, employee)
   const baseResult = useResource(basesEnabled ? path + '?bases=' + service + '&rev=' + revision : null, onExpired)
@@ -370,7 +371,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       <Button disabled={Boolean(editor)} onClick={()=>setOverview(true)}>All stores overview</Button>
       <Select label="Assignment layer" value={service} disabled={Boolean(editor)} onChange={value => {
         setIncludeUnassigned(false)
-        setService(value); setEmployee(''); setShowBases(false); setHideUnassigned(false); setSelected([])
+        setService(value); setEmployee(''); setShowBases(false); setHideUnassigned(false); setSelected([]); setDrawingNotice('')
       }}
         options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
       <Select label={service==='bet'?'Filter by BET team':'Technician'} value={employee} onChange={setEmployee}
@@ -429,7 +430,6 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
     <Button aria-expanded={teamDrawing} disabled={Boolean(editor)} onClick={()=>{
       setDrawingNotice('');setSelected([]);setTeamDrawing(!teamDrawing)
     }}>{teamDrawing?'Close team drawing':'Draw a team assignment'}</Button>
-    {drawingNotice && <p role="status">{drawingNotice}</p>}
     <Suspense fallback={<Pending />}>{teamDrawing?<TeamDrawing
       key={JSON.stringify([service,employee,search,hideUnassigned,includeUnassigned,revision,requiredTypes])}
       path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
@@ -454,6 +454,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         </div>
       </>}
     </GeographicMap>}</Suspense>
+    {drawingNotice && !selectedStores.length && <SavedNotice>{drawingNotice}</SavedNotice>}
     <div className="map-selection">
       <Button aria-expanded={showSummary} onClick={() => setShowSummary(value => !value)}>
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
@@ -3589,6 +3590,7 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
   const [period, setPeriod] = useState('This week')
   const [range, setRange] = useState(null)
   const [selected, setSelected] = useState([])
+  useEffect(() => { if (selected.length) setDrawingNotice('') }, [selected])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const query = new URLSearchParams({ revision, ...(range ?? {}) })
