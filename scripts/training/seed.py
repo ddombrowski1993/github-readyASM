@@ -9,6 +9,8 @@ def prepare(conn, number):
     people = [('Maya','Reed','PMT',None), ('Jordan','Lane','Brand Enhancement',1),
               ('Eli','Park','Calibration',None), ('Avery','Bell','PMT',None)]
     for i,(first,last,role,team) in enumerate(people,1):
+        if number == 7 and i == 4:
+            role, team = "Brand Enhancement", 1
         if number == 3 and i == 1:
             continue
         conn.execute(text("""insert into employees
@@ -17,6 +19,13 @@ def prepare(conn, number):
             values (:i,:first,:last,:name,:role,:team,true,3,'Cleveland','OH',41.49,:lon,now(),now())"""),
             dict(i=i,first=first,last=last,name=first+' '+last,role=role,team=team,lon=-81.69-i*.006))
     conn.exec_driver_sql("select setval('employees_id_seq',4)")
+    if number == 7:
+        # The directory distinguishes intentional pairings from legacy routing teams.
+        conn.exec_driver_sql("""
+            insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+            select 'hybrid.employee-team.'||current_schema()||'.'||id,created_at::text,now()
+            from teams where id=1
+        """)
     if number == 3:
         import os
         conn.exec_driver_sql("update employees set team_id=null where id=2")
