@@ -1,13 +1,19 @@
 # Field Planner experience review
 
+[Compare 13 pairs of actual browser screenshots](screenshots.md) · [Browser evidence](#browser-evidence) · [Training follow-up](#training-follow-up)
+
+The most consequential changes are visible after a save. A six-store import shows its outcome and a missing location. The PMT guide suggests a PMT employee. A four-day absence stays visible across four days. The draft review gives the user a path to proposed stops, exceptions and publication. These outcomes were checked with isolated records.
+
+The implementation is on `field-planner-2.0` through [d065253](https://github.com/ddombrowski1993/github-readyASM/commit/d065253522af5fbd29033dc3ea599d2ea37f1dee). The following commit adds review evidence only. No production deployment was requested or initiated.
+
 ## Progress · December 23, 2026
 
 - [x] Inspect the clean development checkout and previous [usability review](../field-planner-ux-review.md).
 - [x] Verify GitHub checkpoint and compare the local React build with Render.
 - [x] Run the existing app in Chromium on isolated data. Capture the starting views and task outcomes.
 - [x] Improve and verify the most confusing points in setup, daily work and specialist workflows. Record each development push.
-- [ ] Repeat the new and established workspace journeys. Check responsive navigation, permissions, reporting and saved results.
-- [ ] Review paired captures, update guidance and record the remaining limits and video follow-up.
+- [x] Repeat the new and established workspace journeys. Check responsive navigation, permissions, reporting and saved results.
+- [x] Review paired captures, update guidance and record the remaining limits and video follow-up.
 
 ## Starting point
 
@@ -18,6 +24,8 @@ The public [Render service](https://github-readyasm.onrender.com/) returned `ok`
 ## Reproduction
 
 Use the [disposable database instructions](../../prototype/README.md#reproducing-the-postgresql-and-browser-checks) and [training journeys](../../scripts/training/README.md#verification). Keep the baseline and revised builds separate. Set FIELD_PLANNER_LAYOUT_CHECK=1 and FIELD_PLANNER_SCREENSHOTS to an empty temporary directory for test_react_navigation_browser. Never use a production connection or real employee data.
+
+The reviewed Vite build produced `index-C7WYs5XK.js` and `index-DkaDYyVv.css`. It ran from a separate temporary build directory. The existing ignored local dist was left intact. For a repeat, build the development branch from the lockfile and use the resulting dist. The latest journey test waits for the map pan and assignment marker state and can save screenshots with FIELD_PLANNER_JOURNEY_SHOTS.
 
 ## Operational safeguards
 
@@ -58,3 +66,44 @@ Admin Controls now leads from global availability to individual accounts. Accoun
 Member, manager and administrator checks completed the PMT lifecycle, including a revised published stop, reassignment, repair preview and history. The selected-store assertion in the older lifecycle test expected “1 stores selected”. The baseline map already used the singular. The test now checks the actual label. The correction test checks both draft counts in the new summary and the jump to unscheduled stores.
 
 A screenshot taken immediately after assignment showed a saved count while old markers were still on screen. A pending message now covers this interval. If the refresh fails after a confirmed write, the receipt offers **Refresh map** to repeat only the read. In the 520-store phone test a simulated 503 after saving exposed this action. The retry, reload, exported map and confirmed undo all succeeded. The setup journey also checks that the newly assigned marker has changed before taking the screenshot.
+
+## Browser evidence
+
+Playwright drove Chromium against loopback servers with disposable PostgreSQL and synthetic records. Across the implementation increments, 44 distinct repository browser cases passed, counting the three staged PMT role cases separately and excluding repeats. The two longitudinal workspace journeys, special screenshot walkthrough and training visibility check were additional runs. Checks were targeted to each increment. The final build repeated both journeys, the complete responsive inspection, large assignment recovery, team drawing and map appearance.
+
+| Page or workflow | What was exercised and what the result established |
+| --- | --- |
+| Dashboard and Getting Started | Retained the existing operations summary, shortcuts and detailed guide. Checked skip, resume, failed setup load and retry. Used the ordinary path with advanced tools closed. |
+| Stores, Employees & Teams | Started with an empty store directory and separately with 426 stores. Imported the six-row workbook, corrected a missing employee name without losing latitude, checked editable service roles and saved a target of three. Checked employee import and team pairing. Verified six and 426 stored rows respectively and the updated address for store 4101. |
+| Areas & Assignments | Assigned five mapped stores in the new workspace. In the established workspace the browser selected store 4104 from the marker popup and reassigned it. Separate checks covered team drawing, assignment appearance, 520-store recovery, offline map export and undo. |
+| PMT Scheduler and Published Schedules | Generated January–February 2027, opened the route map, reviewed and confirmed the new cycle. Excel contained stores 4101–4105. All five belonged to Maya Reed in the new workspace. Only 4104 belonged to Avery Bell in the established workspace. Also checked advanced choices, correction of missing coordinates, stale-preview protection, published edits, repair and history. |
+| BET, Service Tracker and Calibration | Exercised schedule generation, draft and published workflows, team and technician entry points, and draft preservation across views. Retained the existing service-specific scheduling and review controls. |
+| Review Schedule Changes and Carryover & Backlog | Scanned, filtered conflicts, checked protection, previewed and confirmed a repair, downloaded comparisons and checked historical results. Preserved carryover evidence, technician review and priority tools. Five-card summaries now fit one row on wide screens. |
+| All Schedules and Call-Off & PTO | Compared all services and then individual services using the same dates, including explicit opt-out. Tested search, sort, map, exports and return from the scheduler. Checked approved and historical cancelled entries, same-name employees, calendar, list, edit recovery, managed view and schedule handoff. |
+| Generate Reports | Used Leadership Weekly Summary and a custom period. Verified store 4101 in Schedule Detail and the PDF file signature. A separate High priority case displayed its filter, returned to settings and exercised preview invalidation. Checked report drafts and download requests. |
+| Weather, Equipment Reporting, Work Order Analytics and GPS | Retained existing filters, charts and drill-downs. Checked weather with a seeded provider, equipment import and schedule switching, work order lifecycle, GPS coverage and filters with the required schema, and the setup message without it. |
+| Site Visits, Landscaping, Follow-Ups and Deferred Work Orders | Checked visit undo, landscape edits, follow-up changes, order paging and CSV, unsaved form recovery and workbook preview. The assignment form now exposes selection count and scheduling impact. |
+| Manager Tools, managed comparisons and maps | Verified member denial, reporting manager selection, managed summaries, area opening and links into operational work. Kept the existing area search. The scope controls now group workspace and managed views and mark the selection. |
+| Admin Controls, Settings, My Settings and My Profile | Exercised account edits, cancellation, status confirmation, assignment, settings, module switches, disabled modules and profile security. Checked that Manage account is visible at 390 px. Existing role checks and separate global and personal availability controls remain in force. |
+| Search, Help and navigation | Tried 14 phrases, verified history after reload, tested keyboard navigation, stale permissions, contextual help, dark mode, guide links, video visibility and return to unsaved work. Page help and the information icon now sit together. Legacy links and transfer warnings remain accessible. |
+
+The responsive run checked 27 destinations at 390, 820 and 1440 px for overflow, clipped buttons, missing control labels and summary layout. GPS, personal settings, forms, dialogs and result views received separate checks. The comparisons show actual viewport positions after the same action. They do not establish a measured time saving or a usability score.
+
+## Training follow-up
+
+All 42 MP4s, 42 caption files and 42 posters in the final test build matched the baseline byte for byte. The catalog, narration and chapter metadata were unchanged. Written Help and contextual topics were updated. The browser checked the contextual player, role visibility and module restrictions. The review did not play all 42 videos end to end.
+
+| Priority | Lessons | What to revisit at the next recording session |
+| --- | --- | --- |
+| First | 01–04 | Show the current setup step, import receipt, default employee role, team requirement and assignment confirmation. |
+| First | 06, 09, 10 | Show the draft summary and jumps, publication review, historical schedules search, service date retention and the scan results. |
+| First | 18, 23, 26 | Demonstrate a multi-day save and schedule link, filter verification in the preview and the revised account controls. |
+| Check existing footage | 07, 08, 11, 12–17, 25, 27, 33, 36, 40–42 | Review shots of empty schedulers, map receipts, scope controls, summary cards, exports, account navigation and deferred assignment. Replace only scenes where instructions or positions would mislead. |
+| Keep | Remaining lessons | No workflow change identified that warrants a new recording. Retain current footage for unchanged actions. |
+
+## Limits and handoff
+
+- This is a task-based Chromium review using simulated role accounts and viewport sizes. No independent novice study or physical-device Safari or Firefox evaluation was conducted. A useful next validation is to watch a first-time manager complete setup and explain which actions change a published schedule without coaching.
+- Dense operational tables still scroll horizontally on phones. The most important account action is visible before scrolling. Very long absences beyond the register query limit show the first day and an explanation. Some detailed or infrequent tasks still use the established legacy links.
+- Browser fixtures used synthetic accounts, weather and uploads. External basemap tiles were blocked or simulated during map checks. Marker updates, route inspection, offline export and tile retry were tested. Live providers and production data were outside the review. The GPS fixture logged a client disconnect during browser navigation on both builds and passed its assertions.
+- No changes were made to Python business logic, migrations, scheduling and reporting calculations, deployment configuration or the independent Streamlit site. The tests cover the listed paths. They cannot establish equivalence for every saved configuration or data combination.
