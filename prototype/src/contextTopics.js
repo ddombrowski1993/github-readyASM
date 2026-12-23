@@ -28,7 +28,7 @@ export const pages = {
   'Admin controls': ['Administrators manage sign-in access, roles and reporting relationships here. Verify the account and its current access before making changes.', '26'],
   'Module management': ['Administrators control feature availability across all accounts and workspaces. Check the affected feature before switching it off. Enabling it retains existing permission checks.', '27'],
   Settings: ['Administrators maintain workspace data and backups here. Confirm the selected workspace and review the effect on existing records before applying maintenance actions.', '38'],
-  'My profile': ['Update the personal details that help managers identify you. Saving your profile preserves your username, email, password and role.', '29'],
+  'My profile': ['Check the account name before editing. In a managed workspace, choose Account menu → My own profile to edit your own details. Saving preserves the username, email, password and role.', '29'],
   Help: ['Find instructions and training for the features available to you. Search by task or video number and use chapter links to jump to a demonstration.'],
 }
 

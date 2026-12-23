@@ -494,8 +494,10 @@ function App() {
       }}><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
         {enabled('My profile') && <Button icon={Users} onClick={() => {
           setProfile(false)
-          setUndo(null)
-          if (navigate('My profile')) setWorkspace(String(session.user.id))
+          const own = String(session.user.id)
+          // Changing the owner on the same page still needs a draft check and history entry.
+          if (page === 'My profile' && workspace !== own) switchArea(own)
+          else if (navigate('My profile')) setWorkspace(own)
         }}>My own profile</Button>}
         <Button icon={SettingsIcon} onClick={()=>{setProfile(false);navigate('My Settings')}}>Manage my modules</Button>
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
@@ -550,7 +552,7 @@ function App() {
           <AdminAccounts onExpired={expire} onSaved={loadSession} />
         </Suspense>}
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
-          <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
+          <AccountProfile own={workspace === String(session.user.id)} key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
         {enabled('Getting Started') && ['dashboard','Getting Started'].includes(page) &&
           <Setup key={workspace+JSON.stringify(session.modules)} session={session} workspace={workspace} name={workspaceName}

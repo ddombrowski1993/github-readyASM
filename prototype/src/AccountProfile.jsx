@@ -8,7 +8,7 @@ const groups = {
   'Home base': { street_address: 'Street address', city: 'City', state: 'State', zip_code: 'ZIP code' },
 }
 
-export default function AccountProfile({ workspace, name, onExpired, onSaved }) {
+export default function AccountProfile({ own, workspace, name, onExpired, onSaved }) {
   const dirty = React.useRef(false)
   useDraftGuard(()=>dirty.current)
   const [folded, fold] = useState(false)
@@ -39,8 +39,8 @@ export default function AccountProfile({ workspace, name, onExpired, onSaved }) 
   }
   const missing = data && Object.values(groups).flatMap(fields => Object.entries(fields)
     .filter(([key]) => !data[key]?.trim()).map(([, label]) => label))
-  return <Panel title="My profile" action={<Button aria-expanded={!folded} disabled={busy} onClick={()=>fold(!folded)}>
-    {folded?'+ Show profile form':'− Collapse profile form'}</Button>} subtitle={name ? 'Editing account for ' + name : undefined}>
+  return <Panel title={own ? 'My profile' : 'Workspace profile'} action={<Button aria-expanded={!folded} disabled={busy} onClick={()=>fold(!folded)}>
+    {folded?'+ Show profile form':'− Collapse profile form'}</Button>} subtitle={name ? 'Editing account for ' + name + (own ? '' : ' · For your profile, choose Account menu → My own profile.') : undefined}>
     {!!missing?.length && <p className="thresholds">Complete the missing profile fields so managers can identify this account. Missing fields include {missing.join(', ')}.</p>}
     {notice && <p role="status">{notice}</p>}
     {failure && <p role="alert">{failure}</p>}
