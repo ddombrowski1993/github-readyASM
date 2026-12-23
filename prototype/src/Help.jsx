@@ -2,7 +2,7 @@ import {PageHint} from './ContextHelp'
 import React, {useEffect, useRef, useState} from 'react'
 import {ArrowUpRight} from 'lucide-react'
 import {label, useEnabled} from './availability'
-import {Button, Panel, SearchBox} from './ui'
+import {Button, Panel, SearchBox, Select} from './ui'
 import {permitted} from './navigation'
 import TrainingVideo from './TrainingVideo'
 import {trainingLibrary} from './trainingLibrary'
@@ -29,8 +29,18 @@ export default function Help({topic,navigate,role,playbook,page,close,lessonNumb
     [item.title,item.module && label(item.module),...item.items.map(row=>row.text)].some(value=>
       value && value.replaceAll('**','').toLowerCase().includes(filter)))
   const groups = playbook ? [] : trainingLibrary(id=>enabled(id) && permitted({user:{role}},id),page,filter)
+  const library=useRef(null)
+  function jump(value) {
+    if (!value) return
+    const [kind,index]=value.split('-')
+    const destination=library.current.querySelectorAll('[data-guide="'+kind+'"]')[index]
+    if(!destination) return
+    if(kind==='article') destination.parentElement.open=true
+    destination.focus({preventScroll:true})
+    destination.scrollIntoView({block:'start'})
+  }
   const videos = groups.map(({category,lessons})=><section key={category}>
-    <h3>{category}</h3>
+    <h3 tabIndex={-1} data-guide="videos">{category}</h3>
     {lessons.filter(item=>!lessonNumber || item.number===lessonNumber).map(lesson=><TrainingVideo initialOpen={!!lessonNumber} key={lesson.id} lesson={lesson}/>)}
   </section>)
   const resources=[
@@ -54,6 +64,13 @@ export default function Help({topic,navigate,role,playbook,page,close,lessonNumb
     <h1 className="help-page-title">Help &amp; How To <PageHint/></h1>
     <Panel title="Field Planner guide" subtitle={content.notice}
       action={<SearchBox value={search} onChange={setSearch} placeholder="Search the guide…" />}>
+      <div ref={library}>
+      {!playbook && <div className="filterbar form-fields">
+        {!!sections.length && <Select label="Written guides" value="" onChange={jump} options={[
+          {label:'Open a guide…',value:''},...sections.map((s,i)=>({label:s.title,value:'article-'+i}))]}/>}
+        {!!groups.length && <Select label="Training videos" value="" onChange={jump} options={[
+          {label:'Jump to a category…',value:''},...groups.map((g,i)=>({label:g.category,value:'videos-'+i}))]}/>}
+      </div>}
       {videos}
       {!playbook && !filter && resources.map(([name,ids])=>{
         const guides=sections.filter(row=>ids.includes(row.module))
@@ -65,9 +82,10 @@ export default function Help({topic,navigate,role,playbook,page,close,lessonNumb
       {!groups.length && !sections.length && <p role="status">No instructions match your search.</p>}
       {sections.map(section=><details key={section.title+Boolean(filter)} className="help-section"
         open={!!filter || target===section.title || undefined}>
-        <summary ref={target===section.title?article:null}>{section.title}</summary>
+        <summary data-guide="article" ref={target===section.title?article:null}>{section.title}</summary>
         <Article section={section} navigate={navigate}/>
       </details>)}
+      </div>
     </Panel>
   </>
 }

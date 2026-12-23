@@ -50,18 +50,64 @@ export function sidebarState(owner,page,previous) {
   return expanded
 }
 
-const tools = [
-  ['Stores','ASM Ownership','ownership'], ['Stores','Upload stores','import'], ['Employees','Add employee','add'], ['Employees','Upload employees','import'],
-  ['Employees','Teams','teams'], ['Employees','Inactive employees','inactive'],
-  ['Areas & Maps','Future territory plan · Planning Scenario',null,'Territory scenarios'],
-  ['Areas & Maps','Fix assignments · PMT','pmt'], ['Areas & Maps','Fix assignments · BET','bet'],
-  ['Areas & Maps','Fix assignments · Calibration','calibration'],
-  [pmt,'Reverse route or create a custom route',null,'PMT draft route editing'],
-  ['Published schedules','PMT · Download Excel or PDF'], ['Schedule reconciliation','Schedule reconciliation · Review Schedule Changes · Review Assignment Changes'],
-  ['Carryover & Backlog','PMT · Carryover & Backlog'], ['Report generation','Report downloads · PDF and Excel'],
-  ['Call-Off & PTO','Record a call-off or PTO'], ['Manager tools','Claim or release accounts','claims'],
+const aliases = {
+  'My Settings':'manage my modules personal modules preferences',
+  'Schedule reconciliation':'review assignment changes schedule conflicts duplicate repair',
+  'Carryover & Backlog':'rollover prior cycle work',
+  'Areas & Maps':'areas assignments territory map',
+  'GPS Activity & Store Visits':'drive time driving share vehicle visits mileage trip timeline',
+  'Published schedules':'saved routes published plans',
+  equipment:'pm work order analytics equipment reports snapshot comparison since last report',
+  Employees:'technicians staff directory',
+}
+const relatedPages = [
+  ['Schedule reconciliation','reassign remaining work',['equipment','Published schedules']],
+  ['Carryover & Backlog','unfinished stores final equipment report',['equipment','Published schedules']],
+  ['Areas & Maps','balance territories simulate staffing changes planning scenarios',['Territory scenarios']],
+  ['Published schedules','remaining work schedule map',['equipment']],
+  ['PMT Monthly Scheduler','custom route reverse route',['PMT draft route editing']],
 ]
 const normalize = text=>text.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,' ').trim()
+export function pageMatches(page,value,session,modules){
+  if((page!=='My Settings' && !modules[page]) || !permitted(session,page))return false
+  const term=normalize(value)
+  if(!term)return false
+  return [label(page),page,aliases[page]].some(v=>v && normalize(v).includes(term)) ||
+    relatedPages.some(([id,terms,requires])=>id===page && terms.includes(term) && requires.every(key=>modules[key]))
+}
+// Both search surfaces use the same routes and check optional features.
+const shortcuts = [
+  ['Stores','ASM Ownership','ownership'],
+  ['Stores','Upload stores','import','import stores import store list'],
+  ['Stores','Add store','add','new store'],
+  ['Employees','Add employee','add','new employee add technician'],
+  ['Employees','Upload employees','import','import employees import staff'],
+  ['Employees','Teams','teams','pair employees create team'],
+  ['Employees','Inactive employees','inactive'],
+  ['Employees','Support team · Warehouses, RMTs and contacts','support','support contacts add warehouse warehouses add rmt'],
+  ['Areas & Maps','Future territory plan · Planning Scenario',null,'','Territory scenarios'],
+  ...['PMT','BET','Calibration'].map(name=>['Areas & Maps','Fix assignments · '+name,name.toLowerCase(),'assign stores '+name]),
+  [pmt,'Reverse route or create a custom route',null,'','PMT draft route editing'],
+  ['Published schedules','PMT · Download Excel or PDF',null,'download schedule export schedule'],
+  ['Schedule reconciliation','Schedule reconciliation · Review Schedule Changes · Review Assignment Changes'],
+  ['Carryover & Backlog','PMT · Carryover & Backlog'],
+  ['Report generation','Report downloads · PDF and Excel',null,'create report'],
+  ['Call-Off & PTO','Record a call-off or PTO','add','time off sick leave vacation add event record pto call off'],
+  ['Site Visits','Plan visits','plan'], ['Site Visits','Complete visit','complete'],
+  ['Brand Enhancement','Log service completion','log'],
+  ['Work Order Analytics','Work order explorer','explorer','find work orders'],
+  ['Deferred Work Orders','Upload work orders','import','import deferred work orders'],
+  ['Manager tools','Claim or release accounts','claims'],
+]
+export function matchingTools(value,session,modules=session.modules) {
+  const term=normalize(value)
+  if(!term) return []
+  return shortcuts.filter(([page,title,,other,feature])=>
+    modules[page] && permitted(session,page) && (!feature || modules[feature]) &&
+    (normalize(title).includes(term) || other?.includes(term)))
+    .map(([page,title,view])=>({page,title,kind:view==='support'?'Page':'Task',
+      context:view==='claims'?{claims:true}:{view}}))
+}
 export function Navigation({session,page,navigate,expanded,toggleGroup,compact}) {
   const [query,setQuery] = useState('')
   const visible = visibleGroups(session)
@@ -82,9 +128,9 @@ export function Navigation({session,page,navigate,expanded,toggleGroup,compact})
         }}/></label>}
     {search && !compact ? <>
       <p className="nav-label">Pages and tools</p>
-      {visible.flatMap(group=>group.links).filter(([id])=>normalize(id+' '+label(id)).includes(search)).map(link)}
-      {tools.filter(([id,text,,feature])=>available(session,id) && (!feature || available(session,feature)) && normalize(text).includes(search))
-        .map(([id,text,view])=><button className="nav-link" key={text} onClick={()=>go(id,view==='claims'?{claims:true}:{view})}>{text}</button>)}
+      {[...modernPages].filter(id=>pageMatches(id,search,session,session.modules)).map(id=>link([id,Search]))}
+      {matchingTools(search,session).map(({page,title,context})=>
+        <button className="nav-link" key={title} onClick={()=>go(page,context)}>{title}</button>)}
       {['Stores','Employees'].filter(id=>available(session,id)).map(id=>
         <button key={id+'lookup'} className="nav-link" onClick={()=>go(id,{query:query.trim()})}>Search {id} for “{query.trim()}”</button>)}
       <button className="nav-link" onClick={()=>setQuery('')}>Show all pages</button>

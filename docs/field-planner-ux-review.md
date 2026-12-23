@@ -80,6 +80,8 @@ On the 390 px touch run, Help showed 42 video entries before the first written a
 
 - Profile switching now goes through the existing workspace draft check. A managed account shows “Workspace profile” with the owner's name. At 390 and 1280 px, `test_profile_security_browser` exercised cancellation, acceptance, Back, personal registration, editing, recovery and restricted access. Cancel retained the member's draft, Accept switched to the administrator and Back restored the correct saved record. Lesson 29's own-account route is unchanged.
 
+- Sidebar and header now share task names, aliases and feature requirements. “Time off” opens the entry form directly. “Import stores” opens the workbook control. Header search rechecks availability before navigating. Written guides and video categories are reachable from the top of Help. The search, written guide and setup journey browser tests passed, including revocation during search, team and record navigation, guide selection and role restrictions. Existing lessons remain available.
+
 ## Tutorial review queue
 
 Lesson 01 explicitly returns to setup three times. Lessons 23 and 33 directly select employee filters. Check those instructions if the corresponding steps move. Compare the scope and overview locations in 20, 21, 30 and 31 and the scheduling controls in 06–09 with the eventual interface. Keep the existing files and detailed workflows available.

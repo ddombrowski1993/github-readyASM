@@ -30,6 +30,12 @@ const origin = 'http://127.0.0.1:' + port
    const allowed=content.sections.filter(section=>!(user==='member' && section.module==='Manager tools') &&
      !(user!=='admin' && ['Admin controls','Settings'].includes(section.module)))
    assert.equal(await sections.count(),allowed.length)
+   if(page==='Help'){
+     await label('Written guides').selectOption({label:'Assignments'})
+     assert.equal(await p.locator('details.help-section[open] summary:focus').innerText(),'Assignments')
+     await label('Training videos').selectOption({label:'Getting Started'})
+     assert.equal(await p.locator('h3:focus').innerText(),'Getting Started')
+   }
    if(page==='Manager Playbook' && user!=='member') await p.getByText(/Managers compare authorized workspaces/).waitFor()
    for(const [index,source] of allowed.entries()){
      const section=sections.nth(index)

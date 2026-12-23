@@ -1,36 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Search,X} from 'lucide-react'
 import {IconButton} from './ui'
-import {modernPages,permitted} from './navigation'
+import {modernPages,permitted,pageMatches,matchingTools} from './navigation'
 import {label} from './availability'
 import {api,useResource} from './live'
 import './fieldSearch.css'
 
-const aliases = {
-  'My Settings':'manage my modules personal modules preferences',
-  'Schedule reconciliation':'review assignment changes schedule conflicts duplicate repair',
-  'Carryover & Backlog':'rollover prior cycle work',
-  'Areas & Maps':'areas assignments territory map',
-  'GPS Activity & Store Visits':'drive time driving share vehicle visits mileage trip timeline',
-  'Published schedules':'saved routes published plans',
-  equipment:'pm work order analytics equipment reports snapshot comparison since last report',
-  Employees:'technicians staff directory',
-}
-const tools = [
-  ['Schedule reconciliation','reassign remaining work',['equipment','Published schedules']],
-  ['Carryover & Backlog','unfinished stores final equipment report',['equipment','Published schedules']],
-  ['Areas & Maps','balance territories simulate staffing changes planning scenarios',['Territory scenarios']],
-  ['Published schedules','remaining work schedule map',['equipment']],
-  ['PMT Monthly Scheduler','custom route reverse route',['PMT draft route editing']],
-]
-const normalize = text=>text.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,' ').trim()
-function pageMatches(page,value,session,modules){
-  if((page!=='My Settings' && !modules[page]) || !permitted(session,page))return false
-  const term=normalize(value)
-  if(!term)return false
-  return [label(page),page,aliases[page]].some(v=>v && normalize(v).includes(term)) ||
-    tools.some(([id,terms,requires])=>id===page && terms.includes(term) && requires.every(key=>modules[key]))
-}
 const matchKey = r => JSON.stringify([r.kind,r.page,r.id,r.title])
 function destination(row) {
   switch(row.kind) {
@@ -66,11 +41,10 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
   const enabled=(key,modules)=>!key || key==='My Settings' || (modules[key] && permitted(session,key))
   const pages=data?[...modernPages].filter(p=>pageMatches(p,value,session,data.modules))
     .map(page=>({page,title:label(page),kind:'Page'})):[]
-  if(data && enabled('Employees',data.modules) && ['support team','support contacts','add warehouse','warehouses','add rmt'].some(term=>term.includes(value)))
-    pages.push({page:'Employees',kind:'Page',title:'Support team · Warehouses, RMTs and contacts',support:true})
+  const tasks=data?matchingTools(value,session,data.modules):[]
   const guides=data?.modules.Help?topics.filter(t=>enabled(t.module,data.modules)&&enabled(t.requires,data.modules)&&
     t.title.toLowerCase().includes(value)).slice(0,5).map(t=>({kind:'Help',page:'Help',title:t.title,topic:t})):[]
-  const rows=data?[...data.rows.filter(r=>r.exact),...pages,...data.rows.filter(r=>!r.exact),...guides]:[]
+  const rows=data?[...data.rows.filter(r=>r.exact),...pages,...tasks,...data.rows.filter(r=>!r.exact),...guides]:[]
   const groups = []
   rows.forEach((row,i)=>{
     const title=(row.exact?'Exact matches · ':'')+row.kind
@@ -85,12 +59,13 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
     try {
       const fresh=await api(path)
       if(!dialog.current?.open)return
-      if((row.kind==='Page' && !row.support && !pageMatches(row.page,value,session,fresh.modules))||
+      if((row.context && !matchingTools(value,session,fresh.modules).some(t=>matchKey(t)===matchKey(row)))||
+        (row.kind==='Page' && !row.context && !pageMatches(row.page,value,session,fresh.modules))||
         !enabled(row.page,fresh.modules)||!enabled(row.topic?.module,fresh.modules)||!enabled(row.topic?.requires,fresh.modules)||
         (row.id!=null&&!fresh.rows.some(r=>matchKey(r)===matchKey(row)))) {
         fail('This result is no longer available. Search again.');return
       }
-      const context=row.support?{view:'support'}:destination(row)
+      const context=row.context || destination(row)
       if(navigate(row.page,['PMT schedule','BET schedule','Calibration schedule'].includes(row.kind)?String(row.id):'',{...context,searchId:Date.now()})) close()
     } catch(e){if(e.status===401)onExpired();else fail(e.message)}
     finally{wait(false)}
@@ -108,8 +83,9 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
         }}/>
       <IconButton label="Close search" icon={X} onClick={close}/>
     </div>
-    {!value && <p>Find a page, help topic, person, store, warehouse, work order, vehicle or schedule.</p>}
+    {!value && <p>Find a page, help topic, person, store, warehouse, work order, vehicle or schedule. Try a task like “add employee” or “time off”.</p>}
     {(error||problem) && <p role="alert">{error||problem}</p>}
+    {value && !data && !error && <p role="status">Searching this workspace…</p>}
     {data && !rows.length && <p role="status">No matching records in this workspace.</p>}
     <div id="field-results" role="listbox" aria-label="Search results">
       {groups.map(group=><div role="group" aria-label={group.title} key={group.title}>
