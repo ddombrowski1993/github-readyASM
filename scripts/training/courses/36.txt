@@ -10,7 +10,8 @@ save|Save the work order and verify that it appears in the register. A saved tic
 # Schedule the work
 assign|Once the part arrives, open Assign work. Select only the eligible repair and confirm the ticket number.|+b:Assign work|+l:Select Replace cooler fan
 person|Assign Maya. Check the schedule date with the technician and include any access instructions. We'll keep today's date.|=l:Technician=>Maya Reed|?l:Schedule date|#l:Assignment notes=>Part at service desk
-result|Choose Assign selected work. Verify the count, then open Scheduled work to check the person and date.|+b:Assign selected work|?r:Assigned 1 work orders|+b:Scheduled work|?l:Time period
+impact|Check the selected count. Assign selected work publishes the repair to the schedule, even if you leave the technician and team unassigned.|?r:1 work order selected for assignment|?b:Assign selected work
+result|We're ready to assign Maya. Choose Assign selected work. Verify the count, then open Scheduled work to check the person and date.|+b:Assign selected work|?r:Assigned 1 work orders|+b:Scheduled work|?l:Time period
 # Record the outcome
 check|Select Today to see the repair. Only check Complete once you've verified the service. A planned date doesn't prove that work was done.|>l:Time period=>Today|+l:Complete Replace cooler fan
 done|Verify the actual completion date and record the result. Choose Complete selected work to update the selected ticket.|?l:Completed date|#l:Completion note=>Fan replaced and checked|+b:Complete selected work|?r:Completed 1 work orders

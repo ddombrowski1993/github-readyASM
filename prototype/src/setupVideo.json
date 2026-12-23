@@ -2,7 +2,7 @@
   "id": "setup",
   "title": "Field Planner — Getting Started with Field Planner",
   "description": "Set up a new workspace in four steps and follow a first PMT schedule from an empty directory to publication.",
-  "duration": 212.458,
+  "duration": 216.667,
   "chapters": [
     {
       "title": "Find the next task",
@@ -18,11 +18,11 @@
     },
     {
       "title": "Assign the work",
-      "start": 112.25
+      "start": 115.333
     },
     {
       "title": "Create and publish",
-      "start": 145.292
+      "start": 147.917
     }
   ]
 }

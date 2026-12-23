@@ -1,0 +1,18 @@
+Importing an Existing PMT Schedule
+Publish visits already planned in a workbook, check matched stops and verify the new run without replacing store assignments.
+# Choose the right import
+intro|Maya's January visits are already planned in a spreadsheet. Let's bring those dates into Field Planner without building a second route.
+open|Check the workspace. Under Schedule Planning, open PMT Scheduler and expand Advanced tools.|reveal|~450|+b:Schedule Planning|+b:PMT Scheduler|+r:Advanced tools ·
+select|Choose Import existing schedule. This creates a separate published run. Import PMT assignments is for changing who owns the stores.|+b:Import existing schedule|?l:Schedule workbook
+# Match the visits
+file|Choose the schedule workbook. Use one row per visit, with a store number, a technician and a date or month. Our headings are on the first row.|@l:Schedule workbook=>January-visits.csv|?l:Schedule header row
+preview|Select Preview schedule file. Check the sheet and source row count. Nothing has been published yet.|+b:Preview schedule file|?l:Schedule sheet
+match|Open Match workbook columns. Check the store, technician and date against the file. Correct any mismatches here.|+t:Match workbook columns|?l:Store number
+name|Give the run a name you'll recognize. Preview again after any change so the results reflect your latest choices.|#l:Imported schedule run name=>Lake January Visits|+b:Preview schedule file
+# Check and publish
+review|Check matched rows and warnings. Investigate skips and conflicts before continuing. Here all three visits matched.|?t:Matched rows|?t:Warnings
+table|Compare the dates and store numbers with your original plan. Check for other runs covering these stores in the same cycle.|?r:Schedule preview ·|?c:tr:has-text("4102")
+publish|When you're ready to publish these stops, check the confirmation and choose Import and publish schedule.|+l:Publish these matched stops as a new PMT schedule|+b:Import and publish schedule|?r:Imported Lake January Visits
+# Verify the saved run
+saved|Check the run number and the saved dates. Store assignments stay as they were.|?l:Published PMT plan|?l:Published date for store 4101
+finish|Open Review and export saved plan. Check the run name and select Maya to verify the route before sharing it.|+b:Review and export saved plan|?l:Schedule run|=l:Technician=>Maya Reed|?r:Saved stops including completed visits

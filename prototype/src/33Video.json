@@ -2,7 +2,7 @@
   "id": "33",
   "title": "Field Planner — Custom Reports and Export Configuration",
   "description": "Import weekly PM results, build a focused report package and save separate Excel column preferences for a published schedule.",
-  "duration": 196.833,
+  "duration": 197.833,
   "chapters": [
     {
       "title": "Validate a weekly source",
@@ -14,11 +14,11 @@
     },
     {
       "title": "Change the scope",
-      "start": 105.958
+      "start": 107.542
     },
     {
       "title": "Save a schedule layout",
-      "start": 156.083
+      "start": 157.917
     }
   ]
 }

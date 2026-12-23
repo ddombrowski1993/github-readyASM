@@ -125,9 +125,13 @@ for n,ch in enumerate(chapters):
 (work/'marks.txt').write_text('\n'.join(marks)+'\n')
 # Chromium can send a stale dashboard frame before the first painted title.
 # Pick the first fully painted navy slate, including for the poster.
-with Image.open(work/'frames/0.jpg') as initial:
-    if initial.getpixel((1000,300))[0] > 60:
-        edit = {t: max(index,1) for t,index in edit.items()}
+for index in range(min(30, len(frames))):
+    with Image.open(work/f'frames/{index}.jpg') as initial:
+        if all(initial.getpixel(xy)[0] < 60 for xy in ((1840, 34), (1640, 900), (1900, 475))):
+            edit = {t: max(frame, index) for t, frame in edit.items()}
+            break
+else:
+    raise ValueError("Missing Field Planner opening title")
 ticks = sorted(edit)
 with (work/'take.txt').open('w') as manifest:
     for tick,after in zip(ticks,ticks[1:]+[time]):

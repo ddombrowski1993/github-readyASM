@@ -21,6 +21,7 @@ async function record(p){
   await q('[name=password]').fill('test-password')
   await b('Sign in').click()
   await b('Account menu').waitFor()
+  if(['44','45'].includes(process.env.LESSON))await require('./published.cjs')(p,origin,process.env.LESSON)
   const lesson=process.env.LESSON && require(path.join(dir,"lesson.json"))
   await p.evaluate(lesson=>{
     const add=(id,css,html='')=>{
@@ -107,7 +108,7 @@ async function record(p){
     await p.mouse.move(x,y)
   }
   const aim=(locator,action,center=false)=>async()=>{
-    await locator.waitFor({timeout:10000})
+    await locator.waitFor({timeout:process.env.LESSON==='02'?90000:15000})
     if(fast){
       if(action){
         await locator.scrollIntoViewIfNeeded().catch(()=>locator.scrollIntoViewIfNeeded())
@@ -161,6 +162,18 @@ async function record(p){
   const showMap=async()=>{
     await map.evaluate(el=>el.scrollIntoView({block:'center',behavior:'smooth'}))
     await sleep(fast?650:800)
+    if(!fast){
+      // Don't narrate a map until the visible street tiles have finished loading.
+      const deadline=Date.now()+40000
+      while(!await map.evaluate(el=>{
+        const tiles=[...el.querySelectorAll('.leaflet-tile-pane img.leaflet-tile')]
+        return tiles.length>0 && tiles.every(tile=>tile.complete && tile.naturalWidth>0)
+      })){
+        if(Date.now()>deadline)throw Error('Street tiles did not finish loading')
+        await sleep(250)
+      }
+      await sleep(420)
+    }
   }
   if(lesson){
     await require('./direct.cjs')({p,q,b,l,t,field,marker,aim,click,choose,fill,move,pause,roll,cues,showMap})

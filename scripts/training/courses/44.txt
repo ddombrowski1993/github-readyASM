@@ -1,0 +1,17 @@
+Rescheduling Published BET Visits
+Move rain-delayed stops, check the effect on later visits and verify the saved team schedule and revision history.
+# Find the published route
+intro|Rain has stopped work for the Lakeside crew. Let's move Monday's two visits and see what happens to the rest of the week.
+open|Under Schedule Planning, open BET Scheduler. Choose Published Schedules to work with an existing run.|reveal|~400|+b:Schedule Planning|+b:BET Scheduler|+b:Published Schedules
+run|Check the team, schedule name and dates. Here Lakeside has five unfinished stops. Check the current finish before changing anything.|=l:Revision team or area=>Lakeside|=l:BET schedule run=>Lake BET Week|?t:Current finish
+# Choose the affected work
+day|Open Weather, call-off or manual adjustment. Enter January eleventh as the affected date. Choose Rain Delay.|+t:Weather, call-off or manual adjustment|%l:Affected BET date=>2027-01-11|>l:BET adjustment reason=>Rain Delay
+stops|Check the store numbers and select the two unfinished stops. Leave any work the team can still complete unchecked.|+v:Stop 1 · Store 4101|+v:Stop 2 · Store 4103
+capacity|The crew can return Tuesday. Set the target date and check the daily limit and working days. We'll keep two stops per day.|%l:Target BET date=>2027-01-12|?l:Stops per day|?t:Work days after the change
+# Check later visits
+note|Explain the change in the notes. Choose Preview BET adjustment. The published schedule is still unchanged.|#l:Schedule adjustment notes=>Rain delay on Monday|+b:Preview BET adjustment|?r:projected schedule finish
+review|Compare current and new dates. Downstream changes are later visits that also need to move to make room. Check the new finish with the team.|?r:downstream changes|?t:New date
+# Save and share
+apply|If the revised dates work, confirm the named schedule and choose Apply BET adjustment. Check how many selected stops moved.|+l:Confirm adjust for Lake BET Week|+b:Apply BET adjustment|?r:BET schedule adjusted.
+verify|Check the new finish and open Daily BET schedule status. Verify Tuesday's workload and the dates that follow.|?t:Current finish|+t:Daily BET schedule status|?t:Revision history
+export|Review the change in Revision history. Download Schedule Excel and share the updated dates with the crew.|?r:Rain delay on Monday|$a:Schedule Excel

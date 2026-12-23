@@ -152,6 +152,22 @@
     },
     {
       "module": "PMT Monthly Scheduler",
+      "title": "Import an existing PMT schedule",
+      "requires": "PMT schedule import",
+      "items": [
+        {
+          "text": "If visits already have dates or months, open **Advanced tools** in PMT Scheduler and choose **Import existing schedule**. Use one row per visit with the store number, technician and date or month."
+        },
+        {
+          "text": "Select **Preview schedule file**. Check the sheet, header row and column matches. Give the run a name and preview again. Resolve conflicts and account for every skipped row before continuing."
+        },
+        {
+          "text": "**Import and publish schedule** creates a separate published run. Verify the saved run number and dates in **Manage published routes**. Importing visits leaves store ownership unchanged."
+        }
+      ]
+    },
+    {
+      "module": "PMT Monthly Scheduler",
       "title": "Create a PMT schedule",
       "items": [
         {
@@ -220,7 +236,7 @@
           "text": "Schedule reconciliation compares current assignments with saved PMT stops. Select **Review completion evidence** to check a technician and equipment snapshot. Missing data alone does not establish incomplete work."
         },
         {
-          "text": "Choose a published schedule and effective date, then select Scan for conflicts. Use the results beside the scan to jump to conflicts or schedule gaps. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
+          "text": "Choose a published schedule and effective date, then select Scan for conflicts. Choose **Review conflicts** for assignment differences or **Review schedule gaps** for stores without a matching visit. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
         },
         {
           "text": "Only the confirmed repair changes the schedule. Completed work stays protected. Rescan if assignments changed. Open **Schedule history, snapshots and exports** to keep a comparison package."
@@ -250,7 +266,7 @@
           "text": "Use BET Scheduler for planned team visits, daily capacity and weather or absence adjustments."
         },
         {
-          "text": "Choose the team, dates and stores per day. Use **Advanced BET options** to change workdays or routing. Generate the draft. Review daily workload and unscheduled stops before publishing. For changes choose a saved run, reason, affected dates and team. Review which following visits move in a cascade."
+          "text": "Choose the team, dates and stores per day. Use **Advanced BET options** to change workdays or routing. Generate the draft. Review daily workload and unscheduled stops before publishing. For a delay, open **Published Schedules** and check the team and run. Under **Weather, call-off or manual adjustment**, select the affected date, reason and stops. Set the target date and daily capacity. Select **Preview BET adjustment** and check later visits before applying."
         },
         {
           "text": "Confirm only the reviewed changes. Check the revision and export. Pause, resume and pull-forward affect planned work. Service completion requires its own record."
@@ -269,7 +285,7 @@
           "text": "Choose dates and maximum stores per day. **Advanced Calibration options** holds workdays and the routing origin. Review fallback warnings, the draft and daily stops before publication."
         },
         {
-          "text": "Confirm publication to save. Select the saved run for edits and downloads. Preview downstream date changes before applying them."
+          "text": "Confirm publication to save. For a delay, choose the saved run in **Published Schedules**. Open **Weather or call-off pushback** and choose the affected and resume dates. Check the selected stops, capacity and workdays. Preview changes to later visits and check the schedule finish before confirming. Download a fresh copy."
         }
       ]
     },
@@ -297,7 +313,7 @@
           "text": "Check the employee, absence type and inclusive period."
         },
         {
-          "text": "Choose **Add Event** or search for **time off** to open the form. Select an employee, type and status. For a new entry the end date follows the start until you edit it. After saving, check the dates in the calendar or list and use the schedule link to check coverage."
+          "text": "Choose **Add Event** or search for **time off** to open the form. Select an employee, type and status. For a new entry the end date follows the start until you edit it. After saving, verify both dates and select **Review schedules for these dates** to check coverage. For very long absences, follow **Review first day** and review the rest of the period separately."
         },
         {
           "text": "The event records availability. Review any affected schedules separately. Correct the entry if the dates or approval change."
@@ -372,7 +388,7 @@
           "text": "Choose the question and an available template. Set area, period and work group. Open **More filters** for employee, team, city, status or priority. The summary lists selected filters even when closed."
         },
         {
-          "text": "Generate a preview. Check the filters above the totals. Use **Edit report settings** to make changes, then generate again. Check scope before downloading Excel, PDF or detail CSV where available."
+          "text": "Generate a preview. Verify the work group and any selected filters under **Report ready**. Check the workspace and dates above the totals. Use **Edit report settings** to make changes, then generate again. Check scope before downloading Excel, PDF or detail CSV where available."
         },
         {
           "text": "Reports leave operational records unchanged. Missing weekly uploads or filters may explain an empty report. Check these before interpreting zero."
@@ -431,7 +447,7 @@
       "title": "Deferred Work Orders",
       "items": [
         {
-          "text": "Review available and scheduled work before assigning orders."
+          "text": "Review available and scheduled work first. In **Assign work**, check the selected count, technician or team and date. **Assign selected work** publishes the selected orders even when both the technician and team are unassigned. Verify the result in **Scheduled work**."
         },
         {
           "text": "Check matched rows on import, review the affected set for bulk changes, and confirm assignments or completion with the relevant evidence."

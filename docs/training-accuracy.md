@@ -56,3 +56,7 @@
 ### First verified batch
 
 06, 18 and 23 passed full decode, speech and caption alignment, chapter and end playback, desktop and emulated touch checks before promotion. Their new durations are 152.333, 139.208 and 135.000 seconds. The playback check now selects the visible written guide when a hidden menu option has the same title.
+
+### Second verified batch
+
+The current staging build contains 45 lessons. Revised 01, 06, 09, 10, 18, 23, 26, 33, 36 and new 43–45 passed desktop and touch playback before promotion, including the new contextual tutorial links. Checked role visibility and disabling PMT schedule import. Repaired 06's opening frame and extracted 28's poster from its own title without changing the lesson. The previous masters remain at the checkpoint.

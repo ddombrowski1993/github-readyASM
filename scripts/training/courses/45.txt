@@ -1,0 +1,17 @@
+Rescheduling Published Calibration Visits
+Preview a weather delay, verify downstream changes and confirm the revised dates on the saved Calibration run.
+# Find the saved schedule
+intro|Freezing conditions have interrupted Eli's Calibration route. Let's move Monday's unfinished visits and check the rest of the schedule.
+open|Under Schedule Planning, open Calibration Scheduler and choose Published Schedules.|reveal|~400|+b:Schedule Planning|+b:Calibration Scheduler|+b:Published Schedules
+run|Choose Eli's January run. Check the technician, saved period and last listed stop. Make sure this is the schedule you want to change.|=l:Calibration schedule run=>Eli Lake January|?r:Last listed stop
+# Specify the delay
+day|Open Weather or call-off pushback. Enter Monday as the affected date. We'll resume work Tuesday, January twelfth.|+c:summary:has-text("Weather or call-off pushback")|%l:Affected date=>2027-01-11|%l:Resume date=>2027-01-12
+reason|Choose Weather or Freezing. Check how many stores Eli can cover each day and which days are available.|>l:Pushback reason=>Weather / Freezing|?l:Stores per day after push|?t:Work days after push
+stops|Under Stops to push, check each store. Clear any visits that can stay on Monday. Both of these stops need to move.|?v:Store 4101 · Scheduled|?v:Store 4103 · Scheduled
+# Review the proposed dates
+preview|Add a short note and choose Preview Calibration pushback. Check the selected count before you continue.|#l:Pushback notes=>Freezing conditions on Monday|+b:Preview Calibration pushback|?r:downstream changes
+review|Check the old and new dates. Later visits can move when a day fills up. Compare the finish for the selected stops with the finish for the whole schedule.|?t:Old stop|?t:New stop|?r:schedule finish
+# Confirm and verify
+save|Once you've checked the full route, choose Confirm Calibration pushback. Look for the confirmation on the saved schedule.|+b:Confirm Calibration pushback|?r:Pushed
+verify|Check the last listed stop again. Select store 4101 in the published stop editor to verify its new date without making another change.|?r:Last listed stop|=l:Edit published Calibration stop=>Store 4101|?l:Published stop date
+finish|Download the updated workbook. Check Eli's dates before sharing the revised schedule.|$a:Published Excel

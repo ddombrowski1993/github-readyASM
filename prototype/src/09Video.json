@@ -1,8 +1,8 @@
 {
   "id": "09",
   "title": "Field Planner — Viewing and Downloading Published Schedules",
-  "description": "Find a saved run, filter stops to one technician or month and download team and individual schedules.",
-  "duration": 105.792,
+  "description": "Find a saved run, download team and individual schedules and look up an earlier version.",
+  "duration": 123.667,
   "chapters": [
     {
       "title": "Find the right schedule",
@@ -10,15 +10,19 @@
     },
     {
       "title": "Download a team workbook",
-      "start": 43.792
+      "start": 42.625
     },
     {
       "title": "Send one technician a schedule",
-      "start": 61.75
+      "start": 60.583
     },
     {
       "title": "Create the full team PDF",
-      "start": 87.5
+      "start": 84.708
+    },
+    {
+      "title": "Find an earlier version",
+      "start": 103.0
     }
   ]
 }

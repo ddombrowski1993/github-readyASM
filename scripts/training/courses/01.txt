@@ -13,7 +13,7 @@ save|Here the six stores look right. Select Import stores and check the result f
 # Add your employee
 return|Once the stores are saved, choose Next, Employees and Teams. Return to Setup remains available if you want to review progress.|+b:Next · Employees & Teams|?b:+ Add Employee
 add|Choose Add Employee. This is a person who does the work. Website access is managed separately.|+b:+ Add Employee
-name|Enter a name and choose the role. Maya will be our preventive maintenance technician.|#l:First name=>Maya|#l:Last name=>Reed|>f:Role=>PMT
+name|Enter the employee's name and check the role. PMT is already selected for Maya because we're following the PMT guide.|#l:First name=>Maya|#l:Last name=>Reed|?f:Role
 target|Maya can cover three stores each month. Saving that target here means we can use it again next time.|#l:Monthly PMT store target=>3
 home|Add a verified starting location for routing. We're using coordinates for a fictional base. You can also enter an address and look it up.|#l:Home latitude=>41.49|#l:Home longitude=>-81.69
 employee|Save and check the directory for Maya's name. Then choose Next, PMT assignments.|+b:Save employee|?t:Maya Reed|+b:Next · PMT assignments
@@ -21,13 +21,13 @@ employee|Save and check the directory for Maya's name. Then choose Next, PMT ass
 map|Check that you're on the PMT layer. Each service keeps its own assignments.|?m:4104|~900|map
 select|We want this group of stores, so we'll select the visible locations. On a larger map, narrow the view first and check the selection carefully.|+b:Select visible stores|?l:New assignment
 assign|Choose Maya and preview the changes. Review the stores that qualify for this service. An excluded location won't become a PMT stop.|>l:New assignment=>Maya Reed|+b:Preview assignment changes|?b:Confirm and save assignments
-confirm|Confirm the assignments. That's enough to start planning. Drawing a boundary is optional.|+b:Confirm and save assignments|~1100|?b:Next · PMT Scheduler
+confirm|Confirm the assignments. Here five changes were saved. You can start planning without drawing a boundary.|+b:Confirm and save assignments|~850|?r:Saved 5 assignment changes|?b:Next · PMT Scheduler
 # Create and publish
 planning|Choose Next, PMT Scheduler. We'll cover January and February. Set both months and check the technicians and targets below.|+b:Next · PMT Scheduler|#l:Start month=>2027-01|#l:End month=>2027-02
 capacity|Maya's target allows six stores across two months. Check how many released stores fit before you generate the draft.|?c:[aria-label="Cycle capacity"]
 generate|Choose Generate draft. Check the dates, scheduled count and any work left out. This is still a preview.|+b:Generate draft|?c:[aria-label="Generated draft summary"]
-route|Select Maya and open the draft map. Follow the numbered stops to make sure the proposed order makes sense for the trip.|=l:Preview technician=>Maya Reed|+b:Show draft map|map
-review|Close the map and review the new cycle. If you already have work in this period, check which visits would be affected.|+b:Hide draft map|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
+route|Choose Review stops and map. Select Maya and show the draft map. Follow the numbers to check the order of the trip.|+b:Review stops and map|=l:Preview technician=>Maya Reed|+b:Show draft map|map
+review|Hide the map. Choose Publication options, then Review new cycle. Check whether publishing would affect existing visits.|+b:Hide draft map|+b:Publication options|+b:Review new cycle|?l:Confirm publishing this cycle and archiving reviewed unfinished overlaps
 publish|Once the review is clear, check the confirmation and publish. Look for the saved run number.|+l:Confirm publishing this cycle and archiving reviewed unfinished overlaps|+b:Publish new cycle|?r:Published PMT run #
 finish|Open the saved plan to review or download it. Next month, you can reuse the stores, people and assignments you just saved.|+b:Review and export saved plan|?l:Schedule run
 help|For a closer look at any task, open Help and How To. Start with Standard Operations. Advanced lessons are there when you need to change the usual process.|+b:Help & How To|?c:input[placeholder*="Search the guide"]|#c:input[placeholder*="Search the guide"]=>Standard Operations|~500

@@ -1,0 +1,24 @@
+{
+  "id": "43",
+  "title": "Field Planner — Importing an Existing PMT Schedule",
+  "description": "Publish visits already planned in a workbook, check matched stops and verify the new run without replacing store assignments.",
+  "duration": 97.083,
+  "chapters": [
+    {
+      "title": "Choose the right import",
+      "start": 0.0
+    },
+    {
+      "title": "Match the visits",
+      "start": 26.208
+    },
+    {
+      "title": "Check and publish",
+      "start": 59.5
+    },
+    {
+      "title": "Verify the saved run",
+      "start": 83.292
+    }
+  ]
+}

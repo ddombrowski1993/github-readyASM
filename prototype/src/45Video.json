@@ -1,0 +1,24 @@
+{
+  "id": "45",
+  "title": "Field Planner — Rescheduling Published Calibration Visits",
+  "description": "Preview a weather delay, verify downstream changes and confirm the revised dates on the saved Calibration run.",
+  "duration": 91.042,
+  "chapters": [
+    {
+      "title": "Find the saved schedule",
+      "start": 0.0
+    },
+    {
+      "title": "Specify the delay",
+      "start": 24.708
+    },
+    {
+      "title": "Review the proposed dates",
+      "start": 48.583
+    },
+    {
+      "title": "Confirm and verify",
+      "start": 66.042
+    }
+  ]
+}

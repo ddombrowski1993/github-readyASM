@@ -21,173 +21,179 @@ Controls.
 00:00:14.979 --> 00:00:17.271 position:66% size:66%
 Account access lists website users.
 
-00:00:18.542 --> 00:00:20.196 position:66% size:66%
-Open Login account lookup.
+00:00:18.542 --> 00:00:22.759 position:66% size:66%
+Choose Storage and diagnostics, then
+open Login account lookup.
 
-00:00:20.436 --> 00:00:23.295 position:66% size:66%
-Check the username before issuing
-another account.
+00:00:22.999 --> 00:00:24.738 position:66% size:66%
+Check for an existing username.
 
-00:00:23.535 --> 00:00:25.839 position:66% size:66%
-We're using a fictional login called
+00:00:24.978 --> 00:00:27.240 position:66% size:66%
+We'll use the fictional login called
 member.
 
-00:00:27.125 --> 00:00:30.695 position:66% size:66%
+00:00:28.500 --> 00:00:32.070 position:66% size:66%
 Check for a match, active status and
 recovery information.
 
-00:00:30.935 --> 00:00:32.591 position:66% size:66%
+00:00:32.310 --> 00:00:33.966 position:66% size:66%
 Keep these details private.
 
-00:00:32.831 --> 00:00:35.897 position:66% size:66%
+00:00:34.206 --> 00:00:37.272 position:66% size:66%
 Close the lookup when you've identified
 the correct person.
 
-00:00:37.167 --> 00:00:39.019 position:66% size:66%
+00:00:38.542 --> 00:00:40.394 position:66% size:66%
 Find member in Account access.
 
-00:00:39.259 --> 00:00:41.857 position:66% size:66%
+00:00:40.634 --> 00:00:43.232 position:66% size:66%
 Account details helps verify identity.
 
-00:00:42.097 --> 00:00:45.254 position:66% size:66%
+00:00:43.472 --> 00:00:46.629 position:66% size:66%
 Manager assignments shows who oversees
 the workspace.
 
-00:00:46.542 --> 00:00:49.198 position:66% size:66%
-Return to Access and choose Manage
-account.
+00:00:47.917 --> 00:00:49.166 position:66% size:66%
+Return to Access.
 
-00:00:49.438 --> 00:00:51.859 position:66% size:66%
+00:00:49.406 --> 00:00:52.169 position:66% size:66%
+Choose Manage account beside the
+person's name.
+
+00:00:52.409 --> 00:00:54.830 position:66% size:66%
 A User normally works in their own area.
 
-00:00:52.099 --> 00:00:54.959 position:66% size:66%
-Their login alone doesn't assign any
+00:00:55.070 --> 00:00:58.176 position:66% size:66%
+Website access alone doesn't assign
 field work.
 
-00:00:56.208 --> 00:00:58.862 position:66% size:66%
+00:00:59.458 --> 00:01:02.112 position:66% size:66%
 For an approved supervisor, choose
 Manager.
 
-00:00:59.102 --> 00:01:01.526 position:66% size:66%
+00:01:02.352 --> 00:01:04.776 position:66% size:66%
 Managers can review authorized areas.
 
-00:01:01.766 --> 00:01:04.544 position:66% size:66%
+00:01:05.016 --> 00:01:07.795 position:66% size:66%
 Reserve Admin for global
 responsibilities such
 
-00:01:04.544 --> 00:01:06.778 position:66% size:66%
+00:01:07.795 --> 00:01:10.028 position:66% size:66%
 as managing accounts and features.
 
-00:01:08.042 --> 00:01:11.012 position:66% size:66%
-Check the reporting manager, then choose
+00:01:11.292 --> 00:01:14.290 position:66% size:66%
+Check the reporting manager and choose
 Update role.
 
-00:01:11.252 --> 00:01:13.020 position:66% size:66%
-This changes website access.
+00:01:14.530 --> 00:01:15.844 position:66% size:66%
+Look for confirmation.
 
-00:01:13.260 --> 00:01:16.738 position:66% size:66%
-It doesn't change store ownership or
-anyone's service duties.
+00:01:16.084 --> 00:01:18.625 position:66% size:66%
+This changes website access, leaving
+store
 
-00:01:18.000 --> 00:01:21.179 position:66% size:66%
+00:01:18.625 --> 00:01:21.025 position:66% size:66%
+ownership and service duties intact.
+
+00:01:22.292 --> 00:01:25.471 position:66% size:66%
 Open Manager assignment to review the
 relationship.
 
-00:01:21.419 --> 00:01:24.227 position:66% size:66%
+00:01:25.711 --> 00:01:28.519 position:66% size:66%
 Remove an existing assignment before
 using
 
-00:01:24.227 --> 00:01:26.610 position:66% size:66%
+00:01:28.519 --> 00:01:30.902 position:66% size:66%
 Assign manager to create a different
 one.
 
-00:01:27.875 --> 00:01:31.138 position:66% size:66%
+00:01:32.167 --> 00:01:35.430 position:66% size:66%
 For approved recovery, Temporary
 password lets an
 
-00:01:31.138 --> 00:01:35.110 position:66% size:66%
+00:01:35.430 --> 00:01:39.402 position:66% size:66%
 administrator set a replacement after
 verifying identity.
 
-00:01:35.350 --> 00:01:38.780 position:66% size:66%
+00:01:39.642 --> 00:01:43.072 position:66% size:66%
 Never include passwords in shared
 reports or recordings.
 
-00:01:40.042 --> 00:01:42.827 position:66% size:66%
+00:01:44.333 --> 00:01:47.118 position:66% size:66%
 To suspend access, expand Account
 status.
 
-00:01:43.067 --> 00:01:47.376 position:66% size:66%
+00:01:47.358 --> 00:01:51.667 position:66% size:66%
 Verify the login again, type DISABLE and
 select Disable user.
 
-00:01:47.616 --> 00:01:49.795 position:66% size:66%
+00:01:51.907 --> 00:01:54.086 position:66% size:66%
 The account record remains available.
 
-00:01:51.083 --> 00:01:53.996 position:66% size:66%
+00:01:55.375 --> 00:01:58.288 position:66% size:66%
 With authorization, choose Reactivate
 user
 
-00:01:53.996 --> 00:01:55.914 position:66% size:66%
+00:01:58.288 --> 00:02:00.206 position:66% size:66%
 and verify the active status.
 
-00:01:56.154 --> 00:01:59.035 position:66% size:66%
+00:02:00.446 --> 00:02:03.327 position:66% size:66%
 These controls don't permanently delete
 a login.
 
-00:01:59.275 --> 00:02:01.717 position:66% size:66%
+00:02:03.567 --> 00:02:06.009 position:66% size:66%
 Never wipe a workspace to suspend
 access.
 
-00:02:03.000 --> 00:02:05.720 position:66% size:66%
+00:02:07.292 --> 00:02:10.012 position:66% size:66%
 New users register from the sign in
 screen.
 
-00:02:05.960 --> 00:02:09.316 position:66% size:66%
+00:02:10.252 --> 00:02:13.608 position:66% size:66%
 We'll sign out of the training account
 and choose Create an account.
 
-00:02:10.583 --> 00:02:13.515 position:66% size:66%
+00:02:14.875 --> 00:02:17.807 position:66% size:66%
 Enter the new user's name, position and
 staff number.
 
-00:02:13.755 --> 00:02:15.550 position:66% size:66%
+00:02:18.047 --> 00:02:19.842 position:66% size:66%
 Use accurate work information.
 
-00:02:15.790 --> 00:02:17.563 position:66% size:66%
+00:02:20.082 --> 00:02:21.855 position:66% size:66%
 All the details here are fictional.
 
-00:02:18.833 --> 00:02:20.334 position:66% size:66%
+00:02:23.125 --> 00:02:24.626 position:66% size:66%
 Complete the address fields.
 
-00:02:20.574 --> 00:02:23.263 position:66% size:66%
+00:02:24.866 --> 00:02:27.555 position:66% size:66%
 Then choose a unique username and
 provide
 
-00:02:23.263 --> 00:02:25.449 position:66% size:66%
+00:02:27.555 --> 00:02:29.741 position:66% size:66%
 an email address the user can access.
 
-00:02:32.875 --> 00:02:37.255 position:66% size:66%
+00:02:39.333 --> 00:02:43.713 position:66% size:66%
 The user sets a private password,
 confirms it and completes recovery.
 
-00:02:37.495 --> 00:02:39.100 position:66% size:66%
+00:02:43.953 --> 00:02:45.558 position:66% size:66%
 Keep these answers private.
 
-00:02:39.340 --> 00:02:42.603 position:66% size:66%
+00:02:45.798 --> 00:02:49.061 position:66% size:66%
 Choose Create account once the
 information is correct.
 
-00:02:43.875 --> 00:02:45.249 position:66% size:66%
+00:02:50.333 --> 00:02:51.707 position:66% size:66%
 Check the new workspace.
 
-00:02:45.489 --> 00:02:47.985 position:66% size:66%
+00:02:51.947 --> 00:02:54.443 position:66% size:66%
 Registration starts a User account.
 
-00:02:48.225 --> 00:02:51.890 position:66% size:66%
+00:02:54.683 --> 00:02:58.348 position:66% size:66%
 Use Employees separately for technicians
 and service roles.
 
-00:02:52.130 --> 00:02:54.939 position:66% size:66%
+00:02:58.588 --> 00:03:01.397 position:66% size:66%
 Adding an employee doesn't create a
 login either.

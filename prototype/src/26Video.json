@@ -2,7 +2,7 @@
   "id": "26",
   "title": "Field Planner — Administration and User Account Management",
   "description": "Review website roles, manager relationships and sign-in status, then follow the separate registration process.",
-  "duration": 175.458,
+  "duration": 181.917,
   "chapters": [
     {
       "title": "Verify the account",
@@ -10,15 +10,15 @@
     },
     {
       "title": "Choose access and supervision",
-      "start": 45.792
+      "start": 47.167
     },
     {
       "title": "Handle access problems",
-      "start": 87.125
+      "start": 91.417
     },
     {
       "title": "Register a new user",
-      "start": 122.25
+      "start": 126.542
     }
   ]
 }

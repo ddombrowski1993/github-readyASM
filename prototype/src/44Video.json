@@ -1,0 +1,24 @@
+{
+  "id": "44",
+  "title": "Field Planner — Rescheduling Published BET Visits",
+  "description": "Move rain-delayed stops, check the effect on later visits and verify the saved team schedule and revision history.",
+  "duration": 91.833,
+  "chapters": [
+    {
+      "title": "Find the published route",
+      "start": 0.0
+    },
+    {
+      "title": "Choose the affected work",
+      "start": 24.167
+    },
+    {
+      "title": "Check later visits",
+      "start": 49.042
+    },
+    {
+      "title": "Save and share",
+      "start": 66.25
+    }
+  ]
+}

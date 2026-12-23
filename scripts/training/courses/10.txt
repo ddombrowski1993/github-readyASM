@@ -16,7 +16,8 @@ current|Choose the February update and check the same stop. If another technicia
 # Compare assignments
 review|For ownership changes, return to PMT Scheduler and open Review Schedule Changes. Choose the published run.|+b:PMT Scheduler|+b:Review Schedule Changes|=l:Published schedule=>Lake PMT Winter
 effective|Enter the date the assignment changed. Check whether you're scanning all dates, then scan for conflicts.|>l:Assignment effective date=>Custom|%l:Effective date=>2027-01-01|?l:Scan all dates|+b:Scan for conflicts
-metrics|A conflict means the schedule needs review. A store with no matching visit is listed separately. Download the workbook for details.|?t:Schedule conflicts|?t:Assigned stores missing a schedule|$b:Download reconciliation workbook
+metrics|The scan found a conflict and a gap. Scanning alone leaves the schedule unchanged. Choose Review schedule gaps to see which assigned store has no matching visit.|+b:Review schedule gaps|?t:Assigned stores missing a schedule
+conflict|Download the workbook for details. Choose Review conflicts to compare the technician on the schedule with the current assignment.|$b:Download reconciliation workbook|+b:Review conflicts|?t:Schedule conflicts
 select|Select the possible transfer for 4103, check the monthly target and preview the repair.|+l:Compare reassignment for store 4103|#l:Monthly target=>3|+b:Preview repair
 compare|Compare the old and proposed routes. Look for other stops that would move along with this one.|+c:summary:has-text("Old schedule ·")|+c:summary:has-text("New schedule preview ·")
 hold|Save the comparison. This winter run has overlapping reporting evidence, so we'll leave the change pending.|$b:Download comparison workbook

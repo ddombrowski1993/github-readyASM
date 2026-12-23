@@ -52,149 +52,163 @@ schedules.
 00:00:45.481 --> 00:00:46.725 position:66% size:66%
 Choose the winter run.
 
-00:00:48.917 --> 00:00:53.098 position:66% size:66%
+00:00:48.333 --> 00:00:52.514 position:66% size:66%
 Limit the dates to January, select Maya
 and open Remaining work.
 
-00:00:53.338 --> 00:00:56.389 position:66% size:66%
+00:00:52.754 --> 00:00:55.805 position:66% size:66%
 Check the reporting source before
 interpreting the totals.
 
-00:00:57.667 --> 00:00:59.380 position:66% size:66%
+00:00:57.083 --> 00:00:58.796 position:66% size:66%
 Choose the January snapshot.
 
-00:00:59.620 --> 00:01:03.030 position:66% size:66%
+00:00:59.036 --> 00:01:02.446 position:66% size:66%
 Show the full schedule and open store
 4101.
 
-00:01:04.292 --> 00:01:06.118 position:66% size:66%
+00:01:03.708 --> 00:01:05.534 position:66% size:66%
 One of two orders is complete.
 
-00:01:06.358 --> 00:01:08.456 position:66% size:66%
+00:01:05.774 --> 00:01:07.872 position:66% size:66%
 That's partial completion at one store.
 
-00:01:08.696 --> 00:01:10.941 position:66% size:66%
+00:01:08.112 --> 00:01:10.357 position:66% size:66%
 Check which equipment still needs
 attention.
 
-00:01:12.208 --> 00:01:13.699 position:66% size:66%
+00:01:11.625 --> 00:01:13.116 position:66% size:66%
 Select 4102.
 
-00:01:13.939 --> 00:01:16.421 position:66% size:66%
+00:01:13.356 --> 00:01:15.838 position:66% size:66%
 Missing evidence doesn't prove a missed
 visit.
 
-00:01:16.661 --> 00:01:19.849 position:66% size:66%
+00:01:16.078 --> 00:01:19.266 position:66% size:66%
 Verify the store, technician and
 reporting period.
 
-00:01:21.125 --> 00:01:24.010 position:66% size:66%
+00:01:20.542 --> 00:01:23.427 position:66% size:66%
 Choose the February update and check the
 same stop.
 
-00:01:24.250 --> 00:01:26.315 position:66% size:66%
+00:01:23.667 --> 00:01:25.732 position:66% size:66%
 If another technician did the work,
 
-00:01:26.315 --> 00:01:28.922 position:66% size:66%
+00:01:25.732 --> 00:01:28.339 position:66% size:66%
 investigate before arranging another
 visit.
 
-00:01:30.208 --> 00:01:33.017 position:66% size:66%
+00:01:29.625 --> 00:01:32.434 position:66% size:66%
 For ownership changes, return to PMT
 
-00:01:33.017 --> 00:01:36.178 position:66% size:66%
+00:01:32.434 --> 00:01:35.595 position:66% size:66%
 Scheduler and open Review Schedule
 Changes.
 
-00:01:36.418 --> 00:01:37.781 position:66% size:66%
+00:01:35.835 --> 00:01:37.198 position:66% size:66%
 Choose the published run.
 
-00:01:39.042 --> 00:01:41.066 position:66% size:66%
+00:01:38.458 --> 00:01:40.482 position:66% size:66%
 Enter the date the assignment changed.
 
-00:01:41.306 --> 00:01:44.720 position:66% size:66%
+00:01:40.722 --> 00:01:44.136 position:66% size:66%
 Check whether you're scanning all dates,
 then scan for conflicts.
 
-00:01:46.000 --> 00:01:48.565 position:66% size:66%
-A conflict means the schedule needs
-review.
+00:01:45.417 --> 00:01:47.510 position:66% size:66%
+The scan found a conflict and a gap.
 
-00:01:48.805 --> 00:01:51.903 position:66% size:66%
-A store with no matching visit is listed
-separately.
+00:01:47.750 --> 00:01:50.387 position:66% size:66%
+Scanning alone leaves the schedule
+unchanged.
 
-00:01:52.143 --> 00:01:54.050 position:66% size:66%
+00:01:50.627 --> 00:01:52.385 position:66% size:66%
+Choose Review schedule gaps to see
+
+00:01:52.385 --> 00:01:55.066 position:66% size:66%
+which assigned store has no matching
+visit.
+
+00:01:56.333 --> 00:01:58.240 position:66% size:66%
 Download the workbook for details.
 
-00:01:55.333 --> 00:01:58.314 position:66% size:66%
+00:01:58.480 --> 00:02:01.296 position:66% size:66%
+Choose Review conflicts to compare the
+technician
+
+00:02:01.296 --> 00:02:03.700 position:66% size:66%
+on the schedule with the current
+assignment.
+
+00:02:04.958 --> 00:02:07.939 position:66% size:66%
 Select the possible transfer for 4103,
 check
 
-00:01:58.314 --> 00:02:01.217 position:66% size:66%
+00:02:07.939 --> 00:02:10.842 position:66% size:66%
 the monthly target and preview the
 repair.
 
-00:02:02.500 --> 00:02:04.548 position:66% size:66%
+00:02:12.125 --> 00:02:14.173 position:66% size:66%
 Compare the old and proposed routes.
 
-00:02:04.788 --> 00:02:07.716 position:66% size:66%
+00:02:14.413 --> 00:02:17.341 position:66% size:66%
 Look for other stops that would move
 along with this one.
 
-00:02:09.000 --> 00:02:10.334 position:66% size:66%
+00:02:18.625 --> 00:02:19.959 position:66% size:66%
 Save the comparison.
 
-00:02:10.574 --> 00:02:12.922 position:66% size:66%
+00:02:20.199 --> 00:02:22.547 position:66% size:66%
 This winter run has overlapping
 reporting
 
-00:02:12.922 --> 00:02:15.470 position:66% size:66%
+00:02:22.547 --> 00:02:25.095 position:66% size:66%
 evidence, so we'll leave the change
 pending.
 
-00:02:16.750 --> 00:02:20.497 position:66% size:66%
+00:02:26.375 --> 00:02:30.122 position:66% size:66%
 Here's a separate summer schedule with a
 verified assignment change.
 
-00:02:20.737 --> 00:02:23.997 position:66% size:66%
+00:02:30.362 --> 00:02:33.622 position:66% size:66%
 Choose that run, set its effective date
 and scan again.
 
-00:02:25.250 --> 00:02:26.783 position:66% size:66%
+00:02:34.875 --> 00:02:36.408 position:66% size:66%
 Select the affected store.
 
-00:02:27.023 --> 00:02:30.918 position:66% size:66%
+00:02:36.648 --> 00:02:40.543 position:66% size:66%
 Preview the new schedule and check the
 receiving technician's workload.
 
-00:02:34.042 --> 00:02:35.854 position:66% size:66%
+00:02:42.167 --> 00:02:43.979 position:66% size:66%
 Record why the move is needed.
 
-00:02:36.094 --> 00:02:40.012 position:66% size:66%
+00:02:44.219 --> 00:02:48.137 position:66% size:66%
 Only confirm after checking both routes
 and the protected work.
 
-00:02:43.417 --> 00:02:47.051 position:66% size:66%
+00:02:49.458 --> 00:02:53.092 position:66% size:66%
 Apply the selected changes and check how
 many stops moved.
 
-00:02:47.291 --> 00:02:50.185 position:66% size:66%
+00:02:53.332 --> 00:02:56.226 position:66% size:66%
 The earlier schedule is preserved in a
 snapshot.
 
-00:02:51.458 --> 00:02:54.741 position:66% size:66%
+00:02:57.500 --> 00:03:00.783 position:66% size:66%
 Open schedule history and choose the
 earlier snapshot.
 
-00:02:54.981 --> 00:02:58.487 position:66% size:66%
+00:03:01.023 --> 00:03:04.529 position:66% size:66%
 Check the counts of new and changed rows
 against the repair.
 
-00:02:59.750 --> 00:03:03.495 position:66% size:66%
+00:03:05.792 --> 00:03:09.537 position:66% size:66%
 Download the reconciliation package and
 the updated schedule.
 
-00:03:03.735 --> 00:03:07.070 position:66% size:66%
+00:03:09.777 --> 00:03:13.112 position:66% size:66%
 Send verified unfinished work to your
 carryover review.

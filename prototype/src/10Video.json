@@ -2,7 +2,7 @@
   "id": "10",
   "title": "Field Planner — Schedule Reconciliation",
   "description": "Compare published visits with equipment reports and preview a reassignment before deciding whether to apply it.",
-  "duration": 187.583,
+  "duration": 193.625,
   "chapters": [
     {
       "title": "Check the evidence",
@@ -14,11 +14,11 @@
     },
     {
       "title": "Compare assignments",
-      "start": 89.458
+      "start": 88.875
     },
     {
       "title": "Apply a verified repair",
-      "start": 136.0
+      "start": 145.625
     }
   ]
 }

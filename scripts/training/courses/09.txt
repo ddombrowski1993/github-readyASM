@@ -1,5 +1,5 @@
 Viewing and Downloading Published Schedules
-Find a saved run, filter stops to one technician or month and download team and individual schedules.
+Find a saved run, download team and individual schedules and look up an earlier version.
 # Find the right schedule
 intro|Need a copy of a schedule that's already been published? Let's find the right run and check what the file will include.
 open|Open Schedule Planning and choose All Schedules. Check the workspace, then choose the service you want.|reveal|~450|+b:Schedule Planning|+b:All Schedules|?l:Schedule group
@@ -17,3 +17,6 @@ files|Download the technician table as Excel or PDF. Open the file and confirm t
 # Create the full team PDF
 center|For the whole team's PDF, return to PMT Scheduler and choose Download Schedule. Check that the selected run matches the workbook.|+b:PMT Scheduler|+b:Download Schedule|=l:New or updated schedule=>Lake PMT Winter
 pdf|Build the full team PDF. Once it's ready, download it. Rebuild the file if someone revises the schedule.|+b:Build Full Team PDF|$b:Download Full Team PDF
+# Find an earlier version
+history|For an earlier version, open Search Field Planner. Type historical schedules and choose PMT, Schedule history and revisions.|+b:Search Field Planner|#c:input[role=combobox]=>historical schedules|+c:[role=option]:has-text("Schedule history and revisions")
+past|Search by schedule name. Check the run number, dates and status. History includes drafts and older copies, so verify the published version before sharing.|#c:[placeholder="Search PMT history…"]=>Winter|?r:Lake PMT Winter

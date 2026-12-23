@@ -27,7 +27,7 @@ async function verify(browser,width){
   const total=await list.count()
   const order=process.env.FILM_ORDER?.split(',') || [
     '01','02','03','04','06','07','08','09','10','11','18','19','24','28','35','36','37','39',
-    '20','21','22','23','12','41','40','13','14','05','15','16','17','42','30','31','32','33','25','34','26','27','38','29']
+    '20','21','22','23','12','41','40','13','14','05','15','16','17','42','43','44','45','30','31','32','33','25','34','26','27','38','29']
   assert.equal(total,order.length)
   for(let lesson=0;lesson<total;lesson++){
     const summary=list.nth(lesson)
@@ -123,6 +123,25 @@ async function verify(browser,width){
     assert(await lesson.evaluate(el=>el.paused))
     await button('Close Help').click()
   }
+  if(!phone && (!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('43'))){
+    const button=name=>p.getByRole('button',{name,exact:true})
+    for(const [page,open,title,number] of [
+      ['PMT Monthly Scheduler','Import existing schedule','Import an existing PMT schedule','43'],
+      ['BET Scheduler','Published Schedules','Saved BET schedules','44'],
+      ['Calibration','Published Schedules','Published Calibration schedules','45'],
+    ]){
+      await p.goto(origin+'/?page='+encodeURIComponent(page)+'&workspace=4')
+      if(number==='43')await p.locator('summary').filter({hasText:'Advanced tools ·'}).click()
+      await button(open).click()
+      await button('About '+title).click()
+      await button('Watch tutorial · Video '+number).click()
+      const video=p.locator('dialog video')
+      await video.waitFor()
+      assert.equal(await video.getAttribute('src'),'/training/'+number+'.mp4')
+      assert(await video.evaluate(el=>el.paused))
+      await button('Close Help').click()
+    }
+  }
   assert.deepEqual(errors,[])
   await p.close()
 }
@@ -149,17 +168,17 @@ async function checkAccess(browser) {
   const own=await titles(user), managed=await titles(manager)
   for(const n of ['26','27','38'])assert(!own.includes(n)&&!managed.includes(n))
   for(const n of ['25','34'])assert(!own.includes(n)&&managed.includes(n))
-  for(const n of ['29','35','36','39'])assert(own.includes(n))
+  for(const n of ['29','35','36','39','43','44','45'])assert(own.includes(n))
   const admin=await login('admin','Admin controls')
   await admin.getByRole('button',{name:'Manage modules',exact:true}).click()
-  for(const name of ['Follow-Ups','Deferred Work Orders','Undo last change']){
+  for(const name of ['Follow-Ups','Deferred Work Orders','Undo last change','PMT schedule import']){
     const toggle=admin.getByRole('switch',{name,exact:true})
     await toggle.click()
     await admin.locator('[role=switch][aria-label="'+name+'"][aria-checked=false]').waitFor()
   }
   await user.reload()
   const reduced=await titles(user)
-  assert.deepEqual(reduced,own.filter(n=>!['35','36','39'].includes(n)))
+  assert.deepEqual(reduced,own.filter(n=>!['35','36','39','43'].includes(n)))
   await user.getByLabel('Search the guide…').fill('Video 35')
   await user.locator('.training summary').first().waitFor({state:'detached'})
   console.log('Role and availability checks passed')
