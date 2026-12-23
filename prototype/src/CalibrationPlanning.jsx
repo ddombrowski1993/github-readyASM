@@ -2,7 +2,7 @@ import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
-import ScheduleSteps from './ScheduleSteps'
+import ScheduleSteps, {ScheduleSetup} from './ScheduleSteps'
 import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -396,7 +396,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
     </Suspense></div>}
     <Panel id="create" title="Build Calibration schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       <details open><summary>Calibration settings</summary>
-      {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
+      {!selected ? <ScheduleSetup service="Calibration" navigate={navigate}/> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div className="filterbar">
           <Select label="Calibration technician" value={String(selected.id)} onChange={value => { if ((!name || window.confirm('Discard the schedule name before switching technician?')) && discardable()) {

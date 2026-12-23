@@ -1,12 +1,25 @@
 import React from 'react'
-import {Button} from './ui'
+import {Button,focusTask} from './ui'
 
 export function focusSection(id) {
-  const section=document.getElementById(id)
-  if(!section) return
-  section.tabIndex=-1
-  section.focus({preventScroll:true})
-  section.scrollIntoView({block:'start'})
+  focusTask(document.getElementById(id))
+}
+
+export function ScheduleSetup({service, navigate}) {
+  const teams = service==='BET'
+  const layer = service.toLowerCase()
+  return <div className="schedule-setup">
+    <strong>{teams ? 'No active Brand Enhancement teams are available.' :
+      service==='PMT' ? 'No active PMT assignments are available in this workspace.' :
+        'No active Calibration technicians are available.'}</strong>
+    <p>{teams ? 'Pair active Brand Enhancement employees in Teams, then assign their stores.' :
+      'Add or activate a '+service+' technician, then assign stores to build a route.'}</p>
+    <div className="help-actions">
+      <Button destination="Employees" variant="primary" onClick={()=>navigate('Employees','',
+        teams ? {view:'teams'} : {view:'add',suggestedRole:layer})}>{teams?'Open Teams':'Add '+service+' technician'}</Button>
+      <Button destination="Areas & Maps" onClick={()=>navigate('Areas & Maps','',{layer})}>Assign {service} stores</Button>
+    </div>
+  </div>
 }
 
 export default function ScheduleSteps({service, draft, initialRun, navigate}) {

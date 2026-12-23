@@ -51,6 +51,13 @@ async function exercise(browser) {
     if (value === 'stores') await page.getByText(/Brandon Keller/).first().waitFor()
   }
   await button('Account access').click()
+  await page.setViewportSize({width:390,height:850})
+  const firstAccount = button('Manage account').first()
+  await firstAccount.waitFor()
+  assert(await firstAccount.evaluate(node=>node.getBoundingClientRect().right<=innerWidth))
+  await page.setViewportSize({width:1280,height:850})
+  await button('Storage and diagnostics').click()
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'diagnostics')
   await expand('Login account lookup')
   assert.equal(await legacy.getAttribute('href'), '/legacy/Admin_Controls?fp_page=Admin+controls&fp_workspace=3')
   await label('Username or email').fill(' MEMBER @Example.Test ')

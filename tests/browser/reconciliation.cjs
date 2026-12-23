@@ -57,6 +57,8 @@ const origin = 'http://127.0.0.1:' + port
  assert.equal(await label('Effective date').inputValue(),'2027-01-25')
  await button('Scan for conflicts').click()
  await loaded()
+ await button('Review conflicts').click()
+ assert.equal(await p.evaluate(()=>document.activeElement.id),'scan-conflicts')
  await label('Technician filter').selectOption('Second PMT')
  await label('Work timing').selectOption('Earlier unfinished work')
  await label('Conflict month').selectOption('January 2027')

@@ -42,7 +42,7 @@ Keep the same FILM folder after an interruption. Set FILM_RESUME to the failed c
 
 ## Verification
 
-Run the two repeatable setup journeys against the built client with the same disposable environment. These assert the actual saved store, employee and exported run contents. Then rebuild the client with approved media, point FIELD_PLANNER_BROWSER_DIST at that build, and test the player.
+Run the two repeatable setup journeys against the built client with the same disposable environment. These check the saved store and employee, exported run contents, Schedule Detail and a Leadership Weekly Summary PDF. Optionally set FIELD_PLANNER_JOURNEY_SHOTS to an empty temporary directory for screenshots of the synthetic records at 1280 × 850. Then rebuild the client with approved media, point FIELD_PLANNER_BROWSER_DIST at that build, and test the player.
 
 ```bash
 python3 -m pytest -sq scripts/training/journey.py

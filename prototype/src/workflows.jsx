@@ -234,7 +234,7 @@ function OverviewList({ workspace, path, stores, details, onExpired, revision, r
 function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCoverage, rememberView, managed }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
-  const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
+  const { data, error, pending } = useResource(path + '?rev=' + revision, onExpired, true)
   const [editor, setEditor] = useState(null)
   const [showRebalance, setShowRebalance] = useState(false)
   const [showRefresh, setShowRefresh] = useState(false)
@@ -454,7 +454,11 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
         </div>
       </>}
     </GeographicMap>}</Suspense>
-    {drawingNotice && !selectedStores.length && <SavedNotice>{drawingNotice}</SavedNotice>}
+    {drawingNotice && !selectedStores.length && <SavedNotice attention={!!error}>
+      <strong>{drawingNotice}</strong>
+      {!error && pending && ' Updating map…'}
+      {error && <> The map still shows earlier assignments. <Button onClick={refresh}>Refresh map</Button></>}
+    </SavedNotice>}
     <div className="map-selection">
       <Button aria-expanded={showSummary} onClick={() => setShowSummary(value => !value)}>
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
@@ -812,7 +816,7 @@ export function PublishedSchedules({ workspace, initialRun = '', initialHistory,
     setHistory(false)
   }
   return <><h1>Published schedules</h1>
-    <div className="filterbar">
+    <div className="filterbar" role="group" aria-label="Published schedule views">
       <Button aria-pressed={!history} onClick={() => {
         if (history) { rememberRun(selected, false, filters); setHistory(false) }
       }}>Published routes</Button>
@@ -841,7 +845,8 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, route, 
         label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status +
           (row.active_people != null ? ' · ' + row.active_people + ' PMTs · ' + row.active_stores + ' active stores' : '') }))}
         onChange={setSelected} /></Panel><ScheduleRun workspace={workspace} key={run.id} run={run} base={base} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />
-    </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}
+    </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p>
+      <Button destination="PMT Monthly Scheduler" navigate={navigate}>Open PMT Scheduler</Button></Panel>}
   </>
 }
 
@@ -3590,7 +3595,6 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
   const [period, setPeriod] = useState('This week')
   const [range, setRange] = useState(null)
   const [selected, setSelected] = useState([])
-  useEffect(() => { if (selected.length) setDrawingNotice('') }, [selected])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const query = new URLSearchParams({ revision, ...(range ?? {}) })
@@ -3623,6 +3627,8 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
     }
   }
   return <Panel title={assigning ? 'Assign deferred work' : 'Scheduled deferred work'}
+    subtitle={assigning ? 'Select orders and a date. Assign selected work publishes these orders to the schedule, even if you leave the technician and team unassigned.' :
+      'Choose a period, then select only the work that has been completed.'}
     action={!assigning && <ViewActions name="scheduled" view="scheduled" only="pdf" disabled={pending || !data || !!error}
       params={range || (data && {start:data.start,end:data.end})}/>}>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
@@ -3659,7 +3665,8 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
               <input type="checkbox" checked={selected.includes(row.work_order_id)} onChange={() => toggle(row.work_order_id)} disabled={busy} />
               Complete {row.title}
             </label>} />}
-        <div className="filterbar">
+        <p role="status">{selected.length} {selected.length===1?'work order':'work orders'} selected for {assigning?'assignment':'completion'}</p>
+        <div className="filterbar form-fields">
           {assigning && [['employee_id', 'Technician', data.employees], ['team_id', 'Team', data.teams]].map(([name, label, rows]) =>
             <label className="select-control" key={name}>{label}<select name={name} aria-label={label}>
               <option value="">Unassigned</option>{rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}

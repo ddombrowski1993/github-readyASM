@@ -31,7 +31,7 @@
           "text": "Confirm the workspace above. The guide is optional and uses the same forms as normal navigation."
         },
         {
-          "text": "Choose one service. Add stores, add employees, assign stores, then create a schedule. Save on each page, then choose **Next** to continue directly or **Return to Setup** to review progress. **Show setup** reopens completed steps. The detailed guide remembers your place."
+          "text": "Choose one service. Import or add stores, add employees, assign stores, then create a schedule. Check the role suggested for each new employee. Save on each page, then choose **Next** to continue directly or **Return to Setup** to review progress. **Show setup** reopens completed steps. The detailed guide remembers your place."
         },
         {
           "text": "Guide choices are personal to this browser. Only saved records count. Changing your guide service leaves assignments and availability unchanged."
@@ -158,7 +158,7 @@
           "text": "Start with active technician assignments. Choose the cycle, technicians, individual targets and released stores. Released means included for planning."
         },
         {
-          "text": "Check the displayed targets. Editing the default switches off saved targets for this draft. Select **Generate draft**. Open **Advanced scheduling options** to change workdays or routing. Home-Based uses distance from home. Next-Closest continues from the previous stop. Review the full cycle, individual months, map gaps, capacity and unscheduled work."
+          "text": "Check the displayed targets. Editing the default switches off saved targets for this draft. Select **Generate draft**. Open **Advanced scheduling options** to change workdays or routing. Home-Based uses distance from home. Next-Closest continues from the previous stop. Check capacity and unscheduled stores. Choose **Review stops and map** to inspect months and map gaps. **Publication options** opens the next step without publishing."
         },
         {
           "text": "A draft changes no published stops. Review the publication option, overlaps, protected work and any proposed assignment changes before confirming. Check the saved run number."
@@ -186,7 +186,7 @@
       "title": "Published schedules and revisions",
       "items": [
         {
-          "text": "Choose a PMT run by number, status and period. Use **Manage schedule** for edits and assignment review. Historical snapshots preserve earlier results."
+          "text": "Search for **historical schedules** to open PMT history directly. Choose a PMT run by number, status and period. Use **Manage schedule** for edits and assignment review. Historical snapshots preserve earlier results."
         },
         {
           "text": "Filter by technician and dates. Use **Schedule history and revisions** to compare versions. Check active stops separately from completed visits."
@@ -220,7 +220,7 @@
           "text": "Schedule reconciliation compares current assignments with saved PMT stops. Select **Review completion evidence** to check a technician and equipment snapshot. Missing data alone does not establish incomplete work."
         },
         {
-          "text": "Choose a published schedule and effective date, then select Scan for conflicts. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
+          "text": "Choose a published schedule and effective date, then select Scan for conflicts. Use the results beside the scan to jump to conflicts or schedule gaps. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
         },
         {
           "text": "Only the confirmed repair changes the schedule. Completed work stays protected. Rescan if assignments changed. Open **Schedule history, snapshots and exports** to keep a comparison package."
@@ -278,7 +278,7 @@
       "title": "Schedules",
       "items": [
         {
-          "text": "Use All Schedules for an authorized area. Choose **Today**, **This week**, **This year** or custom dates. Select a service or compare services in All-in-One."
+          "text": "Use All Schedules for an authorized area. Choose **Today**, **This week**, **This year** or custom dates. Select a service or compare services in All-in-One. Choosing dates keeps them across services. Clear **Keep dates across services** to restore the usual range on the next switch."
         },
         {
           "text": "Use the service agenda, filters, issue list, map and progress to locate a stop. Open an available run in its scheduler for changes. Managed views are for comparison."
@@ -297,7 +297,7 @@
           "text": "Check the employee, absence type and inclusive period."
         },
         {
-          "text": "Choose **Add Event** or search for **time off** to open the form. Enter dates, status and any required details, then save. Check the availability calendar and employee summary."
+          "text": "Choose **Add Event** or search for **time off** to open the form. Select an employee, type and status. For a new entry the end date follows the start until you edit it. After saving, check the dates in the calendar or list and use the schedule link to check coverage."
         },
         {
           "text": "The event records availability. Review any affected schedules separately. Correct the entry if the dates or approval change."
@@ -372,7 +372,7 @@
           "text": "Choose the question and an available template. Set area, period and work group. Open **More filters** for employee, team, city, status or priority. The summary lists selected filters even when closed."
         },
         {
-          "text": "Generate a preview. Compare totals and source scope, then download Excel, PDF or detail CSV where available."
+          "text": "Generate a preview. Check the filters above the totals. Use **Edit report settings** to make changes, then generate again. Check scope before downloading Excel, PDF or detail CSV where available."
         },
         {
           "text": "Reports leave operational records unchanged. Missing weekly uploads or filters may explain an empty report. Check these before interpreting zero."
@@ -465,7 +465,7 @@
           "text": "Only authorized administrators manage website accounts and global availability."
         },
         {
-          "text": "Check account status, role, manager and workspace before saving. Use account storage diagnostics for missing accounts. Use **Manage modules** to review dependencies and change history for everyone. Re-enabling a module preserves individual choices."
+          "text": "Find the person and select **Manage account**. Check status, role, manager and workspace before saving. Open **Storage and diagnostics** to look up a missing account. Use **Manage modules** to review dependencies and change history for everyone. Re-enabling a module preserves individual choices."
         },
         {
           "text": "Availability applies across workspaces. Disabling preserves records. Enable All requires confirmation and never grants permissions."

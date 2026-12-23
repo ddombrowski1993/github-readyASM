@@ -1,4 +1,5 @@
 import {SectionHint} from './ContextHelp'
+import {focusSection} from './ScheduleSteps'
 import DepartureReview, {DepartureHandoff} from './DepartureReview'
 import SectionActions from './SectionActions'
 import { scheduleReports } from './ScheduleExports'
@@ -45,7 +46,7 @@ function issueLabel({ color, conflict_type }) {
 function ScanSummary({ data }) {
   const info = data.diagnostics
   return <>
-    <p>{info.assignments_loaded} assignments · {info.schedule_runs_scanned} runs · {info.schedule_items_loaded} unfinished stops · Refreshed {new Date(info.scan_timestamp).toLocaleString()}</p>
+    <p>{info.assignments_loaded} {info.assignments_loaded===1?'assignment':'assignments'} · {info.schedule_runs_scanned} {info.schedule_runs_scanned===1?'run':'runs'} · {info.schedule_items_loaded} unfinished {info.schedule_items_loaded===1?'stop':'stops'} · Refreshed {new Date(info.scan_timestamp).toLocaleString()}</p>
     {data.preview_available === false && <p role="alert">Transfers are unavailable because the database account lacks temporary table access. You can still review conflicts and download the scan.</p>}
     {info.assignment_source && <details>
       <summary>Reconciliation scan diagnostics</summary>
@@ -284,7 +285,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
       {scenario && <p role="status">Opened from {scenario}. This review uses live assignments and scans the full run.
         Opening this review leaves the proposed assignments in the scenario.</p>}
       <h4>Choose schedule</h4>
-      <div className="filterbar">
+      <div className="filterbar form-fields scan-fields">
         <Select label="Assignment effective date" value={preset} disabled={busy} onChange={value => {
           setDate(data?.diagnostics.effective_date || today); setPreset(value); resetComparison()
         }} options={[{ value: 'today', label: 'Immediately' }, { value: 'workday', label: 'Beginning of next workday' },
@@ -304,6 +305,14 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
         <Button variant={selection.length ? 'secondary' : 'primary'} disabled={busy || !data && !error}
           onClick={() => { resetComparison(); setRevision(value => value + 1) }}>Scan for conflicts</Button>
       </div>
+      {data && <div className="scan-result">
+        <div role="status">
+          <strong>{data.conflicts.length} {data.conflicts.length===1?'conflict':'conflicts'} · {data.assigned_not_scheduled.length} {data.assigned_not_scheduled.length===1?'schedule gap':'schedule gaps'}</strong>
+          <div>Scanning leaves the schedule unchanged. Review any transfers before applying them.</div>
+        </div>
+        {!!data.conflicts.length && <Button onClick={()=>focusSection('scan-conflicts')}>Review conflicts</Button>}
+        {!!data.assigned_not_scheduled.length && <Button onClick={()=>focusSection('scan-gaps')}>Review schedule gaps</Button>}
+      </div>}
       {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
         key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing} reviewRange={run===initialRun?reviewRange:null}
         effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
@@ -354,7 +363,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
         </div>
         <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel></details>}
-      <Panel title="Schedule conflicts" action={reports.action('conflicts')}>
+      <Panel id="scan-conflicts" title="Schedule conflicts" action={reports.action('conflicts')}>
         <details><summary>Protect technicians during repair · {protectedIds.length} selected<SectionHint title="Protect technicians during repair"/></summary>
           <p>Selected people keep their dates, stops and route order. Changing protection clears this transfer preview. Reassign remaining work has separate protections.</p>
           <div className="filterbar">
@@ -413,7 +422,7 @@ export default function PmtReconciliation({ workspace, effective, departing, sce
           </>}
         </Panel>}
       </Panel>
-      <Panel title="Assigned stores missing a schedule" action={reports.action('assigned_not_scheduled')} subtitle="Includes stores scheduled under another PMT and assignments to technicians without a schedule. Use Schedule health for the full list of missing stops.">
+      <Panel id="scan-gaps" title="Assigned stores missing a schedule" action={reports.action('assigned_not_scheduled')} subtitle="Includes stores scheduled under another PMT and assignments to technicians without a schedule. Use Schedule health for the full list of missing stops.">
         <Gaps rows={data.assigned_not_scheduled} gaps={gaps} change={setGaps} />
       </Panel>
       <Panel title="Affected technicians" action={reports.action('affected')}>

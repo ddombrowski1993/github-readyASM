@@ -51,11 +51,21 @@ export function sidebarState(owner,page,previous) {
 }
 
 const aliases = {
+  'Getting Started':'set up workspace setup checklist onboarding first steps',
+  [pmt]:'create pmt schedule generate pmt schedule new pmt schedule plan pmt cycle',
+  'BET Scheduler':'create bet schedule generate bet schedule new bet schedule brand enhancement scheduler',
+  Calibration:'create calibration schedule generate calibration schedule new calibration schedule',
+  'View Schedule':'daily agenda view all schedules today scheduled visits',
+  'Report generation':'build report leadership summary weekly summary pm completion',
+  Weather:'forecast weather alerts',
+  'My profile':'my account contact information',
+  'Admin controls':'manage accounts user permissions account access',
+  Help:'training videos tutorials user guide instructions',
   'My Settings':'manage my modules personal modules preferences',
   'Schedule reconciliation':'review assignment changes schedule conflicts duplicate repair',
   'Carryover & Backlog':'rollover prior cycle work',
   'Areas & Maps':'areas assignments territory map',
-  'GPS Activity & Store Visits':'drive time driving share vehicle visits mileage trip timeline',
+  'GPS Activity & Store Visits':'gps reports gps reporting drive time driving share vehicle visits mileage trip timeline',
   'Published schedules':'saved routes published plans',
   equipment:'pm work order analytics equipment reports snapshot comparison since last report',
   Employees:'technicians staff directory',
@@ -68,9 +78,13 @@ const relatedPages = [
   ['PMT Monthly Scheduler','custom route reverse route',['PMT draft route editing']],
 ]
 const normalize = text=>text.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,' ').trim()
+// Only expand task phrases here. Store numbers, names and other record searches stay literal.
+const taskPhrase = value=>normalize(value).replace(/^(add|create|generate|upload|import|record|plan|view) (a|an|the) /,'$1 ')
+export const recoveryHint = value=>/^(change|reset|forgot) (my )?password$/.test(normalize(value))
+  ? 'Save your work, sign out and choose Recover an account to reset your password.' : ''
 export function pageMatches(page,value,session,modules){
   if((page!=='My Settings' && !modules[page]) || !permitted(session,page))return false
-  const term=normalize(value)
+  const term=taskPhrase(value)
   if(!term)return false
   return [label(page),page,aliases[page]].some(v=>v && normalize(v).includes(term)) ||
     relatedPages.some(([id,terms,requires])=>id===page && terms.includes(term) && requires.every(key=>modules[key]))
@@ -89,10 +103,11 @@ const shortcuts = [
   ...['PMT','BET','Calibration'].map(name=>['Areas & Maps','Fix assignments · '+name,name.toLowerCase(),'assign stores '+name]),
   [pmt,'Reverse route or create a custom route',null,'','PMT draft route editing'],
   ['Published schedules','PMT · Download Excel or PDF',null,'download schedule export schedule'],
+  ['Published schedules','PMT · Schedule history and revisions','history','historical schedules past schedules previous schedules old schedules pmt history'],
   ['Schedule reconciliation','Schedule reconciliation · Review Schedule Changes · Review Assignment Changes'],
   ['Carryover & Backlog','PMT · Carryover & Backlog'],
   ['Report generation','Report downloads · PDF and Excel',null,'create report'],
-  ['Call-Off & PTO','Record a call-off or PTO','add','time off sick leave vacation add event record pto call off'],
+  ['Call-Off & PTO','Record a call-off or PTO','add','time off sick leave vacation add event record pto call off add pto record absence log absence'],
   ['Site Visits','Plan visits','plan'], ['Site Visits','Complete visit','complete'],
   ['Brand Enhancement','Log service completion','log'],
   ['Work Order Analytics','Work order explorer','explorer','find work orders'],
@@ -100,7 +115,7 @@ const shortcuts = [
   ['Manager tools','Claim or release accounts','claims'],
 ]
 export function matchingTools(value,session,modules=session.modules) {
-  const term=normalize(value)
+  const term=taskPhrase(value)
   if(!term) return []
   return shortcuts.filter(([page,title,,other,feature])=>
     modules[page] && permitted(session,page) && (!feature || modules[feature]) &&
@@ -128,6 +143,7 @@ export function Navigation({session,page,navigate,expanded,toggleGroup,compact})
         }}/></label>}
     {search && !compact ? <>
       <p className="nav-label">Pages and tools</p>
+      {recoveryHint(search) && <p role="status">{recoveryHint(search)}</p>}
       {[...modernPages].filter(id=>pageMatches(id,search,session,session.modules)).map(id=>link([id,Search]))}
       {matchingTools(search,session).map(({page,title,context})=>
         <button className="nav-link" key={title} onClick={()=>go(page,context)}>{title}</button>)}

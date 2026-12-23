@@ -249,7 +249,7 @@ function App() {
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const savedHistory = page === 'Published schedules' && scheduleLink?.workspace === workspace && scheduleLink?.history === true
-  const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run ? { workspace, run: String(run), history, route } : null), [workspace])
+  const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run || history ? { workspace, run: String(run || ''), history, route } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
   const [directory, setDirectory] = useState(null)
@@ -271,7 +271,7 @@ function App() {
     setGuided(page==='Getting Started' || guided ? context?.guided || false : false)
     setUndo(null)
     setDrilldown(context ? { ...context, workspace } : null)
-    setScheduleLink(run ? { workspace, run: String(run),route:context?.route } : null)
+    rememberRun(run, target==='Published schedules' && context?.view==='history', context?.route)
     if (page !== target) setExpanded(sidebarState(session.user.id, target, {page, expanded}))
     setPage(target)
     setMobile(false)
@@ -390,6 +390,8 @@ function App() {
         && Number(requested.technician) <= 2147483647) {
       setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
     }
+    if (allowed && requested.page==='Published schedules' && requested.history && !requested.run)
+      setScheduleLink({workspace:requested.workspace, run:'', history:true})
     if (allowed && requested.page==='PMT Monthly Scheduler' && ['download','resume'].includes(requested.view))
       setDrilldown({workspace:requested.workspace,view:requested.view})
     if (allowed && (planPages.has(requested.page) || servicePages.has(requested.page)) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
@@ -541,6 +543,7 @@ function App() {
         {guided && enabled('Getting Started') && <SetupBar page={page} view={view} guide={guided} navigate={navigate}/>}
         <div className="legacy-toolbar">
           {page!=='Help' && enabled('Help') && <PageHelp page={page} role={session.user.role}/>}
+          {page!=='Help' && <PageHint/>}
           {view === 'managed' && session.user.role === 'Admin' &&
             <small>All managed areas are selected. The legacy comparison opens the individual workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
@@ -554,7 +557,6 @@ function App() {
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
           {!['Getting Started','GPS Activity & Store Visits'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
-          {page!=='Help' && <PageHint/>}
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
@@ -586,7 +588,7 @@ function App() {
             openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
         </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory ownWorkspace={String(session.user.id) === String(workspace)} name={workspaceName} navigate={navigate} key={workspace + page + (context?.searchId||'')} workspace={workspace}
-          initial={context} rememberView={rememberView} keepDirectory={keepDirectory} guide={guided}
+          initial={context} rememberView={rememberView} keepDirectory={keepDirectory} guide={guided || context?.suggestedRole}
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning intent={context?.view} key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}

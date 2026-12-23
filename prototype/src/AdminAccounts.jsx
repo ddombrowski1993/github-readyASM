@@ -3,7 +3,7 @@ import {useDraftGuard} from './draftGuard'
 import { ProfileFields } from './AccountProfile'
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
-import { Button, Panel, SearchBox, Select } from './ui'
+import { Button, focusTask, Panel, SavedNotice, SearchBox, Select } from './ui'
 import { Grid, Pager } from './workflows'
 
 const name = row => [row.first_name, row.last_name].filter(Boolean).join(' ') || row.username
@@ -17,9 +17,9 @@ export default function AdminAccounts({ onExpired, onSaved }) {
   const drafts = React.useRef(new Set())
   useDraftGuard(()=>drafts.current.size>0)
   function choose(next) {
-    if (busy) return
+    if (busy) return false
     if (next && next===selected) { fold(!folded); return }
-    if (drafts.current.size && !window.confirm('Discard unsaved changes for this account?')) return
+    if (drafts.current.size && !window.confirm('Discard unsaved changes for this account?')) return false
     drafts.current.clear()
     setSelected(next)
     setMessage('')
@@ -45,42 +45,50 @@ export default function AdminAccounts({ onExpired, onSaved }) {
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 25)))
   const rows = visible.slice((current - 1) * 25, current * 25)
   const row = data?.find(account => account.id === selected)
-  const manage = account => <Button disabled={busy} onClick={() => choose(account.id)}>Manage account</Button>
+  const controls = React.useRef(null)
+  React.useEffect(()=>{
+    if (row && !folded) focusTask(controls.current)
+  },[row?.id,folded])
+  const identity = account => <div className="account-identity">
+    <div><b>{account.name}</b><small>{account.email}</small></div>
+    <Button disabled={busy} onClick={() => choose(account.id)}>Manage account</Button>
+  </div>
   return <>
-    {message && <p role="status">{message}</p>}
-    <AccountDiagnostics onExpired={onExpired} revision={revision} />
-    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { hide(); setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
-      <div className="filterbar">{['Access', 'Account details', 'Manager assignments'].map(tab =>
+    <Panel id="accounts" title="Account access" subtitle="Choose Manage account to update one person’s role, manager, password or sign-in access."
+      action={<SearchBox value={query} onChange={value => { hide(); setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
+      <div className="help-actions" role="group" aria-label="Account views">{['Access', 'Account details', 'Manager assignments'].map(tab =>
         <Button key={tab} aria-pressed={view === tab} variant={view === tab ? 'primary' : 'secondary'}
-          onClick={() => { hide(); setView(tab); setPage(1) }}>{tab}</Button>)}</div>
+          onClick={() => { hide(); setView(tab); setPage(1) }}>{tab}</Button>)}
+        <Button onClick={()=>focusTask(document.getElementById('diagnostics'))}>Storage and diagnostics</Button></div>
       {error || !data ? <Pending error={error} /> : view !== 'Access' ?
-        <Grid id="id" rows={rows} action={manage} columns={{ name: 'Name', email: 'Email', account_role: 'Role',
+        <Grid id="id" rows={rows.map(account=>({...account,identity:identity(account)}))} columns={{ identity: 'Name and email', account_role: 'Role',
           manager: 'Manager email', position_title: 'Position', s_number: 'S number', city: 'City', state: 'State', zip_code: 'ZIP',
           ...(view === 'Account details' ? { id: 'Account ID', account_slug: 'Workspace', street_address: 'Street address', username: 'Username', status: 'Status',
             created: 'Created', login: 'Last sign-in', updated: 'Last updated' } : {}) }} /> : <div className="table-wrap"><table>
-        <thead><tr>{['Name', 'Email', 'Username', 'Role', 'Status', 'Manager', 'Last sign-in', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr>{['Name and email', 'Username', 'Role', 'Status', 'Manager', 'Last sign-in'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(account => {
           const manager = managers.get(account.manager_user_id)
           return <tr key={account.id}>
-            <td><b>{name(account)}</b></td><td>{account.email}</td><td>{account.username}</td><td>{account.account_role}</td>
+            <td>{identity(account)}</td><td>{account.username}</td><td>{account.account_role}</td>
             <td><span className={'badge ' + (account.active ? 'mint' : 'gray')}>{account.active ? 'Active' : 'Inactive'}</span></td>
             <td>{manager ? name(manager) : '—'}</td><td>{account.last_login?.slice(0, 10) || '—'}</td>
-            <td>{manage(account)}</td>
           </tr>
         })}</tbody>
       </table>{!visible.length && <p className="empty">No matching accounts.</p>}</div>}
       {visible.length > 25 && <Pager page={current} total={visible.length} setPage={value => { hide(); setPage(value) }} allowJump />}
     </Panel>
-    {row && <Button disabled={busy} aria-expanded={!folded} onClick={()=>fold(!folded)}>
+    {message && <SavedNotice key={revision}>{message}</SavedNotice>}
+    {row && <div ref={controls}><Button disabled={busy} aria-expanded={!folded} onClick={()=>fold(!folded)}>
       {folded?'+ Resume':'− Collapse'} account controls · {name(row)} · {row.email}
-    </Button>}
+    </Button></div>}
     {row && <div hidden={folded}><AccountActions busy={busy} setBusy={setBusy} drafts={drafts} folded={folded} key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
-      onClose={() => choose(null)} onSaved={async message => {
+      onClose={() => { if (choose(null)!==false) focusTask(document.getElementById('accounts')) }} onSaved={async message => {
         drafts.current.clear()
         setMessage(message)
         setRevision(value => value + 1)
         await onSaved()
       }} /></div>}
+    <AccountDiagnostics onExpired={onExpired} revision={revision} />
   </>
 }
 
@@ -89,7 +97,7 @@ function AccountDiagnostics({ onExpired, revision }) {
   const [lookup, setLookup] = useState('')
   const { data, error } = useResource('admin/account-diagnostics?rev=' + revision, onExpired)
   const result = useResource(lookup ? 'admin/account-diagnostics?' + new URLSearchParams({ q: lookup, rev: revision }) : null, onExpired)
-  return <Panel title="Account storage and diagnostics">
+  return <Panel id="diagnostics" title="Account storage and diagnostics">
     {!data ? <Pending error={error} /> : <div className="import-counts">
       <span><b>{data.accounts}</b>Login accounts</span><span><b>{data.workspaces}</b>Initialized workspaces</span>
       <span><b>{data.storage}</b>Workspace storage</span><span><b>{data.environment}</b>Environment</span>

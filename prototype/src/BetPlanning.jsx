@@ -2,7 +2,7 @@ import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
-import ScheduleSteps from './ScheduleSteps'
+import ScheduleSteps, {ScheduleSetup} from './ScheduleSteps'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import { CalendarDays, Download } from 'lucide-react'
@@ -426,6 +426,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
     <ScheduleSteps service="BET" draft={draft} initialRun={initialRun} navigate={navigate}/>
     <Panel id="create" title="Build Brand Enhancement schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       {options.error && <Pending error={options.error} />}
+      {!options.data.teams.length && <ScheduleSetup service="BET" navigate={navigate}/>}
       <details open><summary>BET settings</summary>
       <form onSubmit={event => { event.preventDefault(); run('draft') }}>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

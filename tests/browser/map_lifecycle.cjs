@@ -65,7 +65,16 @@ const origin='http://127.0.0.1:'+port
  await plan.getByText('Go to page').click()
  assert.equal(await plan.locator('tbody tr').count(),20)
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth)<=width+1)
- await Promise.all([p.waitForResponse(r=>r.url().includes('/map?rev=1')&&r.status()===200),button('Confirm and save assignments').click()])
+ if(user==='member'){
+   // The write succeeds, but the first read of the updated map fails.
+   await p.route('**/map?rev=1',r=>r.fulfill({status:503,json:{error:'Temporary map outage'}}),{times:1})
+   await button('Confirm and save assignments').click()
+   await p.getByText('Saved 520 assignment changes.',{exact:true}).waitFor()
+   await Promise.all([p.waitForResponse(r=>r.url().includes('/map?rev=2')&&r.status()===200),button('Refresh map').click()])
+   await button('Refresh map').waitFor({state:'detached'})
+ } else {
+   await Promise.all([p.waitForResponse(r=>r.url().includes('/map?rev=1')&&r.status()===200),button('Confirm and save assignments').click()])
+ }
  await p.reload()
  await label('Technician').selectOption(user==='manager'?'2':'1')
  await p.getByPlaceholder('Search store or address…').fill('Sample')

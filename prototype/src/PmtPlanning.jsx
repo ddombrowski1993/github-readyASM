@@ -1,7 +1,7 @@
 import {SectionHint} from './ContextHelp'
 import { visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
-import { focusSection } from './ScheduleSteps'
+import { focusSection, ScheduleSetup } from './ScheduleSteps'
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { shade } from './assignmentLayer'
@@ -132,8 +132,7 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
       {enabled('Carryover & Backlog') && <details className="extra-tools" onToggle={event=>{if(event.currentTarget.open)setPriority(true)}}><summary>Carryover priority route<SectionHint title="Carryover priority route"/></summary>{priority && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}</details>}
-    </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p>
-      <Button destination="Areas & Maps" onClick={()=>navigate('Areas & Maps','',{layer:'pmt'})}>Assign PMT stores</Button></Panel>}
+    </> : <Panel title="Technician assignments"><ScheduleSetup service="PMT" navigate={navigate}/></Panel>}
   </>
 }
 
@@ -232,6 +231,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   },[!!draft])
   const [generating, setGenerating] = useState(false)
   const [review, setReview] = useState(null)
+  React.useEffect(()=>{ if(review) focusSection('publication-review') },[review])
   const [edits, setEdits] = useState([])
   const [choices, setChoices] = useState([])
   const [teamPreview, setTeamPreview] = useState(null)
@@ -257,6 +257,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   const effectiveName = runName || ('PMT · ' + start + (end !== start ? ' to ' + end : ''))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  React.useEffect(()=>{ if(problem) focusSection('planning-error') },[problem])
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(false)
   const selected = data.technicians.filter(row => !disabled.includes(row.id))
@@ -501,6 +502,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     recipe:draft && {...draftParameters(),...ordering,edits}, version:draft?.draft_version,start,end
   },['targets','draft','months','routes',draft?.unscheduled.length && 'unscheduled',draft?.owner_changes.length && 'owner_changes'],
   !!draft && !busy && !pendingRoute && !editorOpen && !editorDirty && !changedStore, temporary ? request : null)
+  const showPublication = !!draft?.draft.length && !pendingRoute && !editorOpen && !editorDirty && !temporary?.changed
   return <Panel id="create" title="1. Configure your PMT schedule" help="Select the planning period and technicians, generate stops and review overflow. For example, reverse one route and compare estimated miles. A saved draft can flag competing work. Only confirmed publication changes the schedule." action={draft && <Button variant="primary" onClick={() => {
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
@@ -606,21 +608,25 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       </div>
       </fieldset>
     </form>
-    {problem && <p role="alert">{problem}</p>}
+    {problem && <p id="planning-error" className="field-error" role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {draft && <>
-      <div ref={reviewAnchor} tabIndex={-1} className="filterbar" aria-label="Generated draft summary">
-        <b>2. Review draft · {start} – {end}</b>{reports.action('draft')}
-        <span>{capacity.length} technicians</span>
+      <div ref={reviewAnchor} tabIndex={-1} className="draft-summary" role="region" aria-label="Generated draft summary">
+        <div className="draft-heading"><h3>2. Review draft · {start} – {end}</h3>{reports.action('draft')}</div>
+        <div className="draft-totals">
+        <span>{capacity.length} {capacity.length===1?'technician':'technicians'}</span>
         <span>{capacity.reduce((sum,row) => sum + row.assigned_stores,0)} released</span>
-        <span>{draft.draft.length} scheduled</span><span>{draft.unscheduled.length} unscheduled</span>
+        <strong>{draft.draft.length} scheduled</strong><strong className={draft.unscheduled.length?'needs-review':''}>{draft.unscheduled.length} unscheduled</strong>
         <span>Monthly targets · {[...new Set(capacity.map(row => row.monthly_target))].join(', ')}</span>
+        </div>
+        <p>Draft preview · {resumed ? 'Saved draft #'+savedRoute?.version.slice(0,8) : 'Unsaved draft'} · Check coverage and stop order before publishing.</p>
+        <div className="help-actions">
+          {!!draft.unscheduled.length && !pendingRoute && <Button variant="primary" onClick={()=>focusSection('unscheduled-stores')}>Review unscheduled stores</Button>}
+          {!!draft.draft.length && <Button variant={draft.unscheduled.length?'secondary':'primary'} onClick={()=>focusSection('proposed-stops')}>Review stops and map</Button>}
+          {showPublication && <Button onClick={()=>focusSection('publication-options')}>Publication options</Button>}
+          {sequence && !resumed && !pendingRoute && <Button disabled={busy} onClick={()=>saveChoices(choices,[],draft.draft_version)}>Save Draft for Later</Button>}
+        </div>
       </div>
-      <div className="help-actions">
-        <span>Setup ready for this selection · {resumed ? 'Saved draft #'+savedRoute?.version.slice(0,8) : 'Unsaved draft'} · Review before publication</span>
-        {sequence && !resumed && !pendingRoute && <Button disabled={busy} onClick={()=>saveChoices(choices,[],draft.draft_version)}>Save Draft for Later</Button>}
-      </div>
-      <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
       {!!draft.conflicts?.length && <details className="task-help">
         <summary>{draft.conflicts.length} potential conflicts to review</summary>
         <p>Existing visits may be kept or superseded during publication review. Resolve competing drafts and evidence holds before publishing.</p>
@@ -655,12 +661,14 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           }
         }}/>}
       {changedStore && <p role="alert">{changedStore}. The preview still shows the previous store data. Generate a new draft to include the change. Review your route choices again before publishing.</p>}
+      {!!draft.draft.length && <h3 id="proposed-stops">Proposed stops and route map</h3>}
       {reports.heading('months')}
       {!!draft.draft.length && <SchedulePreview monthly={monthly} sequence={sequence}
         fixLocation={!temporary && enabled('Stores') && !pendingRoute && !editorOpen ? setCorrection : null} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
       {!pendingRoute && <>
+      {!!draft.unscheduled.length && <h3 id="unscheduled-stores">Unscheduled stores</h3>}
       {reports.heading('unscheduled')}
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled.map(row => ({ ...row,
         'Last Scheduled Month': row['Last Scheduled Month']?.slice(0, 7),
@@ -694,8 +702,8 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         allowTransfer={canTransfer && manualTargets.length > 1} prior={edits} setDirty={setEditorDirty}
         discard={()=>{setEditorDirty(false);setEditorOpen(false)}} /></div>}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
-      {!!draft.draft.length && !editorOpen && !editorDirty && !temporary?.changed && <><div className="inline-edit">
-        <h3>3. Publish schedule</h3>
+      {showPublication && <><div className="inline-edit">
+        <h3 id="publication-options">3. Publish schedule</h3>
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
         }} /></label>
@@ -704,7 +712,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
         <Button variant={review?"secondary":"primary"} onClick={() => publish(false)} disabled={busy || !!changedStore}>{choice.review}</Button>
       </div><p className="thresholds">{choice.description}</p></>}
-      {review && <Panel title={choice.review} help="Compare the overlap actions before confirming. Add Missing Stops preserves existing work. Replace Unfinished Stops also supersedes omitted visits for the selected technicians and period. Start a New Cycle checks assignments and archives reviewed unfinished overlaps. For example, cancel and rescan if another technician already covers a proposed visit. Completed visits stay protected." subtitle={effectiveName + ' · ' + start + ' to ' + end}>
+      {review && <Panel id="publication-review" title={choice.review} help="Compare the overlap actions before confirming. Add Missing Stops preserves existing work. Replace Unfinished Stops also supersedes omitted visits for the selected technicians and period. Start a New Cycle checks assignments and archives reviewed unfinished overlaps. For example, cancel and rescan if another technician already covers a proposed visit. Completed visits stay protected." subtitle={effectiveName + ' · ' + start + ' to ' + end}>
         {!!review.coverage.length && <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />}
         {!!review.issues.length && <Grid columns={{ technician: 'Technician', store_number: 'Store', problem: 'Fix before publishing' }} rows={review.issues} />}
         {review.draft.some(row => row.status === 'Completed') && <p role="alert">
@@ -1108,7 +1116,7 @@ function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], 
     {sequence && !selectedOwner && <p>Choose a technician to review the full cycle, reverse the route or set a custom order.</p>}
     {!sequence?.pending && <>
     {months && <>
-      <p>{visible.length} stops · {previous.size} technicians · {within.toFixed(1)} miles within months · {full.toFixed(1)} full route miles</p>
+      <p>{visible.length} {visible.length===1?'stop':'stops'} · {previous.size} {previous.size===1?'technician':'technicians'} · {within.toFixed(1)} miles within months · {full.toFixed(1)} full route miles</p>
       <details><summary>Monthly routes and store order</summary>
         <Grid columns={{ month: 'Month', technician: 'Technician', direction: 'Route method', stops: 'Stops', within: 'Miles within month', stores: 'Store order' }}
           rows={monthRows.map(row => ({ ...row, within: row.within.toFixed(1) }))} />

@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Search,X} from 'lucide-react'
 import {IconButton} from './ui'
-import {modernPages,permitted,pageMatches,matchingTools} from './navigation'
+import {modernPages,permitted,pageMatches,matchingTools,recoveryHint} from './navigation'
 import {label} from './availability'
 import {api,useResource} from './live'
 import './fieldSearch.css'
@@ -86,7 +86,8 @@ function SearchDialog({workspace,session,navigate,onExpired,close}) {
     {!value && <p>Find a page, help topic, person, store, warehouse, work order, vehicle or schedule. Try a task like “add employee” or “time off”.</p>}
     {(error||problem) && <p role="alert">{error||problem}</p>}
     {value && !data && !error && <p role="status">Searching this workspace…</p>}
-    {data && !rows.length && <p role="status">No matching records in this workspace.</p>}
+    {data && !rows.length && <p role="status">{recoveryHint(value) ||
+      'No matching records or tools. Try a shorter name, a store number or a task like “create a team”.'}</p>}
     <div id="field-results" role="listbox" aria-label="Search results">
       {groups.map(group=><div role="group" aria-label={group.title} key={group.title}>
         <div className="search-group-title" aria-hidden="true">{group.title}</div>
