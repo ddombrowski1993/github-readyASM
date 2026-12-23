@@ -4,7 +4,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const groups = { all: 'All-in-One', pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }

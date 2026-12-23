@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import { Activity, CalendarDays } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 import { ManagedSchedule } from './ViewSchedule'
 
 const progressColumns = {

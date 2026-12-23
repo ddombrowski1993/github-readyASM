@@ -3,7 +3,7 @@ import React, { useState } from 'react'
 import { Cloud, CloudLightning, CloudRain, CloudSnow, Download, Sun, Wind } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 const bands = {
   'Severe / Major Weather': ['red', 'Severe'],

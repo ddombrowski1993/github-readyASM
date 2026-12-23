@@ -9,7 +9,7 @@ import { CalendarDays, Download } from 'lucide-react'
 import { BetCapacity, BetRoute } from './BetRoute'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']

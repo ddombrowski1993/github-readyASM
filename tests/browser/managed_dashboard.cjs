@@ -116,6 +116,8 @@ const assert=require('node:assert/strict')
   await button('All managed areas').click()
   await button('Manager roll-up report').waitFor()
  }
+ await button('Find an area').click()
+ await p.locator('#managed-comparison input:focus').waitFor()
  await label('Area ranking').selectOption('Most scheduled')
  await label('Find area or manager…').fill('member')
  for (const section of ['Schedule health','PMT progress','Field teams','Store coverage','Managed area breakdown']){

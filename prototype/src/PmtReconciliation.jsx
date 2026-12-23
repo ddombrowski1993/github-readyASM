@@ -7,7 +7,7 @@ import React, { useState } from 'react'
 import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 
 const initialFilters = { technician: '', type: '', month: '', timing: '', transferable: false, search: '' }
 const matches = (row, term, fields) => !term || Object.keys(fields).some(key =>

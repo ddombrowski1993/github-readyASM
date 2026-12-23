@@ -5,7 +5,7 @@ import React, { useRef, useState } from 'react'
 import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
 import { api, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
-import { Pager } from './workflows'
+import { Pager } from './RecordTable'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
   pmt_team: 'PMT team', brand_team: 'Brand Enhancement team', calibration_team: 'Calibration team',

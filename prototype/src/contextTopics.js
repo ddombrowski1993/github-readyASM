@@ -24,7 +24,7 @@ export const pages = {
   Landscaping: ['Review landscaping coverage by store and vendor. Start with the assignment list and check unmatched records after an import.', '28'],
   'Follow-Ups': ['Choose Open or Needs attention in the follow-up queue. Open More filters to narrow by owner, store, priority or overdue status. Check the latest notes before changing status.', '35'],
   'Deferred Work Orders': ['Find work that has been postponed. Check the store and work order details before updating the record.', '36'],
-  'Manager tools': ['Review performance across the areas you manage. Verify which workspaces are included before comparing totals or opening a single area.', '25'],
+  'Manager tools': ['Check the reporting manager and included workspaces. Choose Find an area to search the comparison by area or manager. The search filters the rankings and table.', '25'],
   'Admin controls': ['Administrators manage sign-in access, roles and reporting relationships here. Verify the account and its current access before making changes.', '26'],
   'Module management': ['Administrators control feature availability across all accounts and workspaces. Check the affected feature before switching it off. Enabling it retains existing permission checks.', '27'],
   Settings: ['Check the workspace before managing records and backups. Permanent removal groups Hard delete and Workspace wipe. Review affected records and confirmations carefully.', '38'],

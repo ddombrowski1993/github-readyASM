@@ -7,7 +7,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 import { ManagedSchedule } from './ViewSchedule'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))

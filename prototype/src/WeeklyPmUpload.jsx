@@ -2,7 +2,7 @@ import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
 import { Button, Select } from './ui'
 import { api } from './live'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 export default function WeeklyPmUpload({ path, onExpired }) {
   const now = new Date()

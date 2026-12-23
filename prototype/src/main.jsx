@@ -10,10 +10,24 @@ import { Navigation, landing, modernPages, permitted, sidebarState } from './nav
 import Setup, {SetupBar} from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
-import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import { MapWorkspace, PreferenceOwner, remember } from './preferences'
 import './styles.css'
 
+// Keep specialist tools out of the login and dashboard bundle.
+function workflow(name) {
+  const Page = lazy(() => import('./workflows').then(module => ({default: module[name]})))
+  return function WorkspacePage(props) {
+    return <Suspense fallback={<p className="loading" role="status">Loading workspace…</p>}>
+      <Page {...props} />
+    </Suspense>
+  }
+}
+const EquipmentReporting = workflow('EquipmentReporting')
+const OperationsRegister = workflow('OperationsRegister')
+const PmtCarryover = workflow('PmtCarryover')
+const PublishedSchedules = workflow('PublishedSchedules')
+const WorkOrderRegister = workflow('WorkOrderRegister')
+const WorkspaceMap = workflow('WorkspaceMap')
 const ModuleControls = lazy(() => import('./ModuleControls'))
 const Help = lazy(() => import('./Help'))
 const WorkspaceUndo = lazy(() => import('./WorkspaceUndo'))
@@ -131,7 +145,7 @@ function Login({ enter, startupError }) {
 function PageHelp({page,role}) {
   const [open,setOpen]=useState(false)
   return <>
-    <Button icon={CircleHelp} aria-label="Help on this page" onClick={()=>setOpen(true)}>Help<span className="toolbar-detail"> on this page</span></Button>
+    <Button icon={CircleHelp} aria-label="Help on this page" onClick={()=>setOpen(true)}><span>Help<span className="toolbar-detail"> on this page</span></span></Button>
     {open && <Suspense fallback={<span role="status">Loading help…</span>}>
       <Help page={page} role={role} close={()=>setOpen(false)}/>
     </Suspense>}

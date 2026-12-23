@@ -4,7 +4,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { ClipboardList, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 const WeeklyPmUpload = lazy(() => import('./WeeklyPmUpload'))
 const ReportChart = lazy(() => import('./ReportChart'))
@@ -160,9 +160,8 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
-    <Panel title="Generate an operations report"
-      subtitle="Choose a report and period, preview the results, then download Excel, PDF or available detail CSV."
-    >
+    <Panel title="Generate an operations report" className="report-builder"
+      subtitle="Preview before downloading Excel, PDF or CSV.">
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
@@ -204,7 +203,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
           {data.templates[template] && <p>Suggested date range for {template} · {data.templates[template][1]}</p>}
         </div>}
         {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
-        <div className="filterbar form-fields">
+        <div className="filterbar form-fields report-group">
           <Select label="Work group" value={form.work_group} options={form.work_group ? data.groups : ['', ...data.groups]} onChange={value => change('work_group', value)} />
           <label className="checkbox-row"><input type="checkbox" checked={form.exceptions_only}
             onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>

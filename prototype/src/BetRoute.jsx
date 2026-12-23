@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Download, MapPin, Store, X } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
 import { api, Pending, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 

@@ -31,7 +31,7 @@
           "text": "Confirm the workspace above. The guide is optional and uses the same forms as normal navigation."
         },
         {
-          "text": "Choose one service. Add stores, add employees, assign stores, then create a schedule. Use **Return to Setup** after saving. **Show setup** reopens completed steps. The detailed guide remembers your place."
+          "text": "Choose one service. Add stores, add employees, assign stores, then create a schedule. Save on each page, then choose **Next** to continue directly or **Return to Setup** to review progress. **Show setup** reopens completed steps. The detailed guide remembers your place."
         },
         {
           "text": "Guide choices are personal to this browser. Only saved records count. Changing your guide service leaves assignments and availability unchanged."
@@ -44,7 +44,7 @@
       "title": "Where To Go",
       "items": [
         {
-          "text": "Check the selected area before following a count. Each card identifies the unit and period."
+          "text": "Check the selected area. In Operations overview, use **Today’s schedule** or **Record absence** when available. Each card identifies the unit and period."
         },
         {
           "text": "Choose a count to inspect its source. Use the sidebar to find a tool or search the current directory by name or number."
@@ -60,7 +60,7 @@
       "title": "Imports",
       "items": [
         {
-          "text": "Check your area and prepare a store workbook. Use the directory first to avoid duplicates."
+          "text": "Check your area and prepare a store workbook. Search the directory first to avoid duplicates. Press Enter or choose **Show results** to jump to matching records."
         },
         {
           "text": "Choose **Import Stores** and select the file. The preview opens automatically. Check the sheet. Verify detected columns, mapping, duplicates and affected rows. Use fill missing for gaps. Open **Advanced import tools** only for saved mappings or list replacement. Overwrite, blank clearing and replacement have different consequences."
@@ -80,7 +80,7 @@
       "title": "Employees and teams",
       "items": [
         {
-          "text": "Employees perform the work. Adding an employee creates no website login."
+          "text": "Employees perform the work. Adding an employee creates no website login. Search the employee list and press Enter to reach the directory."
         },
         {
           "text": "Adding a person leaves them on the **Employee list**. To pair people, open **Teams**, choose **Add team**, enter a name and select a type. Check at least two active employees, choose **Save team** and verify the names under **Members**. Use **Edit team** to change the group. The list shows manually created teams with at least two active members. Individual assignments and existing schedules remain available in their own tools."
@@ -278,7 +278,7 @@
       "title": "Schedules",
       "items": [
         {
-          "text": "Use All Schedules for an authorized area. Select a date range and a service, or compare services in All-in-One."
+          "text": "Use All Schedules for an authorized area. Choose **Today**, **This week**, **This year** or custom dates. Select a service or compare services in All-in-One."
         },
         {
           "text": "Use the service agenda, filters, issue list, map and progress to locate a stop. Open an available run in its scheduler for changes. Managed views are for comparison."
@@ -297,7 +297,7 @@
           "text": "Check the employee, absence type and inclusive period."
         },
         {
-          "text": "Choose **Add event**, enter dates, status and any required details, then save. Check the availability calendar and employee summary."
+          "text": "Choose **Add Event** or search for **time off** to open the form. Enter dates, status and any required details, then save. Check the availability calendar and employee summary."
         },
         {
           "text": "The event records availability. Review any affected schedules separately. Correct the entry if the dates or approval change."
@@ -309,7 +309,7 @@
       "title": "Weather Outlook",
       "items": [
         {
-          "text": "Select a forecast scope with mapped teams. Check the source dates before planning."
+          "text": "Select a forecast scope with mapped teams. Check the source dates before planning. **Forecast filters and sorting** includes day of week, alert and forecast type."
         },
         {
           "text": "Review Highest Risk by Day, then filter by city, severity and date. Check rain windows and alerts where available."
@@ -339,7 +339,7 @@
       "title": "Equipment Reporting",
       "items": [
         {
-          "text": "Select the reporting snapshot, period, area, reference schedule and technician population."
+          "text": "Select the reporting snapshot and choose **Jump to results** to see totals. Verify the period, area, reference schedule and technician population."
         },
         {
           "text": "Compare released work with scheduled months. Open store, technician or work order details and check the filters before downloading."
@@ -354,7 +354,7 @@
       "title": "Work Order Analytics",
       "items": [
         {
-          "text": "The first workbook is the baseline. Later snapshots support Daily changes."
+          "text": "The first workbook is the baseline. Later snapshots support Daily changes. The overview cards show the full snapshot. Select a status to filter matching records."
         },
         {
           "text": "Inspect the source and date before importing. Use the explorer to filter records and notes. Check recorded timestamps, calculated duration and applicable thresholds."
@@ -369,7 +369,7 @@
       "title": "Reports",
       "items": [
         {
-          "text": "Choose the question and an available template. Set area, period, work group and filters."
+          "text": "Choose the question and an available template. Set area, period and work group. Open **More filters** for employee, team, city, status or priority. The summary lists selected filters even when closed."
         },
         {
           "text": "Generate a preview. Compare totals and source scope, then download Excel, PDF or detail CSV where available."
@@ -415,7 +415,7 @@
       "title": "Follow-Ups",
       "items": [
         {
-          "text": "Filter open and overdue tasks. Check store, priority and owner."
+          "text": "Choose the **Open** or **Needs attention** queue. Use **More filters** to check overdue tasks, store, priority or owner."
         },
         {
           "text": "Add or edit the task, attach supporting files and record its status. Manage category, vendor, person and company choices separately."
@@ -477,7 +477,7 @@
       "title": "Workspace settings and recovery",
       "items": [
         {
-          "text": "Confirm the individual workspace. Download a current backup before maintenance."
+          "text": "Confirm the individual workspace. Download a current backup before maintenance. **Hard delete** and **Workspace wipe** are grouped under **Permanent removal**."
         },
         {
           "text": "Review backup and restore previews before merging. Inspect audit history for changes. City anchors supply fallback locations when precise coordinates are unavailable."
@@ -492,7 +492,7 @@
       "title": "My Profile",
       "items": [
         {
-          "text": "Check the account name and area. The account menu opens your own profile."
+          "text": "Check the account name and area. **Workspace profile** identifies a managed account. For your personal details choose **My own profile** from the account menu."
         },
         {
           "text": "Edit permitted details and save. Verify the updated information after loading the profile again."

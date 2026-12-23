@@ -1,7 +1,7 @@
 import {ToolAction} from './ToolExports'
 import React, { useEffect, useState } from 'react'
 import { Button, SearchBox } from './ui'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 import { Pending, useResource } from './live'
 
 export default function DashboardStops({ workspace, month, scope, employee, people, stops, onExpired, close, navigate }) {

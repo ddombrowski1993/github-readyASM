@@ -56,10 +56,10 @@ function Comparison({ data, openArea }) {
     name => name.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => activeOrder ? rank(a,b,activeOrder) : 0)
   const rows = matches.slice((page - 1) * 25, page * 25)
   const columns = ['Managed Area', 'Roll-Up Manager', ...(sections[activeSection] || []).filter(key => key in data.rows[0])]
-  return <Panel action={<ToolAction name="comparison" params={{q:query,order:activeOrder,columns}}/>} title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
+  return <Panel id="managed-comparison" action={<ToolAction name="comparison" params={{q:query,order:activeOrder,columns}}/>} title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
     <div className="filterbar">
       <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find area or manager…" />
-      <Select label="Area ranking" value={order} options={sorts} onChange={value => { setOrder(value); setPage(1) }} />
+      {activeOrder && <Select label="Area ranking" value={activeOrder} options={sortChoices} onChange={value => { setOrder(value); setPage(1) }} />}
       {activeSection && <Select label="Comparison columns" value={activeSection} options={available} onChange={setSection} />}
     </div>
     {'PMT Scheduled This Month' in data.rows[0] && <div className="rankings">{rows.map(row =>
@@ -151,9 +151,14 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const total = key => distinct[key] + (unnumbered[key] || 0)
   const detail = key => unnumbered[key] ? distinct[key] + ' distinct numbers · ' + unnumbered[key] + ' unnumbered' : 'Distinct numbers'
   return <>
-    {canMap && <div className="filterbar">
-      <Button variant="primary" icon={MapPin} onClick={manager ? managed('Stores') : mapAll}>{manager ? 'Map managed stores' : 'Map all stores'}</Button>
-      {!manager && <span>Includes your own workspace and all areas you can access.</span>}
+    {(t || canMap) && <div className="filterbar manager-shortcuts">
+      {t && <Button variant="primary" onClick={() => {
+        const search = document.querySelector('#managed-comparison input')
+        search?.focus({preventScroll:true})
+        search?.scrollIntoView({block:'center'})
+      }}>Find an area</Button>}
+      {canMap && <Button icon={MapPin} onClick={manager ? managed('Stores') : mapAll}>{manager ? 'Map managed stores' : 'Map all stores'}</Button>}
+      {canMap && !manager && <span>The map includes your own workspace and all areas you can access.</span>}
     </div>}
     {data.unavailable.length > 0 && <p className="panel" role="alert">Excluded unavailable workspaces · {data.unavailable.join(', ')}</p>}
     {!t ? <Panel title="No managed data available"><p>Review the account assignments and workspace availability.</p></Panel> : <>
@@ -291,13 +296,14 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
   const [revision, setRevision] = useState(0)
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
   return <>
-    <div className="hero"><div><p className="hero-label"><Building2 size={15} /> MANAGEMENT</p>
+    <div className="hero daily-overview"><div><p className="hero-label"><Building2 size={15} /> MANAGEMENT</p>
       <h1>Managed operations</h1><p>Compare the areas reporting to you. {enabled('dashboard') && 'Choose an area to work in its dashboard.'}</p>
+    </div>
       <Button variant="hero-button" aria-expanded={claims} onClick={() => setClaims(!claims)}>Manage account claims</Button>
-    </div></div>
+    </div>
     {claims && <EmployeeClaims actor={actor.id} admin={actor.role === 'Admin'} onExpired={onExpired}
       onChanged={async () => { await onClaimsChanged(); setRevision(value => value + 1) }} />}
-    <Panel title="Management scope" subtitle={manager ? 'The comparison excludes the selected manager’s own workspace.' : 'The comparison excludes your own workspace. Map all stores includes it.'}>
+    <Panel className="manager-scope" title="Management scope" subtitle={manager ? 'The comparison excludes the selected manager’s own workspace.' : 'The comparison excludes your own workspace. Map all stores includes it.'}>
       <div className="filterbar">
         {data && <Select label="Reporting manager" value={manager} onChange={value => { setManager(value); setAccounts(false) }}
           options={[{ value: '', label: 'All managed areas' }, ...Object.entries(data.managers).map(([value,label]) => ({value,label}))]} />}

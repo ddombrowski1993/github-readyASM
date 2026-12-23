@@ -10,7 +10,7 @@ import PlanningScope from './PlanningScope'
 import PmtExportReview from './PmtExportReview'
 import PmtSequence, {TeamRouteReview} from './PmtSequence'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 import { api, Pending, post, StoreForm, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 

@@ -618,6 +618,13 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
 .filterbar[aria-label="Planning scope"] .button[aria-pressed=true]{background:var(--blue-bg);color:var(--blue-text)}
 .followup-options{margin:0}
 @media(max-width:760px){
+  .manager-scope .filterbar,.manager-shortcuts.filterbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .manager-scope .select-control,.manager-shortcuts>span:not(.hint-action){grid-column:1/-1}
+  .manager-scope .button,.manager-shortcuts .button{white-space:normal;font-size:13px;min-height:44px;padding:6px;height:100%}
+  .report-builder .form-fields{gap:6px;padding:6px 0}
+  .report-builder .report-group .select-control{flex-basis:155px}
+  .report-builder .report-filters{margin:4px 0 8px}
+  .report-builder button[type=submit]{width:100%;min-height:44px}
   .directory-search .button,.permanent-actions .button{font-size:13px;padding-inline:8px}
   .permanent-actions strong{width:100%}
   .filterbar[aria-label="Planning scope"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px}

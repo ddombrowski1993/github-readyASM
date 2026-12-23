@@ -1,14 +1,14 @@
 # Field Planner usability review
 
-## Resume here
+## Progress and scope
 
 - [x] Record the starting state. On December 22, 2026, the clean local `field-planner-2.0` and GitHub's branch both pointed to `72d32c2d2400965e7d0784c81aa5676a703dc817`.
 - [x] Build that revision in isolation and check navigation in Chromium.
 - [x] Created [the authorized GitHub checkpoint](https://github.com/ddombrowski1993/github-readyASM/tree/checkpoint/field-planner-ux-20261222-72d32c2) before implementation. Git ls-remote verified both references at the starting SHA.
 - [x] Improve task discovery, guided setup and transitions between store import, staffing, assignments and schedules. Retain the detailed guide, service choices and explicit confirmation steps.
 - [x] Review daily and specialist work, reporting, maps, manager and administration paths. Test with multiple roles, disabled modules and unsaved changes.
-- [ ] Repeat phone, tablet and desktop checks, compare workflow effort and verify saved records and exports.
-- [ ] Update help, list affected lessons, record limitations and verify incremental commits on the remote feature branch.
+- [x] Repeat phone, tablet and desktop checks, compare workflow effort and verify saved records and exports.
+- [x] Update help, list affected lessons, record limitations and verify incremental commits on the remote feature branch.
 
 Use the [disposable test environment](../prototype/README.md) and [Lake District journeys](../scripts/training/README.md). Keep the checked-out application separate from the disposable build, fixture databases, recordings and credentials. No deployment is part of this review.
 
@@ -72,7 +72,7 @@ Phone review also found that Settings puts Hard delete and Workspace wipe among 
 2. Change City without saving. Switch to the administrator workspace using the Workspace selector and dismiss the warning. The entered city remains.
 3. From the same form choose Account menu → My own profile. At both 390 and 1440 px the account changed to the administrator without any prompt and the edit disappeared. No edits were submitted. The initial test expecting retention failed. A second diagnostic measured one warning for the selector and zero for the account menu at both widths.
 
-In `prototype/src/main.jsx`, the same-page return in `navigate` skips the draft check before the account menu changes the workspace. Prioritize this after checkpoint verification. Test cancel and accept, browser Back, profile owner labels, access restrictions and the ordinary personal route shown in lesson 29.
+In `prototype/src/main.jsx`, the same-page return in `navigate` skips the draft check before the account menu changes the workspace. The revised profile flow and its regression checks are described below.
 
 On the 390 px touch run, Help showed 42 video entries before the first written article at y=5109. Preserve every lesson and add a direct way to reach written instructions. The first Weather statistic was at y=1017 and the Follow-Ups table at y=978. Work Order Analytics made one initial workspace request. Equipment made four for the snapshot list, sources, selected data and published schedules. Keep requests tied to the active workspace and verify any change against these counts.
 
@@ -92,6 +92,47 @@ On the 390 px touch run, Help showed 42 video entries before the first written a
 - Chromium passed the equipment request and lifecycle checks, work order lifecycle, reporting drafts, operations edits, report generation and weather lifecycle. These tested synthetic imports, file retention, settings, filter resets, current and historical scopes, report detail and exports. The equipment lifecycle covered member, manager and administrator. Pytest recorded seven passes and stopped its database before the enclosing command returned 143.
 - On the combined layout build, store and employee lifecycle, contextual help, guided setup and all 81 responsive checks passed. The first Settings assertion ran before the asynchronous component mounted. After waiting for the same control, the Settings lifecycle passed, including workspace access, backup, deletion safeguards, audit and undo. Dashboard card records and today's work undo also passed against the guided setup revision.
 
+## Measured results
+
+The same Chromium fixture and 850 px viewport height were used for the comparison. Values are vertical document offsets in CSS pixels. A smaller value means less scrolling to reach the control. The dashboard measurement is the bottom of the card. The other values are the tops of the controls or panels.
+
+| Target | Phone before | Phone after | Desktop before | Desktop after |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard setup card | 784 | 561 | 502 | 444 |
+| Employee search | 697 | 379 | 457 | 293 |
+| Store search | 849 | 261 | 469 | 221 |
+| PMT start month | 907 | 692 | 592 | 592 |
+| Generate report | 1326 | 783 | 719 | 580 |
+| Work order overview | 1235 | 668 | 1100 | 506 |
+| Equipment statistics | 2282 | 909 | 1486 | 805 |
+
+- At 390 px the default **Generate report** button now ends at y=827. The report form presents six fields initially, down from eleven. Selecting a custom range or opening additional filters reveals the remaining options. A separate touch run measured Weather's first statistic at y=827, down from 1017, and Follow-Ups' table at y=744, down from 978.
+- The initial equipment statistics still require scrolling on a phone. Their position varies with the state of the unfinished-stores review. **Jump to results** in the snapshot section takes the user directly there. Work orders made one initial workspace request. Equipment still resolves its schedule source before fetching a single overview. The dedicated test also forced a failure of the source list and verified that workbook results remained available.
+- All nine original search phrases now expose a relevant task or page in both searches. The direct call-off shortcut selects **Add Event**. Choosing a written guide focuses its expanded heading in one selection. All 42 video entries are still available to the administrator. The articles remain after the videos in the full browsing order.
+- Vite's initial JavaScript fell from 603.25 kB to 350.02 kB (175.25 to 106.16 kB gzip). The build no longer reports an oversized chunk. The change moves specialist code to the pages using it and shares the existing table and paging controls. The size measurement applies to the entry script. Browser resource entries confirmed the dashboard, Employees, Stores, report builder and PMT configuration skipped the specialist bundle. PMT initially fetched that bundle indirectly through a table import. After the second pass, the measured scripts for PMT fell from 689,375 to 439,084 decoded bytes. These are resource sizes. Actual load times depend on the connection, cache and workspace.
+
 ## Tutorial review queue
 
-Update lesson 01 to show the three direct Next buttons. Its existing return path still works. Demonstrate date presets in 09. The recording scripts for lessons 23 and 33 now open More filters before selecting an employee. Refresh their footage and narration before the next training release. Compare the scope and overview locations in 20, 21, 30 and 31 and the scheduling controls in 06–09 with the eventual interface. Keep the existing files and detailed workflows available.
+| Lessons | What to update at the next media refresh |
+| --- | --- |
+| 01, 23, 33 | Recording scripts now use the guided Next buttons and open More filters for employee reports. Existing footage still shows the old steps. Return to Setup is still supported. |
+| 02, 03, 06–09, 39 | Show directory search, the compact planning controls, dashboard links and date presets. |
+| 19–21, 30, 31, 35 | Show forecast and follow-up filters, updated overview positions, snapshot scope and section shortcuts. |
+| 25, 29, 34, 38 | Show Find an area, managed profile identification and Permanent removal. Keep the existing permission and confirmation guidance. |
+
+Existing instructional videos, captions and legacy documentation are preserved. The written React guide and contextual hints describe the new controls.
+
+## Verification and limits
+
+The final build passed all 81 responsive views and the nine-task search comparison. The two profile-switch paths now each warn once on an unsaved change. The map lifecycle assigned and reversed 520 synthetic stores for each of three users, then checked that all 520 ended unassigned and 1,560 PMT assignment reversals were audited. The three-role navigation check also passed on the first build with lazy loading.
+
+- The final manager run passed with a member denied access, a manager at 390 and 1450 px, and an administrator at 1280 px. **Find an area** focused comparison search. The ranking selector now offers the same permitted metrics as the table. Managed weather, maps, nested reports, filters and workspace switching were exercised.
+- The same build passed report generation, schedule views, historical attendance, dashboard records, personal module preferences, administrator module controls, all modules disabled and keyboard navigation.
+- Search, guided setup and GPS Activity passed again against the final build on fresh fixtures. The GPS server logged a client disconnect while reading one request. The browser completed its import, period, map and vehicle checks without a page error. The cause of that one disconnect was not confirmed. No GPS API changes were made.
+- The preceding build passed the written guide, search, guided setup, both Lake District journeys, BET and Calibration lifecycles. The Help inventory parity test also passed. The three updated training scripts passed browser rehearsal against private fixtures. Lessons 01 and 33 needed longer waits in the rehearsal copy for workbook processing and the equipment scope selector. No video was recorded or replaced. Earlier interrupted browser processes were retried on fresh fixtures. The app's production timeout and export behavior are unchanged.
+
+These are controlled browser observations on synthetic data. No live user study, production database operation, live GPS or weather provider test, public basemap availability assessment, production hosting change or deployment was performed. The responsive checks use Chromium emulation. The full automated suite, physical devices and every combination of settings remain outside this verification.
+
+## GitHub history
+
+The verified increments on `field-planner-2.0` are `bb7bab2` (profile), `6bbc3ea` (search and Help), `50495c7` (setup and scheduling), `7e2d060` (records and reporting), and the commit containing this final review (loading, manager shortcuts and written guidance). The checkpoint listed above preserves the starting state.

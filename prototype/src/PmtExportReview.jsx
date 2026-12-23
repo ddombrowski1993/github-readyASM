@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Button, Select } from './ui'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 export default function PmtExportReview({ review, path, busy, download, manage }) {
   const [employee, setEmployee] = useState('')

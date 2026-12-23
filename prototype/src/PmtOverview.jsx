@@ -3,7 +3,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, CheckCircle, Store, Users } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const choices = {

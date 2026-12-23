@@ -3,7 +3,7 @@ import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { Button, Panel, SearchBox, Select } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager } from './RecordTable'
 
 const sections = {
   health: ['Schedule health', {

@@ -4,7 +4,7 @@ import { CalendarDays, Download, Plus } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { useDraftGuard } from './draftGuard'
-import { Grid } from './workflows'
+import { Grid } from './RecordTable'
 
 const isoDay = value => value.slice(0, 10)
 function localDay() {
