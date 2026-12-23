@@ -15,6 +15,22 @@ const titles = ['Confirm your area and services','Add your stores','Add your emp
   'Assign stores to your people','Check scheduling settings','Create and review a draft','Publish when you are ready','Manage your work']
 const maps='Areas & Maps'
 
+export function SetupBar({page,view,guide,navigate}) {
+  const enabled=useEnabled()
+  // On the live map, use the layer being edited even if the user switched services.
+  const key=page===maps ? view : guide
+  const service=Object.hasOwn(services,key) && services[key]
+  const next=page==='Stores' ? ['Employees','Employees & Teams']
+    : page==='Employees' && service ? [maps,service.name+' assignments',key]
+    : page===maps && service ? [service.page,label(service.page)] : null
+  return <nav className="setup-return" aria-label="Guided setup">
+    <Button onClick={()=>navigate('Getting Started')}>Return to Setup</Button>
+    <small>Save your work before moving on.</small>
+    {next && enabled(next[0]) && view!=='managed' && <Button variant="primary"
+      onClick={()=>navigate(next[0],'',{guided:key,view:next[2]})}>Next · {next[1]}</Button>}
+  </nav>
+}
+
 function coverageText(c) {
   return c ? c.assigned+' assigned · '+c.unassigned+' eligible unassigned · '+c.excluded+' excluded · '+c.review+
     ' assignments need review · '+c.missing+' assigned without map coordinates' : 'Coverage unavailable. Check directory and assignment access.'
@@ -73,7 +89,7 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
   const journey=choices[key] || {}
   const suggested=nextStep(data,key)
   const step=Number.isInteger(journey.step) && titles[journey.step] ? journey.step : suggested
-  const open=(id,view,run='')=>navigate(id,run,{view,guided:!dashboard})
+  const open=(id,view,run='')=>navigate(id,run,{view,guided:!dashboard && (key || true)})
   const importNotice=pendingImports.length>0 && <div role="status" className="setup-gaps">
     Check the previous import before trying again. Its outcome is unknown.
     {pendingImports.map(([id,kind])=><Button key={id} onClick={()=>open(id,'import')}>Check {kind} import</Button>)}
@@ -103,19 +119,23 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
     })
     const create=options.includes(choices.service) || activeServices.length<2 ? key : ''
     return <Panel className="setup-home" title={welcome ? empty ? "Let’s set up your area" : "Your workspace" : "Continue your work"} subtitle={heading}>
-      {overview}
-      {['Manager','Admin'].includes(session.user.role) && enabled('Manager tools') &&
-        <p>Setup and schedule actions apply to {name}. Use Manager Tools to review multiple areas.</p>}
+      {!empty && <details className="workspace-facts"><summary>Workspace details</summary>
+        {overview}
+        {['Manager','Admin'].includes(session.user.role) && enabled('Manager tools') &&
+          <p>Setup and scheduling apply to {name}. Use Manager Tools to compare areas.</p>}
+        <p>You can reuse existing stores and employees without importing them again.</p>
+      </details>}
       {unavailable}
-      {welcome && <p>{empty?'Add your stores and people, assign the work and build your first schedule. You can return to Getting Started at any time.'
-        :'Review existing work and pick up where needed. You can reuse saved records without importing them again.'}</p>}
+      {welcome && empty && <p>Add stores and people, assign the work and build your first schedule. You can return to Getting Started at any time.</p>}
       {started && <p>{service?.name} {titles[step]}{suggested!==step && service && ' · Suggested next task — '+titles[suggested]}</p>}
       <div className="help-actions">
         {draft && <Button variant="primary" onClick={()=>open(services.pmt.page,'resume')}>Resume Draft · PMT #{draft.id} · {draft.start} to {draft.end}</Button>}
         {(welcome || started) && <Button variant={draft?'secondary':'primary'} onClick={()=>{
           if(save({...choices,started:true,dismissed:false})) navigate('Getting Started')
         }}>{started?'Resume Setup':empty?'Start Guided Setup':'Explore Getting Started'}</Button>}
-        {welcome && <Button onClick={()=>save({...choices,dismissed:true})}>{empty?'Skip for Now':'Continue to Dashboard'}</Button>}
+        {welcome && <Button onClick={()=>{
+          if(save({...choices,dismissed:true})) document.getElementById('daily-overview')?.focus()
+        }}>{empty?'Skip for Now':'Continue to Dashboard'}</Button>}
         {create ? <Button onClick={()=>open(services[create].page)}>Create {services[create].name} Schedule</Button> :
           options.length>0 && <Select label="Create Schedule" value="" options={[{label:'Choose service',value:''},...options.map(id=>({label:services[id].name,value:id}))]} onChange={id=>id && open(services[id].page)}/>}
         {published.length===1 ? <Button onClick={()=>openRun(published[0])}>Open Published Schedule · {services[published[0]].name} #{data.services[published[0]].published.id}</Button>
@@ -245,7 +265,8 @@ function QuickStart({data,service,facts,coverage,run,currentDraft,open,openRun,e
       <Button aria-expanded={!collapsed} onClick={toggle}>{collapsed?'Show setup':'Hide setup'}</Button>
     </div>
     {!collapsed && <>
-      <p>Work on one service at a time. You can schedule a subset of assigned stores without drawing boundaries.</p>
+      <p>Work on one service at a time. After saving, choose Next to continue or Return to Setup to check progress. You can schedule a subset of assigned stores without drawing boundaries.</p>
+      {layer==='bet' && <p>In Employees &amp; Teams, add active employees first. Open Teams to pair them for BET assignments.</p>}
       <div className="setup-shortcuts">{steps.map(([title,count,done,id,action,view],i)=>
         <div key={title} aria-current={i===next?'step':undefined}>
           <strong>{i+1}. {title}</strong>

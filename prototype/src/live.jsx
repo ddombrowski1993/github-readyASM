@@ -71,7 +71,16 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const [card, setCard] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <ToolPage group="dashboard" workspace={workspace}>
-    <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>Review current activity in this workspace.</p>{enabled('Stores') && <Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button>}</div></div>
+    <div className="hero daily-overview" id="daily-overview" tabIndex={-1}>
+      <div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1></div>
+      <div className="help-actions">
+        {enabled('View Schedule') && <Button variant="hero-button" icon={CalendarDays}
+          onClick={()=>navigate('View Schedule','',{today:true})}>Today’s schedule</Button>}
+        {enabled('Call-Off & PTO') && <Button variant="hero-button"
+          onClick={()=>navigate('Call-Off & PTO','',{view:'add'})}>Record absence</Button>}
+        {enabled('Stores') && <Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button>}
+      </div>
+    </div>
     {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button destination="Manager tools" navigate={navigate}>Compare managed areas</Button></div>}
     {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
     {data ? <>
@@ -576,7 +585,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const saved = message => {
     dirty.current = false
     setEdit(null)
-    setNotice(message || '')
+    setNotice(message || (employees ? 'Employee saved.' : 'Store saved.'))
     setRevision(value => value + 1)
   }
   return <><div className="page-title"><h1>{title}</h1></div>

@@ -1,15 +1,15 @@
 // Keys match navigation IDs. Optional lesson numbers resolve through trainingCatalog.
 export const pages = {
   'My Settings': ['Choose which modules you use across your workspaces. Your choices save automatically and never affect other accounts. An administrator can restrict availability for everyone.'],
-  dashboard: ['Check the selected workspace for upcoming work and gaps. Start with the period, then open a total to investigate its records.'],
-  'Getting Started': ['Set up a workspace in order. Check the progress indicators and start with the first unfinished step.', '01'],
+  dashboard: ['Check your workspace. Open today’s schedule or record an absence in Operations overview. Select a total to see the underlying records.'],
+  'Getting Started': ['Set up a workspace in order. Start with the first unfinished step. Save on each page, then use Next or return here to check progress.', '01'],
   Stores: ['Start with a store number and address or import your inventory. Coordinates place stores on maps, and classifications help determine which services apply.', '02'],
   Employees: ['Set up the people who perform field work. Start with active staff, check service responsibilities and base locations, then group Brand Enhancement staff into teams where needed. Employee records are separate from sign-in accounts.', '03'],
   'Areas & Maps': ['Choose a service, then review store locations and their owners. Preventive maintenance, Brand Enhancement and Calibration have independent assignments. Check the active layer before saving.', '04'],
   'PMT Monthly Scheduler': ['Plan preventive maintenance visits from current assignments. Check technician targets and release stores for this cycle, then review monthly routes before publishing.', '06'],
   'BET Scheduler': ['Plan Brand Enhancement visits for your teams. Check team coverage, select dates and review workloads and travel before publishing.', '07'],
   Calibration: ['Plan Calibration work for eligible stores. Review technician assignments and the scheduling period before generating a draft.', '08'],
-  'View Schedule': ['Find a saved schedule across services. Start with the service and run, then narrow the dates or staff before reviewing routes or downloading results.', '09'],
+  'View Schedule': ['Find a saved schedule across services. Choose Today, This week or This year, or enter custom dates. Keep dates across services to compare visits over the same period.', '09'],
   'Published schedules': ['Find operational schedules and earlier runs. Check the service, period and owner before sharing a schedule.', '09'],
   'Schedule reconciliation': ['Compare a saved PMT schedule with current store assignments. Select the run and check proposed moves, missing visits and conflicts before applying changes.', '10'],
   'Carryover & Backlog': ['Review unfinished work from previous periods. Match the schedule to the reporting period and verify open work before including it in another cycle. Missing reports alone cannot establish a missed visit.', '11'],

@@ -7,7 +7,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, CircleHelp, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Settings as SettingsIcon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
 import { Navigation, landing, modernPages, permitted, sidebarState } from './navigation'
-import Setup from './Setup'
+import Setup, {SetupBar} from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
@@ -70,7 +70,7 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page') === 'Manager Playbook' ? 'Help' : pageKey(params.get('page')),
-    guided:params.get('setup')==='1', playbook: params.get('page')==='Manager Playbook', workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
+    guided:params.get('setup')==='1' && (params.get('guideService') || true), playbook: params.get('page')==='Manager Playbook', workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
     report:Object.fromEntries(['director','rsm','asm','equipment','status','technician',
@@ -131,7 +131,7 @@ function Login({ enter, startupError }) {
 function PageHelp({page,role}) {
   const [open,setOpen]=useState(false)
   return <>
-    <Button icon={CircleHelp} onClick={()=>setOpen(true)}>Help on this page</Button>
+    <Button icon={CircleHelp} aria-label="Help on this page" onClick={()=>setOpen(true)}>Help<span className="toolbar-detail"> on this page</span></Button>
     {open && <Suspense fallback={<span role="status">Loading help…</span>}>
       <Help page={page} role={role} close={()=>setOpen(false)}/>
     </Suspense>}
@@ -254,7 +254,7 @@ function App() {
     if (page===target && !run && !context) { setMobile(false); return true }
     if (!mayLeavePage()) return false
     newEntry()
-    setGuided(page==='Getting Started' && !!context?.guided)
+    setGuided(page==='Getting Started' || guided ? context?.guided || false : false)
     setUndo(null)
     setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run),route:context?.route } : null)
@@ -287,7 +287,10 @@ function App() {
     if (manager) parameters.set('manager', manager)
     if (view && (!['import','add'].includes(view) || guided)) parameters.set('view', view)
     else if (page==='PMT Monthly Scheduler' && ['download','resume'].includes(context?.view)) parameters.set('view',context.view)
-    if (guided && enabled('Getting Started')) parameters.set('setup','1')
+    if (guided && enabled('Getting Started')) {
+      parameters.set('setup','1')
+      if (typeof guided==='string') parameters.set('guideService',guided)
+    }
     lastUrl.current = '/?' + parameters
     window.history.replaceState({index:historyIndex.current}, '', lastUrl.current)
   }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view, guided, entry, context?.view])
@@ -305,7 +308,7 @@ function App() {
       : requested.page && !permitted(current,requested.page) ? 'You do not have access to the requested page.'
       : requested.page && !modernPages.has(requested.page) && !['Module management','No modules'].includes(requested.page)
         ? 'This page is unavailable. Choose a page from navigation.' : '')
-    setGuided(allowed && requested.guided && current.modules['Getting Started'])
+    setGuided(allowed && current.modules['Getting Started'] && requested.guided)
     setScheduleLink(null)
     setDirectory(null)
     setDrilldown(allowed && requested.playbook ? {workspace:requested.workspace,playbook:true} : null)
@@ -521,7 +524,7 @@ function App() {
             }} />
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
-        {guided && enabled('Getting Started') && <div className="setup-return"><Button onClick={()=>navigate('Getting Started')}>Return to Setup</Button> Save changes on this page before returning.</div>}
+        {guided && enabled('Getting Started') && <SetupBar page={page} view={view} guide={guided} navigate={navigate}/>}
         <div className="legacy-toolbar">
           {page!=='Help' && enabled('Help') && <PageHelp page={page} role={session.user.role}/>}
           {view === 'managed' && session.user.role === 'Admin' &&

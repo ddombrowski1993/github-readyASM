@@ -249,8 +249,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
   const weeks = { start: dateText(monday), end: dateText(sunday) }
   const year = { start: today.getFullYear() + '-01-01', end: today.getFullYear() + '-12-31' }
   const [group, setGroup] = useState(initial?.group || 'all')
-  const [range, setRange] = useState(initial?.range || year)
-  const [keepDates, setKeepDates] = useState(Boolean(initial?.range))
+  const day = {start:dateText(today), end:dateText(today)}
+  const [range, setRange] = useState(initial?.range || (initial?.today ? day : year))
+  const [keepDates, setKeepDates] = useState(Boolean(initial?.range || initial?.today))
   const [filters, setFilters] = useState(initial?.agendaFilters || { status: '', employee: initial?.employee || '', team: initial?.team || '', problems: false, active: false })
   const [map, setMap] = useState(initial?.map || false)
   const [page, setPage] = useState(initial?.number || 1)
@@ -313,12 +314,16 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
       </div>
+      <div className="help-actions" role="group" aria-label="Agenda dates">
+        {Object.entries({Today:day, 'This week':weeks, 'This year':year}).map(([title,period])=>
+          <Button key={title} aria-pressed={range.start===period.start && range.end===period.end}
+            onClick={()=>{setRange(period);setPage(1)}}>{title}</Button>)}
+      </div>
       <AgendaControls key={group} title="agenda" group={group} review={review} onDraft={setDraftSearch}
         onChange={v => { setPage(1); setReview(v) }} />
       {unapplied && <p role="status">Apply or reset the agenda search before downloading this schedule.</p>}
       {!groupIsAll && <div className="filterbar" role="group" aria-label="Agenda week">
         <Button variant="secondary" onClick={() => selectWeek(-1)}>Previous week</Button>
-        <Button variant="secondary" onClick={() => selectWeek(0, weeks.start)}>This week</Button>
         <Button variant="secondary" onClick={() => selectWeek(1)}>Next week</Button>
       </div>}
       <div className="filterbar" role="group" aria-label="Related workflows">

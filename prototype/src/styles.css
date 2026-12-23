@@ -577,5 +577,34 @@ main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:
 .setup-shortcuts > div { display: grid; grid-template-rows: auto 1fr auto; gap: .65rem; padding: .85rem; border: 1px solid #8595ad66; border-radius: 8px }
 .setup-shortcuts [aria-current] { border-color: #149971 }
 .setup-shortcuts span { font-size: .87rem }
+.workspace-facts summary{cursor:pointer;color:var(--blue-text);font-weight:600}
+.workspace-facts .setup-facts{margin:10px 0}
+.setup-return{justify-content:space-between;border:1px solid var(--track);padding:6px 10px}
+.setup-return small{flex:1 1 140px;text-align:center}
+.daily-overview.hero{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-height:0;padding:20px 24px}
+.daily-overview.hero h1{margin:6px 0 0;font-size:clamp(25px,3vw,36px)}
+.daily-overview .help-actions,.daily-overview .hero-button{margin:0}
+.daily-overview .hero-button{white-space:normal;min-height:42px}
+.daily-overview .hero-button:hover{color:var(--ink)}
+.help-actions .button[aria-pressed=true]{background:var(--primary);color:white}
+@media(min-width:761px) and (min-height:620px){
+  .setup-return{position:sticky;top:4px;z-index:3;box-shadow:0 3px 8px #10243918}
+}
+@media(max-width:760px){
+  .content{padding-top:10px;gap:13px}
+  .legacy-toolbar{gap:4px}
+  .legacy-toolbar .button{font-size:13px;padding-inline:7px;gap:4px;min-height:40px}
+  .legacy-toolbar .toolbar-detail{display:none}
+  .legacy-toolbar small{order:1}
+  .daily-overview.hero{padding:15px}
+  .setup-return small{order:1;flex-basis:100%}
+  .setup-return .button{font-size:13px;flex:1;padding:6px}
+  .setup-home .button,.setup-home .select-control{font-size:13px;flex:1 1 auto}
+  .setup-home .help-actions{gap:6px}
+  .setup-home .panel-head{margin-bottom:8px}
+  .setup-gaps div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .setup-shortcuts>div{grid-template-columns:minmax(0,1fr) minmax(90px,40%);grid-template-rows:auto auto;align-items:center;gap:6px}
+  .setup-shortcuts .button{grid-column:2;grid-row:1/3;white-space:normal;min-height:44px}
+}
 .store-type-drop{display:grid;gap:8px;border:2px dashed var(--line);border-radius:12px;padding:14px;max-width:100%}
 .store-type-drop input{max-width:100%}

@@ -5,7 +5,7 @@
 - [x] Record the starting state. On December 22, 2026, the clean local `field-planner-2.0` and GitHub's branch both pointed to `72d32c2d2400965e7d0784c81aa5676a703dc817`.
 - [x] Build that revision in isolation and check navigation in Chromium.
 - [x] Created [the authorized GitHub checkpoint](https://github.com/ddombrowski1993/github-readyASM/tree/checkpoint/field-planner-ux-20261222-72d32c2) before implementation. Git ls-remote verified both references at the starting SHA.
-- [ ] Improve task discovery, guided setup and transitions between store import, staffing, assignments and schedules. Retain the detailed guide, service choices and explicit confirmation steps.
+- [x] Improve task discovery, guided setup and transitions between store import, staffing, assignments and schedules. Retain the detailed guide, service choices and explicit confirmation steps.
 - [ ] Review daily and specialist work, reporting, maps, manager and administration paths. Test with multiple roles, disabled modules and unsaved changes.
 - [ ] Repeat phone, tablet and desktop checks, compare workflow effort and verify saved records and exports.
 - [ ] Update help, list affected lessons, record limitations and verify incremental commits on the remote feature branch.
@@ -82,6 +82,10 @@ On the 390 px touch run, Help showed 42 video entries before the first written a
 
 - Sidebar and header now share task names, aliases and feature requirements. “Time off” opens the entry form directly. “Import stores” opens the workbook control. Header search rechecks availability before navigating. Written guides and video categories are reachable from the top of Help. The search, written guide and setup journey browser tests passed, including revocation during search, team and record navigation, guide selection and role restrictions. Existing lessons remain available.
 
+- Guided setup now remembers the service during handoffs and reloads. After saving, go straight from Stores to Employees & Teams, the correct assignment layer and its scheduler. The full guide and Return to Setup remain available. The three transitions took six clicks before and three after. No assignment preview, save, draft review or publication confirmation was skipped.
+- The setup journey browser test passed, including failed loads, reload, Calibration, dashboard shortcuts, browser history, draft cancellation and a stale workspace response. Both revised Lake District runs passed the same persisted counts, address, technician target, map selection, ownership, schedule months and full-team Excel checks described above. A slow external tile request interrupted the first revised export run. The repeatable test supplies a local neutral background tile to the server-side map renderer. It still generates the workbook with real calculations and map overlays. This does not test the external tile service.
+- Returning users can expand workspace counts on demand. Operations overview links to today's schedule and absence entry when available. View Schedule offers Today, This week and This year while preserving custom dates and existing service selection. The schedule view browser test passed.
+
 ## Tutorial review queue
 
-Lesson 01 explicitly returns to setup three times. Lessons 23 and 33 directly select employee filters. Check those instructions if the corresponding steps move. Compare the scope and overview locations in 20, 21, 30 and 31 and the scheduling controls in 06–09 with the eventual interface. Keep the existing files and detailed workflows available.
+Update lesson 01 to show the three direct Next buttons. Its existing return path still works. Demonstrate date presets in 09. Lessons 23 and 33 directly select employee filters. Check those instructions if the corresponding steps move. Compare the scope and overview locations in 20, 21, 30 and 31 and the scheduling controls in 06–09 with the eventual interface. Keep the existing files and detailed workflows available.

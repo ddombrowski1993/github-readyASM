@@ -26,8 +26,7 @@ const existing=process.env.JOURNEY==='established'
     await standard()
     await click('Import stores')
     await p.locator('[aria-label="Import results"] .stats').waitFor()
-    await click('Return to Setup')
-    await click('Open employees')
+    await click('Next · Employees & Teams')
     if(existing) {
       await p.getByRole('row').filter({hasText:'Maya Reed'}).getByRole('button',{name:'Edit',exact:true}).click()
     } else {
@@ -42,8 +41,8 @@ const existing=process.env.JOURNEY==='established'
     await standard()
     await click('Save employee')
     await button('Save employee').waitFor({state:'hidden'})
-    await click('Return to Setup')
-    await click('Open assignments')
+    await click('Next · PMT assignments')
+    assert.equal(await field('Assignment layer').inputValue(),'pmt')
     const marker=p.locator('[title="Store 4104"] .field-map-dot')
     await marker.waitFor()
     if(existing) {
@@ -55,8 +54,7 @@ const existing=process.env.JOURNEY==='established'
     await standard()
     const [assigned]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/map/assign')),click('Confirm and save assignments')])
     assert.equal(assigned.status(),200)
-    await click('Return to Setup')
-    await click('Create schedule')
+    await click('Next · PMT Scheduler')
     await field('Start month').fill('2027-01')
     await field('End month').fill('2027-02')
     assert(await field('Use saved technician targets').isChecked())
@@ -74,7 +72,9 @@ const existing=process.env.JOURNEY==='established'
     await field('Confirm publishing this cycle and archiving reviewed unfinished overlaps').check()
     await click('Publish new cycle')
     await click('Review and export saved plan')
-    const [file]=await Promise.all([p.waitForEvent('download'),p.getByRole('link',{name:/Full team Excel · Run/}).click()])
+    const workbook=p.getByRole('link',{name:/Full team Excel · Run/})
+    await workbook.waitFor()
+    const [file]=await Promise.all([p.waitForEvent('download',{timeout:90000}),workbook.click({timeout:90000})])
     await file.saveAs(process.env.JOURNEY_EXPORT)
     assert.deepEqual(errors,[])
   } finally {await browser.close()}

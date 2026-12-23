@@ -1,5 +1,5 @@
 """Opt-in, end-to-end acceptance tests. Requires the private browser fixture."""
-import os
+from io import BytesIO
 from pathlib import Path
 import openpyxl
 import pytest
@@ -11,6 +11,17 @@ from test_react_api_postgres import (
 @pytest.mark.parametrize("established", [False, True])
 def test_standard_schedule(api_environment, monkeypatch, private_postgres, established, tmp_path):
     assert private_postgres
+    # Keep projections, markers and the workbook real without fetching public map tiles.
+    try:
+        from staticmap import StaticMap
+    except ImportError:
+        pass  # The exporter has a fallback for installations without staticmap.
+    else:
+        from PIL import Image
+        tile = BytesIO()
+        Image.new("RGB", (256, 256), "#eef2f5").save(tile, format="PNG")
+        monkeypatch.setattr(StaticMap, "get", lambda self, url, **kwargs: (200, tile.getvalue()))
+
     with api_environment.begin() as conn:
         conn.exec_driver_sql("delete from fp_outside.stores")
         for kind in ("store", "employee"):
