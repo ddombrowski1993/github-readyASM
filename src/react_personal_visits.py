@@ -1,5 +1,5 @@
 """Private itineraries in a selected workspace. Only store check-ins enter Site Visits."""
-from datetime import time
+from datetime import datetime, time, timezone
 from io import BytesIO
 import json
 from uuid import UUID
@@ -328,6 +328,8 @@ def correct(session, actor, data):
     else:
         day, clock, notes = visit_fields(data)
         visit.visit_date, visit.comments = day, notes
+        # A time-only correction changes the side table. Advance the visit version too.
+        visit.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
         session.flush()
         session.execute(text("""
             update personal_checkins set local_time=:clock, visit_version=:version
@@ -414,6 +416,9 @@ def history(session, owner, params):
         select coalesce(sum(visits),0)::bigint as total, count(*) filter(where visits>0) as unique,
                count(*) filter(where active and visits=0) as missing from coverage
     """), args).mappings().one()
-    args["offset"] = (identifier(int(params.get("page", "1"))) - 1) * 25
+    page = params.get("page", "1")
+    if not page.isascii() or not page.isdigit() or len(page) > 9 or not int(page):
+        raise ValueError("Choose a valid page.")
+    args["offset"] = (int(page) - 1) * 25
     rows = session.execute(text(source + query + " limit 25 offset :offset"), args).mappings()
     return dict(metrics=dict(metrics), rows=[dict(row) for row in rows])

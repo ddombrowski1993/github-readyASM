@@ -119,7 +119,12 @@ def test_personal_route(personal, monkeypatch):
         assert get("personal?day=" + DAY)["places"][0]["place"] == HOME
         save("correct", correction)
         save("correct", dict(visit_id=recent["id"], visit_version=recent["updated_at"], day=DAY, time="11:00", notes="Fixed"))
-        assert get("history")["rows"][0]["local_time"] == "11:00:00"
+        fixed = get("history")["rows"][0]
+        assert fixed["local_time"] == "11:00:00"
+        time_only = dict(visit_id=fixed["id"], visit_version=fixed["updated_at"], day=DAY, time="11:05", notes="Fixed")
+        save("correct", time_only)
+        save("correct", dict(time_only, time="11:10"), 409)
+        assert get("history")["rows"][0]["local_time"] == "11:05:00"
         assert get(path)["stops"][0]["arrived"]
         assert get("personal?day=" + DAY)["routes"][0]["visited"] == 0
         with personal.connect() as conn:

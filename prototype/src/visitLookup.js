@@ -55,9 +55,18 @@ export function lookup(stores) {
       for (const line of raw.split(/[\n;|]+/).map(v=>v.trim()).filter(Boolean)) {
         // A pasted street, city, state and ZIP may span spreadsheet columns.
         if (matches(line).length) { add(line); continue }
-        for (const cell of line.split('\t').map(v=>v.trim()).filter(Boolean)) {
+        const cells = line.split('\t').map(v=>v.trim()).filter(Boolean)
+        for (let i=0;i<cells.length;i++) {
+          let cell = cells[i]
+          // Keep locality columns attached even when they conflict with a known street.
+          // A partial street match must never override the city supplied in the sheet.
+          if (/^\d+\s+\D/.test(cell) && cells[i+1] && /^[a-z]/i.test(cells[i+1]) && !matches(cells[i+1]).length) {
+            cell += ' '+cells[++i]
+            if (/^[a-z]{2}(?:\s+\d{5})?$/i.test(cells[i+1] || '')) cell += ' '+cells[++i]
+            if (/^\d{5}(-\d{4})?$/.test(cells[i+1] || '')) cell += ' '+cells[++i]
+          }
           if (matches(cell).length) { add(cell); continue }
-          if (/^(?:(?:store\s*)?#?\d+[\s,]*)+$/i.test(cell)) {
+          if (/^(?:store\s*)?#?\d+(?:[\s,]+(?:store\s*)?#?\d+)*,?$/i.test(cell)) {
             for (const num of cell.match(/\d+/g)) add(num)
             continue
           }
