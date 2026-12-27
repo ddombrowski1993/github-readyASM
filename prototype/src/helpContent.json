@@ -335,7 +335,10 @@
       "title": "Weather Outlook",
       "items": [
         {
-          "text": "With Weather and Stores enabled, choose **Check snowfall** to look up active stores across your selected area, including stores without BET assignments. National Weather Service forecasts use store coordinates. No extra anchors are needed."
+          "text": "With Weather and Stores enabled, choose **Snow outlook** and **Check snowfall**. This covers active stores across your selected area, including those without BET assignments. No extra anchors are needed."
+        },
+        {
+          "text": "Choose 24 hours, 48 hours or any number of days from 3 to 14. The default is 7 days. Changing the outlook refreshes the results. Compare **Next 24 hours** with full coverage. After the local forecast ends, regional model estimates can help you plan. Check again before dispatch."
         },
         {
           "text": "Yellow starts at 2 inches of new snow within 24 hours, orange at 3 inches and red at 4 inches. Each store counts once at its highest level. Choose **Trigger day** to see storms first expected to reach 2 inches by the end of a forecast period on that local date."

@@ -1,4 +1,4 @@
-"""Read-only store snowfall outlook for Weather. Cache only public NWS data."""
+"""Read-only store snowfall outlook for Weather. Cache only public forecasts."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -15,7 +15,6 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAY = timedelta(hours=24)
-WEEK = timedelta(days=7)
 _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="snow")
 _LOCKS = [Lock() for _ in range(64)]
 _retry_after = 0.0
@@ -77,15 +76,17 @@ def _period(text):
     return start, end
 
 
-def outlook(layer, now, zone):
+def outlook(layer, now, zone, days=7, extend=None):
     """Aggregate whole snowfall periods only. Never apportion a total across midnight."""
     unit = {"wmoUnit:mm": Decimal("25.4"), "wmoUnit:cm": Decimal("2.54"),
             "wmoUnit:in": Decimal(1)}[layer["uom"]]
-    intervals = []
+    until = now + days * DAY
+    intervals, last_period = [], now
     for record in layer["values"]:
         start, end = _period(record["validTime"])
-        if end <= now or start >= now + WEEK:
+        if end <= now or start >= until:
             continue
+        last_period = max(last_period, end)
         value = record["value"]
         if not isinstance(value, (float, int)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
             continue
@@ -95,8 +96,23 @@ def outlook(layer, now, zone):
     if not intervals:
         raise ValueError("No current snowfall forecast")
 
+    # A model may extend a usable local outlook. Never overwrite a local
+    # period, fill an internal gap or double-count an overlapping interval.
+    local_end = max(end for _, end, _ in intervals)
+    model_run = None
+    try_model = extend is not None and now + DAY <= local_end and last_period < until
+    if try_model:
+        model = extend()
+        if model:
+            run, periods = model
+            for start, end, millimeters in periods:
+                if last_period <= start < until:
+                    intervals.append((start, end, millimeters * unit / Decimal("25.4")))
+                    model_run = run
+
     events, window = [], []
     previous = None
+    boundary = False
     gaps = []
     for start, end, amount in sorted(intervals):
         if previous and start < previous:
@@ -104,7 +120,12 @@ def outlook(layer, now, zone):
         if start > (previous or now):
             gaps.append((previous or now, start))
             window.clear()
-        previous = end
+        previous = min(end, until)
+        if end > until:
+            # An amount is only known by the end of its period. Don't assign
+            # snowfall from beyond the selected outlook to an earlier hour.
+            boundary = bool(amount)
+            continue
         if not amount:
             continue
         window = [item for item in window if end - item[0] <= DAY]
@@ -137,14 +158,14 @@ def outlook(layer, now, zone):
             note += f" · {len(gaps)} gaps"
 
     # Compute local-day boundaries in the store's zone, including DST changes.
-    # A day is covered only if all its remaining hours have usable data.
+    # Require coverage of all hours inside the selected outlook for that day.
     midnight = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     covered_days = []
-    for i in range(8):
+    for i in range(days + 1):
         day = midnight + i * DAY
         start = max(now, day.astimezone(timezone.utc))
-        end = (day + DAY).astimezone(timezone.utc)
-        if end <= previous and not any(a < end and b > start for a, b in gaps):
+        end = min(until, (day + DAY).astimezone(timezone.utc))
+        if start < end <= previous and not any(a < end and b > start for a, b in gaps):
             covered_days.append(day.date().isoformat())
     alerts = []
     for event in events:
@@ -156,22 +177,29 @@ def outlook(layer, now, zone):
             "day": event["trigger"].astimezone(zone).date().isoformat(),
             "by": local(event["trigger"]), "order": event["trigger"].timestamp(),
             "start": local(event["start"]), "end": local(event["end"]),
+            "estimate": event["end"] > local_end,
         })
     return {
         "alerts": alerts, "partial": bool(note), "coverage_note": note, "next24": next24,
         "covered_days": covered_days, "through": local(previous),
         "through_day": (previous - timedelta(microseconds=1)).astimezone(zone).date().isoformat(),
         "end_time": previous.timestamp(),
+        "complete": previous >= until and not gaps, "boundary": boundary,
+        "nws_through": local(local_end) if model_run else None,
+        "model_run": local(model_run) if model_run else None,
+        "extension_missing": try_model and not model_run,
     }
 
 
-def _forecast(point, now):
+def _forecast(point, now, days=7):
+    from src import react_snow_model
+
     try:
         grid, zone, near, state = _cached("points/" + point, 86400)
         layer, updated, geometry = _cached(grid, 1800)
         if updated < now - DAY:
             return {"issue": "Forecast outdated"}
-        result = outlook(layer, now, zone)
+        result = outlook(layer, now, zone, days, lambda: react_snow_model.forecast(point, now))
         result.update(grid=grid, geometry=geometry, near=near, near_state=state)
         result["issued"] = updated.astimezone(zone).strftime("%b %d · %I:%M %p %Z")
         return result
@@ -186,7 +214,7 @@ def _point(store):
     return f"{lat:.4f},{lon:.4f}"
 
 
-async def snow_results(stores, unavailable):
+async def snow_results(stores, unavailable, days=7):
     """Send progress in small batches so the first alerts need not wait for the last store."""
     from src.weather import STATE_NAMES
 
@@ -208,12 +236,12 @@ async def snow_results(stores, unavailable):
             missing.append(dict(location, issue="Check store coordinates"))
     def line(**data):
         return json.dumps(data) + "\n"
-    yield line(total=len(stores), unavailable=unavailable, rows=missing, checked=now.isoformat())
+    yield line(total=len(stores), unavailable=unavailable, rows=missing, checked=now.isoformat(), days=days)
     loop = asyncio.get_running_loop()
     points = list(groups)
     for offset in range(0, len(points), 4):
         batch = points[offset:offset+4]
-        results = await asyncio.gather(*(loop.run_in_executor(_POOL, _forecast, point, now) for point in batch))
+        results = await asyncio.gather(*(loop.run_in_executor(_POOL, _forecast, point, now, days) for point in batch))
         yield line(rows=[dict(store, **result) for point, result in zip(batch, results)
                          for store in groups[point]])
     yield line(done=True)

@@ -2003,6 +2003,10 @@ def weather_forecast(request):
     else:
         raise ApiError(400, "Choose a valid weather scope.")
     snow = params.get("view") == "snow"
+    if snow:
+        days = params.get("days", "7")
+        if days not in {str(i) for i in range(1, 15)}:
+            raise ApiError(400, "Choose a snow outlook from 1 to 14 days.")
     stores, teams, unavailable = [], [], []
     for row in accounts:
         label = " ".join(filter(None, [row["first_name"], row["last_name"]])) or row["username"]
@@ -2028,7 +2032,7 @@ def weather_forecast(request):
     if snow:
         from starlette.responses import StreamingResponse
         from src.react_snow import snow_results
-        return StreamingResponse(snow_results(stores, unavailable), media_type="application/x-ndjson",
+        return StreamingResponse(snow_results(stores, unavailable, int(days)), media_type="application/x-ndjson",
                                  headers={"X-Accel-Buffering": "no"})
     try:
         teams = pd.concat(teams, ignore_index=True) if teams else pd.DataFrame()

@@ -186,7 +186,7 @@ export const panels = {
   'Manage published PMT schedules': ['To move one visit, select the technician and All months. Edit the store’s date or month and choose an unused stop number in the destination month. Review the proposed row before saving.', '42'],
   'Managed equipment performance': ['Uses the latest upload per scope for the selected date and cycle. Matching copies of an order count once and conflicting copies are excluded. Completion uses combined closed and eligible totals.', '34'],
   'Managed area comparison': ['Compare the included workspaces side by side. Each area contributes its own records, so check overlapping coverage before summing store counts.', '25'],
-  'Snow plow watch': ['Check active store coordinates across this scope. Yellow starts at 2 inches in 24 hours, orange at 3 and red at 4. Trigger day uses the end of the first forecast period reaching 2 inches for each storm, in local time. The color shows its peak. Forecasts are estimates. Check conditions at the lot.', '19'],
+  'Snow plow watch': ['Choose a snow outlook from 24 hours to 14 days. Yellow starts at 2 inches in any 24 hours, orange at 3 and red at 4. Trigger day shows when each storm first reaches 2 inches locally. The color shows its peak. Beyond local forecasts, use model estimates for planning. Check conditions at the lot.', '19'],
   'Weather outlook': ['Severity groups forecast risks for the selected places and dates. Check forecast coverage and any unavailable areas before moving work.', '19'],
   'Forecast warnings': ['Check which locations or dates are missing before interpreting a low count of weather alerts.', '19'],
   'Live Assignment Map': pages['Areas & Maps'],

@@ -38,5 +38,7 @@
 @media (max-width:760px){
   .snow-detail .map-controls>:has(.lucide-maximize2),.snow-detail .map-controls>:has(.lucide-minimize2) {order:-1}
   .snow-watch .panel-head .daily-actions {width:100%;gap:6px}
+  .snow-watch .panel-head .select-control {flex:1 1 100%}
+  .snow-watch .panel-head select {flex:1}
   .snow-watch .panel-head .daily-actions .button {padding-inline:6px}
 }

@@ -1,5 +1,6 @@
 """Exercise snowfall totals, public grid lookups and private Weather access."""
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import json
 import os
 from zoneinfo import ZoneInfo
@@ -10,6 +11,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from src import react_snow as snow
+from src import react_snow_model as model
 from test_react_api_postgres import api_environment, private_postgres, react_test_url, run_browser_workflow
 
 UTC = timezone.utc
@@ -84,6 +86,61 @@ def test_snow_local_day_across_dst(month, day, utc_hour, covered):
     assert (midnight.date().isoformat() in result["covered_days"]) == covered
 
 
+@pytest.mark.parametrize("days", range(1, 15))
+def test_snow_outlook_cutoffs(days):
+    values = [0] * 56
+    values[days*4-1] = 50.8
+    if days < 14:
+        values[days*4] = 101.6
+    result = snow.outlook(layer(START, values), START, UTC, days)
+    assert result["complete"] and result["alerts"][0]["level"] == "yellow"
+    assert result["alerts"][0]["order"] == (START + days * snow.DAY).timestamp()
+    # A forecast period crossing the cutoff must not turn into an early warning.
+    shifted = snow.outlook(layer(START, values), START-timedelta(minutes=1), UTC, days)
+    assert shifted["boundary"] and not shifted["alerts"]
+
+
+def test_snow_extension_uses_only_new_intervals():
+    def extended():
+        return START, [(START+timedelta(hours=i*6), START+timedelta(hours=(i+1)*6), Decimal(str(v)))
+                       for i,v in enumerate([150]*8 + [25.4, 0, 0, 0, 0, 0, 0, 0])]
+    local = layer(START, [0]*7 + [25.4])
+    result = snow.outlook(local, START, UTC, 4, extended)
+    assert result["complete"] and result["nws_through"] and result["model_run"]
+    alert, = result["alerts"]
+    assert alert["estimate"] and alert["level"] == "yellow"
+    unavailable = snow.outlook(local, START, UTC, 4, lambda: None)
+    assert unavailable["extension_missing"]
+    assert not unavailable["complete"] and not unavailable["partial"] and not unavailable["alerts"]
+    short = snow.outlook(layer(START,[0]), START, UTC, 4, lambda: pytest.fail("short local data"))
+    assert short["partial"] and not short["model_run"]
+
+
+def test_snow_grid_conversion_and_cache(monkeypatch):
+    calls = []
+    class PublicGrid:
+        def __getitem__(self, key):
+            assert key[:2] == (527,395)  # nearest 0.25 degree cell for Mentor
+            return [1.5, float("nan"), -1]
+    def fake_open(run):
+        calls.append(run)
+        return run, PublicGrid(), [(START, START+timedelta(hours=3))]*3
+    monkeypatch.setattr(model, "_open", fake_open)
+    monkeypatch.setattr(model, "_active", None)
+    monkeypatch.setattr(model, "_retry", None)
+    for _ in range(2):
+        run, intervals = model.forecast("41.6600,-81.3400", START)
+        assert run.hour == 0 and len(intervals) == 1 and intervals[0][-1] == Decimal("10.5")
+    assert len(calls) == 1
+    def offline(run):
+        calls.append(run)
+        raise OSError("No public model available")
+    monkeypatch.setattr(model, "_open", offline)
+    for _ in range(2):
+        assert model.forecast("41.6600,-81.3400", START+snow.DAY) is None
+    assert len(calls) == 2
+
+
 def test_snow_missing_stale_and_invalid_data(monkeypatch):
     def stale(path, seconds):
         if path.startswith("points/"):
@@ -115,11 +172,17 @@ def sample(api_environment, monkeypatch):
             raise OSError("Offline")
         x, y = -81.5, 41+idx/10
         geometry = {"type":"Polygon","coordinates":[[[x-.02,y-.02],[x+.02,y-.02],[x+.02,y+.02],[x-.02,y+.02],[x-.02,y-.02]]]}
-        totals = [0] * (28 if idx == 1 else 8)
+        totals = [0] * (29 if idx == 1 else 8)
         totals[16 if idx == 1 else 0] = [0, 50.8, 76.2, 101.6, 0][idx]
         return {"updateTime":now.isoformat(), "snowfallAmount":layer(now, totals)}, geometry
     snow._public_data.cache_clear()
     monkeypatch.setattr(snow, "_fetch", fetch)
+    def extended(point, checked):
+        if not point.startswith("41.1"):
+            return None
+        return now, [(now+timedelta(hours=6*i),now+timedelta(hours=6*(i+1)),Decimal(120 if i==49 else 0))
+                     for i in range(60)]
+    monkeypatch.setattr(model, "forecast", extended)
     from src import react_weather
     monkeypatch.setattr(react_weather,"weekly_weather_for_brand_areas",lambda teams:(pd.DataFrame(),[]))
     with api_environment.begin() as conn:
@@ -187,6 +250,8 @@ def test_snow_weather_scope(api_environment, sample):
         assert 'Private outside' not in str(rows)
         assert client.get(url+'&scope=managed').status_code==403
         assert client.get(url.replace('/3/','/4/')).status_code==403
+        for days in ('-1', '0', '15', '3.5', 'abc'):
+            assert client.get(url+'&days='+days).status_code==400
         login("manager")
         assert len(records(url+'&scope=managed'))==7
         assert len(sample)==11  # Only the failed forecast is fetched again.
