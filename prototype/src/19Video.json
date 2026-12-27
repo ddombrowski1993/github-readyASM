@@ -2,7 +2,7 @@
   "id": "19",
   "title": "Field Planner — Weather Dashboard",
   "description": "Check your stores for plow triggers on the snowfall heat map, then review team weather, daily risks and hourly forecasts.",
-  "duration": 174.583,
+  "duration": 204.875,
   "chapters": [
     {
       "title": "Set the forecast scope",
@@ -14,15 +14,15 @@
     },
     {
       "title": "Check team coverage",
-      "start": 73.333
+      "start": 103.625
     },
     {
       "title": "Find the risk",
-      "start": 104.167
+      "start": 134.458
     },
     {
       "title": "Check local conditions",
-      "start": 137.792
+      "start": 168.083
     }
   ]
 }

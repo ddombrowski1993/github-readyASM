@@ -4,7 +4,10 @@ Check your stores for plow triggers on the snowfall heat map, then review team w
 intro|Before sending a crew out, check which days and areas deserve a closer look. We'll use a practice forecast.
 open|Under Daily Operations, open Weather Outlook. Check the area at the top. Managers may also have a managed view.|reveal|~450|+b:Daily Operations|+b:Weather Outlook|?b:Check snowfall
 # Check lots for snow
+outlook|Snow outlook starts at seven days. For a closer look at the next two days, select forty eight hours.|?l:Snow outlook|=l:Snow outlook=>48 hours
 snow|Choose Check snowfall. This checks active store locations, even without a team assignment. You don't need extra anchors. These are practice amounts.|+b:Check snowfall|?r:5 stores at 2″ or more
+extended|You can look ahead up to fourteen days. Changing the outlook refreshes the results. Beyond the local forecast, use model estimates for planning and check again closer to the storm.|=l:Snow outlook=>14 days|?r:Full 14 days|?c:.snow-coverage
+coverage|Check how many stores have forecast coverage for the full period. A missing forecast means the risk is unknown. The headline counts stores reaching the plow threshold.|?c:.snow-coverage|?r:5 stores at 2″ or more
 threshold|Five stores reach two inches within twenty four hours. Yellow starts at two inches, orange at three, and red at four. Each store counts once at its highest level.|?c:.snow-bands|?c:.snow-cities
 when|Use Trigger day to focus on storms reaching two inches on a particular local date. The time shown is the end of a forecast period.|?l:Trigger day|?c:.snow-first
 heat|The shaded cells show forecast snow around store lots. Blank areas can be outside our coverage. Tap a pin for the address and timing.|map|+m:4103|?c:.leaflet-popup

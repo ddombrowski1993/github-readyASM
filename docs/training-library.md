@@ -29,7 +29,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 | [18 · Call-Off & PTO Management](../prototype/public/training/18.mp4) | Standard | 2:19 | 5.05 | [44](../prototype/public/training/18.vtt) | 0:00 Check the day · 0:25 Record and correct an absence · 1:00 Plan time off · 1:41 Review and download |
-| [19 · Weather Dashboard](../prototype/public/training/19.mp4) | Standard | 2:54 | 8.78 | [57](../prototype/public/training/19.vtt) | 0:00 Set the forecast scope · 0:15 Check lots for snow · 1:13 Check team coverage · 1:44 Find the risk · 2:17 Check local conditions |
+| [19 · Weather Dashboard](../prototype/public/training/19.mp4) | Standard | 3:24 | 9.41 | [66](../prototype/public/training/19.vtt) | 0:00 Set the forecast scope · 0:15 Check lots for snow · 1:43 Check team coverage · 2:14 Find the risk · 2:48 Check local conditions |
 | [24 · Site Visits](../prototype/public/training/24.mp4) | Standard | 5:29 | 15.54 | [102](../prototype/public/training/24.vtt) | 0:00 Plan my route · 1:29 Rethink a route · 2:01 Map and downloads · 2:21 Visit and adjust stops · 3:11 Quick Record Visit · 3:27 Review visit history · 3:47 Annual planning and appointments · 4:28 Record the visit |
 | [28 · Landscaping Management](../prototype/public/training/28.mp4) | Standard | 1:52 | 6.85 | [36](../prototype/public/training/28.vtt) | 0:00 Find vendor coverage · 0:45 Check the map · 1:08 Correct an assignment |
 | [35 · Follow-Ups](../prototype/public/training/35.mp4) | Standard | 1:45 | 3.58 | [34](../prototype/public/training/35.vtt) | 0:00 Log the issue · 0:56 Track open items · 1:24 Verify closure |
@@ -85,6 +85,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**46 videos** · 26 standard · 20 advanced · 2 h 5 min 20 s total · 345.83 MB of MP4 files · 190 chapters · 2,355 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 5 min 50 s total · 346.47 MB of MP4 files · 190 chapters · 2,364 captions.
 
 [Accuracy audit and production status](training-accuracy.md) · [Media verification data](training-review/media.csv) · [Recording instructions](../scripts/training/README.md)

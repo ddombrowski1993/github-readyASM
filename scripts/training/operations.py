@@ -102,7 +102,7 @@ def snow_example(conn, monkeypatch):
     from datetime import datetime, timedelta, timezone
     import json
     from sqlalchemy import text
-    from src import react_snow
+    from src import react_snow, react_snow_model
 
     rows = json.loads(Path(__file__).with_name('snow-example.json').read_text())
     start = datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
@@ -121,3 +121,9 @@ def snow_example(conn, monkeypatch):
                     "value":row['mm']/2 if i in (4,5) else 0} for i in range(29)]
         return {"values":records, "uom":"wmoUnit:mm"}, start, {"type":"Polygon","coordinates":[row['ring']]}
     monkeypatch.setattr(react_snow, "_cached", lookup)
+    # The practice storm falls in the first two days. Later practice periods
+    # stay dry so the same five lots can be followed across outlooks.
+    def extension(point, now):
+        return start, [(start+timedelta(hours=i*6), start+timedelta(hours=(i+1)*6), 0)
+                       for i in range(29, 60)]
+    monkeypatch.setattr(react_snow_model, "forecast", extension)
