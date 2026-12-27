@@ -5159,10 +5159,13 @@ def site_visit_options(request):
         params = request.query_params
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             owner = confirm_workspace_access(request, session, actor, slug)["id"]
-            require_personal_visits(session, schema)
             try:
                 if action == "brief":
+                    from src.personal_schema import ready
+                    if not ready(session, schema):
+                        return JSONResponse({"available": False})
                     return safe_json(personal.brief(session, owner, params.get("day")))
+                require_personal_visits(session, schema)
                 if action == "personal":
                     return safe_json(personal.overview(session, owner, params.get("day")))
                 if action == "route":

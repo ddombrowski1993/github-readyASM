@@ -438,3 +438,10 @@ def test_daily_brief_is_private(personal):
 
 def test_daily_browser(personal, monkeypatch):
     run_browser_workflow(monkeypatch, "daily.cjs")
+
+
+def test_daily_before_upgrade(api_environment):
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        assert client.get(BASE + "brief?day=" + DAY).json() == {"available": False}
+        assert client.get(BASE + "personal?day=" + DAY).status_code == 409

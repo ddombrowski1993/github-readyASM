@@ -24,6 +24,10 @@ export function DayRoute({workspace,onExpired}) {
   },[])
   const day=localNow().day
   const {data,error}=useResource('workspaces/'+workspace+'/site-visits/brief?day='+day+'&rev='+refresh,onExpired,true)
+  if(data?.available===false)return <section className="panel daily-route">
+    <p>Personal visits require a workspace upgrade. Annual planning is available.</p>
+    <Button onClick={()=>navigate('Site Visits')}>Open annual visits</Button>
+  </section>
   const next=data?.next
   const open=view=>navigate('Site Visits','',{view,day,id:view==='today'?next?.id:undefined})
   return <section className="panel daily-route">
