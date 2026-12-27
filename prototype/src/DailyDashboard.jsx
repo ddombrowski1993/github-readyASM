@@ -1,3 +1,5 @@
+import {PreferenceOwner,MapWorkspace} from './preferences'
+import {reportChoices,reportFilters,reportKey} from './reportChoices'
 import {dailyTasks} from './navigation'
 import React, {useContext,useState,useEffect} from 'react'
 import {ChevronDown, ChevronUp, Navigation, Route, SlidersHorizontal} from 'lucide-react'
@@ -164,6 +166,10 @@ export function Attention({data,setCard}) {
 
 export function DashboardLayout({items,toggle}) {
   const {prefs,pages,save,favorites,navigate}=useContext(Daily)
+  const owner=useContext(PreferenceOwner)
+  const {workspace}=useContext(MapWorkspace)
+  const report=pages.includes('Report generation') && prefs.quickReport &&
+    reportChoices(owner,reportKey(workspace)).find(r=>r.name===prefs.quickReport)
   const tasks=dailyTasks(pages)
   const pinned=tasks.filter(task=>Array.isArray(prefs.tasks) && prefs.tasks.includes(task.title))
   const [edit,setEdit]=useState(false)
@@ -178,6 +184,8 @@ export function DashboardLayout({items,toggle}) {
   }
   return <>
     <div className="daily-actions customize-day">
+      {report && <Button onClick={()=>navigate('Report generation','',{filters:reportFilters(report.settings)})}>
+        Report · {report.name}</Button>}
       {pinned.map(t=><Button key={t.title} onClick={()=>navigate(t.page,'',t.open())}>{t.title}</Button>)}
       {items.day && <Button onClick={toggle}>Field Mode</Button>}
       <Button icon={SlidersHorizontal} aria-expanded={edit} onClick={()=>setEdit(!edit)}>{edit?'Done customizing':'Customize dashboard'}</Button>
@@ -204,7 +212,7 @@ export function DashboardLayout({items,toggle}) {
           {tasks.filter(t=>!pinned.includes(t)).map(t=><option key={t.title}>{t.title}</option>)}
         </select></label>
         <div className="daily-actions">{pinned.map(t=><Button key={t.title} onClick={()=>save({tasks:pinned.filter(p=>p!==t).map(p=>p.title)})}>Remove {t.title}</Button>)}</div>
-        <Button onClick={()=>save({order:[],hidden:[],favorites:[],tasks:[],home:'dashboard'})}>Reset dashboard</Button></div>
+        <Button onClick={()=>save({order:[],hidden:[],favorites:[],tasks:[],quickReport:'',home:'dashboard'})}>Reset dashboard</Button></div>
       </div>
     </Panel>}
     {order.map(key=>!hidden.includes(key) && <React.Fragment key={key}>{items[key]}</React.Fragment>)}

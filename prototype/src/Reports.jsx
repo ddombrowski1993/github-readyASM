@@ -1,3 +1,4 @@
+import {reportKey,reportFilters} from './reportChoices'
 import ReportPresets from './ReportPresets'
 import {usePageState} from './everyday'
 import {SectionHint} from './ContextHelp'
@@ -75,10 +76,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
     .map(([key])=>readable(key)):[]
   const valid = data?.types.includes(form.type) && data.groups.includes(form.work_group) && !missing.length
   function apply(settings) {
-    const values={...initial,scope:form.scope}
-    for(const key of [...Object.keys(initial),'report_week','start','end']){
-      if(key!=='scope' && ['boolean','string'].includes(typeof settings[key])) values[key]=settings[key]
-    }
+    const values={...initial,...reportFilters(settings),scope:form.scope}
     setForm(values);setTemplate('Custom');setReport(null);setNotice('');setProblem('');setDetail(null)
   }
 
@@ -183,7 +181,7 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
-      <ReportPresets key={form.scope+':'+manager} storage={['reports',workspace,form.scope,manager||''].join('/')}
+      <ReportPresets key={form.scope+':'+manager} storage={reportKey(workspace,form.scope,manager)}
         {...{apply,form,valid}} busy={busy||pending||!!error}/>
       {!!missing.length && !pending && <p role="alert">Review unavailable filters · {missing.join(', ')}.
         <Button onClick={()=>{clearOptional();if(missing.includes('Range'))change('range','This Week')}}>Clear unavailable filters</Button></p>}
