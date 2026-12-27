@@ -1,32 +1,36 @@
 {
   "id": "24",
   "title": "Field Planner — Site Visits",
-  "description": "Plan a personal route, check off stops, log a walk-in and export visit history. Review annual coverage, reschedule an appointment and document an audit.",
-  "duration": 247.333,
+  "description": "Build a route on the map, review a workbook, download an itinerary, check off stops and record a walk-in. Review annual coverage, reschedule an appointment and document an audit.",
+  "duration": 284.167,
   "chapters": [
     {
       "title": "Plan my route",
       "start": 0.0
     },
     {
+      "title": "Map and downloads",
+      "start": 89.583
+    },
+    {
       "title": "Visit and adjust stops",
-      "start": 66.833
+      "start": 110.333
     },
     {
       "title": "Quick Record Visit",
-      "start": 110.958
+      "start": 145.833
     },
     {
       "title": "Review visit history",
-      "start": 127.25
+      "start": 162.125
     },
     {
       "title": "Annual planning and appointments",
-      "start": 146.792
+      "start": 181.667
     },
     {
       "title": "Record the visit",
-      "start": 186.167
+      "start": 223.0
     }
   ]
 }

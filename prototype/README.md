@@ -2,7 +2,7 @@
 
 The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints support limited, audited employee contact and store-name edits. React also shows published and historical PMT runs, downloadable schedule tables, route and territory overlays, uploaded Equipment Reporting summaries, the current Work Order Analytics register, and searchable Follow-Ups, Deferred Work Orders, Site Visits, and Call-Off/PTO registers. Equipment Reporting supports workbook validation and transactional snapshot import. The original Streamlit entry point remains independent.
 
-[Personal Site Visits](../docs/personal-site-visits.md) covers route planning, check-ins, corrections, privacy and the training video. Existing isolated workspaces need `database_migrations/react_personal_visits.sql` for these features.
+[Personal Site Visits](../docs/personal-site-visits.md) covers route planning, check-ins, corrections, privacy and the training video. For an existing workspace, run the [personal visits preflight](../deploy/RENDER.md#personal-site-visits-on-existing-workspaces) before release. New React workspaces receive the same tables during provisioning.
 
 ## Local integration setup
 

@@ -1,15 +1,19 @@
 Site Visits
-Plan a personal route, check off stops, log a walk-in and export visit history. Review annual coverage, reschedule an appointment and document an audit.
+Build a route on the map, review a workbook, download an itinerary, check off stops and record a walk-in. Review annual coverage, reschedule an appointment and document an audit.
 # Plan my route
 intro|Three stores today, a hotel tonight, and a possible extra stop. Let's plan the drive and keep an accurate record of our visits.
-open|Under Additional Tools, open Site Visits. Today's Visits opens your saved route for today. For a new trip, choose Plan My Route.|reveal|~500|+b:Additional Tools|+b:Site Visits|?h:Today's Visits|+b:Plan My Route
-stores|Enter store numbers together, or paste a list with each address on its own line. Confirm the store, city and area service manager before you travel.|#l:Store numbers or addresses=>4101, 4102|?c:.visit-row[draggable]
-findstore|You can also search by street. Choose the store that matches. Resolve ambiguous addresses and missing coordinates before saving.|#l:Search stores=>Demo Row|+b:Add 4103|?r:3 upcoming stops
-hotel|Choose Hotel for a temporary start. Check the address match or enter known coordinates. Your profile stays the same. Save the location only if you plan to reuse it.|>l:Start=>Hotel|#l:Start address=>Lake District Hotel|+t:Enter coordinates privately|#l:Start coordinates=>41.5, -81.7|+b:Use coordinates
-order|Return to the hotel, choose another finish, or end at the last stop. We'll use Furthest First to get the longest outbound leg done early.|?l:Finish|>l:Route preference=>Furthest First
+open|Under Additional Tools, open Site Visits. Plan Visits opens first for annual planning. For today's drive, choose Plan My Route.|reveal|~500|+b:Additional Tools|+b:Site Visits|?l:Visits per day|+b:Plan My Route
+inventory|The map shows stores in this workspace. Zoom in, or open full screen. Tap a gray store to add it, and check its address.|map|?b:Full screen|+m:4101|?r:1 upcoming stop
+stores|For a single store, enter its number or street address and choose Add. For a list, paste numbers together, or put each address on a new line.|#l:Store number or address=>4102|+b:Add|+t:Paste a list|?l:Store numbers or addresses|+t:Paste a list
+upload|For a longer list, upload an Excel or CSV file. Check the detected columns and review each result before adding stores.|+t:Upload Excel or CSV|@l:Route workbook=>Visit-Route.csv|?r:Detected
+review|The first store is already on our route. The last number and address disagree. Only the matched store will be added. The master inventory stays unchanged.|?r:Duplicate · 1|?r:Number / address mismatch · 1|+b:Add 1 matched store|+t:Upload Excel or CSV|?r:3 upcoming stops
+hotel|Enter a Starting Address and confirm the Census match, or use known coordinates. We'll use a temporary hotel for this trip. This leaves your profile unchanged.|?l:Starting Address|>l:Start=>Hotel|+t:Enter coordinates privately|#l:Starting coordinates=>41.5, -81.7|+b:Use coordinates
+order|Leave the ending address set to the start, enter another address, or finish at the last stop. Closest to Furthest takes you outward. We'll choose Furthest First to do the longest outbound leg early.|?l:Ending Address|>l:Route preference=>Closest to Furthest|>l:Route preference=>Furthest First
 route|Give the route a name and check the date. Generate and save it. The estimate uses straight lines and a planning speed.|+r:Route name, date|#l:Route name=>Lake morning|?l:Planned date|+b:Generate & save route|?h:Lake morning|?r:Straight-line estimates
-# Visit and adjust stops
+# Map and downloads
+exports|Download the itinerary as an Excel workbook or PDF. The HTML map opens in a browser. Keep these files private because they include your start and finish.|$a:Excel route|$a:PDF route|$b:HTML map
 map|Follow the numbered stops. The purple marker is our hotel. Use Navigate at the next stop for actual driving directions.|map|?c:.visit-stop.is-next a
+# Visit and adjust stops
 done|After your visit, check the box beside the store. For details or an existing appointment, open Notes and Time before checking in. Technician work stays unchanged.|?c:.visit-stop.is-next|+l:Visit Store 4102|?r:1 visited
 edit|Choose Edit route to change the rest of the day. Reverse the remaining stops or move them individually. Your completed visit stays in place.|+b:Edit route|?r:completed stops locked|+b:Reverse|+b:Save remaining route|?r:1 visited
 skip|If you can't make a stop, skip it. Recalculate the remaining drive from the last completed stop.|+c:.is-next [aria-label^="Skip Store"]|?r:1 skipped|+b:Recalculate remaining|?r:Remaining route recalculated
@@ -21,16 +25,16 @@ confirm|Check the local date and time. Notes are optional. Choose Mark visited a
 past|Visit History separates planned visits from walk-ins. To fix a mistake, choose Correct visit. You can change the time or undo the completion.|+b:Visit History|?r:Unplanned|+u:Correct visit|?b:Undo completion|+b:Cancel
 missing|Filter by city or date. Compare visited stores with those still due in the period. Export these results to Excel or PDF.|+t:Date and store filters|#l:City=>Cleveland|>l:Show=>Visited stores|?r:Last visit|>l:Show=>Not visited in period|$a:Excel|$a:PDF
 # Annual planning and appointments
-annual|Year plan shows coverage across your workspace. Find store 4101 and check its last visit and next appointment.|+b:Year plan|?h:Annual store visit coverage|#l:Find a store=>4101|+b:Search|?c:main table tbody tr
-plan|Clear the search. Plan visits works from the eligible list. The search you just used doesn't select a store for the planner.|+b:Clear search|+b:Plan visits|?l:Start date
+annual|Under Annual tools, choose Year plan to review coverage across the workspace. Find store 4101 and check its last visit and next appointment.|>l:Annual tools=>Year plan|?h:Annual store visit coverage|#l:Find a store=>4101|+b:Search|?c:main table tbody tr
+plan|Clear the search. Plan visits works from the eligible list. The search you just used doesn't select a store for the planner.|+b:Clear search|+b:Plan Visits|?l:Start date
 pace|Check the starting date and working days. We'll plan one visit per day for two days. Review the saved count.|%l:Visits per day=>1|%l:Work days to plan=>2|+b:Create visit plan|?r:Planned 2 site visits
-list|Open Visit list and check the proposed appointments. To change one, choose Reschedule on its row.|+b:Visit list|?c:main table tbody tr|+u:Reschedule store
+list|Open Visit list and check the proposed appointments. To change one, choose Reschedule on its row.|>l:Annual tools=>Visit list|?c:main table tbody tr|+u:Reschedule store
 move|Choose the revised date. Confirm the move and save. That preserves the existing notes and checklist.|%l:New scheduled date=>2027-01-20|+l:Move visit to 2027-01-20|+b:Save scheduled date|~550
 # Record the visit
-record|After visiting a location, choose Complete visit. Select its planned entry if you have one. For a separate walk in, use Unscheduled store.|+b:Complete visit|?l:Planned visit|=l:Unscheduled store=>4106
+record|After visiting a location, choose Complete visit. Select its planned entry if you have one. For a separate walk in, use Unscheduled store.|>l:Annual tools=>Complete visit|?l:Planned visit|=l:Unscheduled store=>4106
 date|Verify the actual visit date and select the type. We'll record a landscaping audit and mark the visit completed.|?l:Visit date|>l:Visit type=>Landscaping Audit|>l:Status=>Completed
 check|The audit found a problem with the grounds. Choose Needs Attention for landscaping and leave unrelated checks at Not Checked.|>l:Landscaping=>Needs Attention|?l:Equipment
 notes|Describe the observation and the next action separately. A note here doesn't confirm a repair or dispatch a vendor.|#l:Visit comments=>Debris near entrance|#l:Next action / follow-up needed=>Request cleanup
 save|Choose Save site visit. Look for confirmation before you leave this page.|+b:Save site visit|?t:Site visit saved.
-history|Return to Visit list and search by store number. Check the date and recorded findings against your notes.|+b:Visit list|#l:Find a visit=>4106|+b:Search|?c:main table tbody tr
+history|Return to Visit list and search by store number. Check the date and recorded findings against your notes.|>l:Annual tools=>Visit list|#l:Find a visit=>4106|+b:Search|?c:main table tbody tr
 report|Download the filtered history as a CSV file. Under Original files you can also choose Excel or PDF. Send the action to the responsible person and check back.|$a:CSV|+t:Original files|$a:PDF
