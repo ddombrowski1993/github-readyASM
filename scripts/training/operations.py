@@ -52,6 +52,8 @@ def populate(conn, n, engine, monkeypatch):
         orders()
     if n in (19,25):
         forecast(conn,monkeypatch)
+    if n == 19:
+        snow_example(conn, monkeypatch)
 
 
 def forecast(conn, monkeypatch):
@@ -94,3 +96,28 @@ def orders():
                           'Maintenance','Cooling' if i<3 else 'Lighting',f'2027-01-0{i}','Normal', tech if closed else None,
                           25+i*20 if closed else None,'Check fan' if i<3 else 'Replace lamp'])
         book.save(Path(os.environ['FILM'])/(name+'.xlsx'))
+
+def snow_example(conn, monkeypatch):
+    """Practice amounts on public NWS Cleveland forecast cells. Never request a live forecast."""
+    from datetime import datetime, timedelta, timezone
+    import json
+    from sqlalchemy import text
+    from src import react_snow
+
+    rows = json.loads(Path(__file__).with_name('snow-example.json').read_text())
+    start = datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
+    start -= timedelta(hours=start.hour % 6)
+    for row in rows:
+        conn.execute(text("""update stores set latitude=:lat, longitude=:lon, city=:city, zip=null,
+            assigned_brand_team_id=null, address='Practice lot ' || :store where store_number=:store"""), row)
+
+    def lookup(path, seconds):
+        if path.startswith('points/'):
+            row = next(r for r in rows if path == f"points/{r['lat']:.4f},{r['lon']:.4f}")
+            from zoneinfo import ZoneInfo
+            return f"gridpoints/CLE/{row['x']},{row['y']}", ZoneInfo("America/New_York"), row['city'], "OH"
+        row = next(r for r in rows if path == f"gridpoints/CLE/{r['x']},{r['y']}")
+        records = [{"validTime":(start+timedelta(hours=i*6)).isoformat()+"/PT6H",
+                    "value":row['mm']/2 if i in (4,5) else 0} for i in range(29)]
+        return {"values":records, "uom":"wmoUnit:mm"}, start, {"type":"Polygon","coordinates":[row['ring']]}
+    monkeypatch.setattr(react_snow, "_cached", lookup)

@@ -4,7 +4,15 @@
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**46 videos** · 26 standard · 20 advanced · 2 h 4 min 22 s total · 342.72 MB of MP4 files · 188 chapters · 2,336 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 5 min 20 s total · 345.83 MB of MP4 files · 190 chapters · 2,355 captions.
+
+## Snow plow watch and library review on 26 December
+
+[Lesson 19](../prototype/public/training/19.mp4) shows five fictional stores reaching the plow threshold in four cities. It covers the trigger day, city totals, the forecast heat map and store details, followed by the team forecast. Read [Checking stores for snow](snow-plow-watch.md) for the limits of these estimates. The revised lesson has 1,147 decoded frames, five chapters and 57 captions. Verification included audio alignment, visual review of each demonstration, accelerated desktop playback and emulated phone playback.
+
+Before that update, all 46 scripted walkthroughs ran against development commit `d12fadcb12c1` with isolated workspace data. Desktop and emulated touch checks covered playback, captions, chapters and role visibility. All training files matched the reviewed checksums. This checks the recorded actions and does not guarantee that every screen looks identical. Lesson 39 shows the earlier dashboard layout. For the current layout and Field Mode, see lesson 46.
+
+In lesson 23 the CSV button exports the first populated table, which contains a grouped count in this example. To get one row per visit, select **Schedule Detail** under **Report details** and choose **Excel** beside that table. The January practice run returned three visit rows in that file and the full workbook.
 
 ## Daily routine update on 26 December
 
@@ -74,7 +82,7 @@ Times below use the player’s minutes and seconds. The CSV contains measured du
 | [15 · Advanced PMT Scheduling](../prototype/public/training/15.mp4) | 2:52 | 2:52 | Retained | Changed draft targets, workdays and routing. Verified release capacity and a proposed transfer. The advanced controls still work with the new draft summary. |
 | [16 · Custom PMT Routes and Route Reversal](../prototype/public/training/16.mp4) | 2:22 | 2:22 | Retained | Reversed and restored a recommendation, built a custom sequence and checked the published order. The editor and confirmation remain available. |
 | [17 · Advanced Published Schedules and Exports](../prototype/public/training/17.mp4) | 2:16 | 2:16 | Retained | Reviewed a saved visit, revised the route, compared history and configured workbook columns. The original export sequence still applies. |
-| [19 · Weather Dashboard](../prototype/public/training/19.mp4) | 1:56 | 1:56 | Retained | Checked forecast scope, daily risk, weekday filters and the link to BET planning. The practice forecast is illustrative. |
+| [19 · Weather Dashboard](../prototype/public/training/19.mp4) | 1:56 | 2:54 | Updated | Added store snowfall thresholds, city counts and the map. Retained the team forecast and BET scheduling link. |
 | [20 · Equipment Reporting](../prototype/public/training/20.mp4) | 4:05 | 4:05 | Retained | Validated and imported an equipment snapshot, inspected technician totals, checked tickets against scheduled work and reviewed the export controls. |
 | [21 · Work Order Analytics](../prototype/public/training/21.mp4) | 2:27 | 2:27 | Retained | Validated a workbook, checked the workload totals, opened a ticket and exported filtered detail. Explorer and status controls still match. |
 | [22 · GPS Reporting and Technician Activity](../prototype/public/training/22.mp4) | 3:51 | 3:51 | Retained | Imported sample vehicle activity, checked location matches and repeat stops, reviewed a day and exported an individual report. |

@@ -1,8 +1,16 @@
 Weather Dashboard
-Find the highest risk day, inspect the local forecast and check the impact on outdoor team visits.
+Check your stores for plow triggers on the snowfall heat map, then review team weather, daily risks and hourly forecasts.
 # Set the forecast scope
 intro|Before sending a crew out, check which days and areas deserve a closer look. We'll use a practice forecast.
-open|Under Daily Operations, open Weather Outlook. Check the area at the top. Managers may also have a managed view.|reveal|~450|+b:Daily Operations|+b:Weather Outlook|?l:Area owner
+open|Under Daily Operations, open Weather Outlook. Check the area at the top. Managers may also have a managed view.|reveal|~450|+b:Daily Operations|+b:Weather Outlook|?b:Check snowfall
+# Check lots for snow
+snow|Choose Check snowfall. This checks active store locations, even without a team assignment. You don't need extra anchors. These are practice amounts.|+b:Check snowfall|?r:5 stores at 2″ or more
+threshold|Five stores reach two inches within twenty four hours. Yellow starts at two inches, orange at three, and red at four. Each store counts once at its highest level.|?c:.snow-bands|?c:.snow-cities
+when|Use Trigger day to focus on storms reaching two inches on a particular local date. The time shown is the end of a forecast period.|?l:Trigger day|?c:.snow-first
+heat|The shaded cells show forecast snow around store lots. Blank areas can be outside our coverage. Tap a pin for the address and timing.|map|+m:4103|?c:.leaflet-popup
+city|Choose Mentor. Both stores reach the trigger. Select red to see just the lot expecting at least four inches.|+b:Mentor, OH · 2 of 2|?c:.snow-bands|+c:.snow-bands button:has-text("4″ or more")|?r:Mentor, OH · 1 store shown|map
+lot|Check the forecast window and store number. Verify conditions before calling the plow contractor. Review missing forecasts separately.|?c:.snow-list article|+b:Hide results
+# Check team coverage
 area|Choose the Lakeside territory. Check the city and state. The forecast represents a location in that territory, so conditions at individual stores can vary.|=l:Territory=>Lakeside|?l:City|?l:State
 levels|Start with all four levels selected. Severe marks major weather. High concern also deserves prompt review before committing to the route.|?c:[aria-label="Weather severity filters"]|?c:.stats-grid
 risk|Possible concern suggests watching for changes. Low concern indicates less risk in this forecast. It doesn't guarantee safe travel.|?t:Possible concern|?t:Low concern

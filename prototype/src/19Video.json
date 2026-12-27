@@ -1,20 +1,28 @@
 {
   "id": "19",
   "title": "Field Planner — Weather Dashboard",
-  "description": "Find the highest risk day, inspect the local forecast and check the impact on outdoor team visits.",
-  "duration": 116.75,
+  "description": "Check your stores for plow triggers on the snowfall heat map, then review team weather, daily risks and hourly forecasts.",
+  "duration": 174.583,
   "chapters": [
     {
       "title": "Set the forecast scope",
       "start": 0.0
     },
     {
+      "title": "Check lots for snow",
+      "start": 15.5
+    },
+    {
+      "title": "Check team coverage",
+      "start": 73.333
+    },
+    {
       "title": "Find the risk",
-      "start": 46.333
+      "start": 104.167
     },
     {
       "title": "Check local conditions",
-      "start": 79.958
+      "start": 137.792
     }
   ]
 }
