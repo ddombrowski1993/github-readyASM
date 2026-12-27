@@ -420,3 +420,21 @@ def test_private_road_estimates_survive_reload_and_export(personal, monkeypatch)
         pdf = PdfReader(BytesIO(client.get(download + "pdf").content))
         assert "OSRM" in pdf.pages[0].extract_text()
         assert len(calls) == 1
+
+
+def test_daily_brief_is_private(personal):
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        store = client.get(BASE + "personal?day=" + DAY).json()["stores"][0]
+        route = dict(name="Private trip", day=DAY, start=HOME, stops=[store], mode="recommended")
+        assert client.post(BASE + "route", json=route).is_success
+        response = client.get(BASE + "brief?day=" + DAY)
+        assert response.json()["next"]["stop"]["store_number"] == "101"
+        assert HOME["address"] not in response.text
+        assert not client.get(BASE + "brief?day=2025-12-01").json()["next"]
+        login(client, "manager")
+        assert not client.get(BASE + "brief?day=" + DAY).json()["next"]
+
+
+def test_daily_browser(personal, monkeypatch):
+    run_browser_workflow(monkeypatch, "daily.cjs")

@@ -149,10 +149,11 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
       </div>
       {alert}
       {importNotice}
-      {(gaps.length>0 || draft?.unfinished>0) && <div className="setup-gaps"><strong>Needs Attention</strong>
+      {(gaps.length>0 || draft?.unfinished>0) && <details open={!!draft?.unfinished} className="workspace-facts">
+        <summary>Assignment checks · {gaps.length} services with gaps</summary><div className="setup-gaps">
         {draft?.unfinished>0 && <p>PMT · {draft.unfinished} unfinished custom routes. Resume the draft before publishing.</p>}
         {gaps.map(id=><div key={id}><Button onClick={()=>navigate(maps,'',{layer:id})}>{services[id].name} coverage</Button> <span>{attention(data.services[id].coverage)}</span></div>)}
-      </div>}
+      </div></details>}
     </Panel>
   }
   const coverage=facts?.coverage

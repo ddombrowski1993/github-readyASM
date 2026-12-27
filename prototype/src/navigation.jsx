@@ -1,5 +1,7 @@
 import React, {useState} from 'react'
 import {Activity, BarChart3, CalendarDays, ChevronDown, CircleHelp, CloudSun, Compass, FileBarChart, LayoutDashboard, Map, Search, Shield, Store, Users} from 'lucide-react'
+import {Daily} from './everyday'
+import {localNow} from './visitLookup'
 import {label} from './availability'
 import {preference, remember} from './preferences'
 
@@ -90,7 +92,33 @@ export function pageMatches(page,value,session,modules){
     relatedPages.some(([id,terms,requires])=>id===page && terms.includes(term) && requires.every(key=>modules[key]))
 }
 // Both search surfaces use the same routes and check optional features.
+function taskContext(view) {
+  const today=localNow().day
+  if(view==='tomorrow') {
+    const day=new Date(Date.parse(today)+86400000).toISOString().slice(0,10)
+    return {range:{start:day,end:day}}
+  }
+  if(view==='off') return {start:today,end:today}
+  if(view==='missing') return {view:'history',missing:true}
+  if(view==='overdue') return {filters:{overdue:'true'}}
+  if(view==='claims') return {claims:true}
+  if(view==='unassigned') return {layer:'pmt'}
+  return {view}
+}
 const shortcuts = [
+  ['Site Visits','Plan My Route','planner','plan route create personal route'],
+  ['Site Visits','Quick Record Visit','quick','record visit check in unplanned visit'],
+  ['Site Visits',"Today's Visits",'today','today visits my route resume route'],
+  ['Site Visits','My saved routes','saved','personal routes'],
+  ['Site Visits','Visit history','history','recent visits'],
+  ['Site Visits','Stores I haven’t visited','missing','unvisited stores stores not visited stores i have not visited'],
+  ['Follow-Ups','Overdue follow-ups','overdue','late tasks past due follow ups'],
+  ['Follow-Ups','Create follow-up','add','add follow up new follow up'],
+  ['View Schedule',"Tomorrow’s schedule",'tomorrow','tomorrow schedule'],
+  ['Call-Off & PTO','Who is off today','off','who s off today attendance today'],
+  ['Areas & Maps','Unassigned stores · PMT','unassigned'],
+  ['Report generation','Leadership report',null,'weekly report executive summary'],
+  ['equipment','Remaining PMs','incomplete','pms left unfinished pms'],
   ['Stores','ASM Ownership','ownership'],
   ['Stores','Upload stores','import','import stores import store list'],
   ['Stores','Add store','add','new store'],
@@ -114,6 +142,10 @@ const shortcuts = [
   ['Deferred Work Orders','Upload work orders','import','import deferred work orders'],
   ['Manager tools','Claim or release accounts','claims'],
 ]
+export function dailyTasks(pages) {
+  return shortcuts.filter(([page,,,,feature])=>pages.includes(page) && !feature)
+    .map(([page,title,view])=>({page,title,open:()=>taskContext(view)}))
+}
 export function matchingTools(value,session,modules=session.modules) {
   const term=taskPhrase(value)
   if(!term) return []
@@ -121,10 +153,11 @@ export function matchingTools(value,session,modules=session.modules) {
     modules[page] && permitted(session,page) && (!feature || modules[feature]) &&
     (normalize(title).includes(term) || other?.includes(term)))
     .map(([page,title,view])=>({page,title,kind:view==='support'?'Page':'Task',
-      context:view==='claims'?{claims:true}:{view}}))
+      context:taskContext(view)}))
 }
 export function Navigation({session,page,navigate,expanded,toggleGroup,compact}) {
   const [query,setQuery] = useState('')
+  const {favorites}=React.useContext(Daily)
   const visible = visibleGroups(session)
   const search = normalize(query)
   function go(id,context) {
@@ -141,6 +174,9 @@ export function Navigation({session,page,navigate,expanded,toggleGroup,compact})
         onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{
           if(event.key==='Escape' && query){event.stopPropagation();setQuery('')}
         }}/></label>}
+    {!search && !compact && favorites.length>0 && <><p className="nav-label">Favorites</p>
+      {favorites.map(id=><button className="nav-link" key={id} aria-label={'Favorite · '+label(id)} onClick={()=>go(id)}>
+        <span>★</span>{label(id)}</button>)}</>}
     {search && !compact ? <>
       <p className="nav-label">Pages and tools</p>
       {recoveryHint(search) && <p role="status">{recoveryHint(search)}</p>}

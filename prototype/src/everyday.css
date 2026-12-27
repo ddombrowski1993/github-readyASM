@@ -1,0 +1,29 @@
+button.return-to{display:inline-flex;align-items:center;gap:5px;border:0;border-radius:8px;background:transparent;font-weight:600;color:var(--muted);padding:6px 8px;min-height:36px}
+button.return-to:hover,button.return-to[aria-pressed=true]{background:var(--mint-bg);color:var(--mint-text)}
+.daily-actions,.daily-route,.daily-choice,.issue-action,.day-attention{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.daily-route,.day-attention{justify-content:space-between;gap:16px}
+.daily-route.panel{border-inline-start:4px solid var(--primary)}
+.day-text{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}
+.day-text h2 small{margin-left:6px;letter-spacing:0;font-weight:500}
+.day-text p,.day-text h2 small{color:var(--muted)}
+.daily-route .button,.daily-actions .button{white-space:normal;min-height:42px}
+.day-attention .daily-actions{flex:1}
+.issue-action{border:none;border-radius:9px;background:var(--base);padding:7px 11px;font-size:13px;font-weight:650;text-align:left;min-height:41px}
+.issue-action:hover{background:var(--hover)}
+.issue-action b{border-radius:6px;padding:3px 7px;color:var(--orange-text);background:var(--orange-bg)}
+.customize-day{justify-content:flex-end}
+.customize-day .button{min-height:32px;font-size:13px;color:var(--muted)}
+.daily-settings{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.daily-settings>div{display:flex;flex-direction:column;gap:10px;min-width:0}
+.daily-settings label{display:grid;gap:6px;font-weight:600;min-width:0}
+.daily-settings select{width:100%;min-width:0;min-height:42px}
+.daily-choice{flex-wrap:nowrap}
+.daily-choice label{display:flex;align-items:center;flex:1}
+.daily-choice input{width:18px;height:18px}
+@media(max-width:760px){
+  .daily-settings{grid-template-columns:minmax(0,1fr)}
+  .daily-route .daily-actions,.day-attention .daily-actions{width:100%;flex:auto}
+  .daily-actions .button,.issue-action{flex:1 1 125px;min-height:46px}
+  .customize-day .button{flex:0 1 auto;min-height:40px}
+  button.return-to{min-height:42px}
+}

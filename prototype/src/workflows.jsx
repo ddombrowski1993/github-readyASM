@@ -1,3 +1,4 @@
+import {usePageState} from './everyday'
 import {storeTypes,typeCodes} from './storeTypes'
 import {useBetHomes} from './BetHomes'
 import BetDestination from './BetDestination'
@@ -3297,11 +3298,13 @@ const operationPages = {
 
 export function OperationsRegister({ workspace, register, role, onExpired, initial, rememberView }) {
   const config = operationPages[register]
-  const [text, setText, query] = useSearch()
-  const [page, setPage] = useState(1)
+  const [lastSearch,rememberSearch]=usePageState('registerSearch',initial?.query || '')
+  const [text, setText, query] = useSearch(lastSearch)
+  React.useLayoutEffect(()=>rememberSearch(text),[text])
+  const [page, setPage] = usePageState('registerPage',1)
   const sorting = useReportOrder(setPage)
   const [selected, setSelected] = useState(null)
-  const [editing, setEditing] = useState(register === 'deferred' && initial?.view === 'add' ? 'new' : null)
+  const [editing, setEditing] = useState(initial?.view === 'add' ? 'new' : null)
   const [collapsed, setCollapsed] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [uploadPending, setUploadPending] = useState(false)
@@ -3332,7 +3335,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const [attachmentRevision, setAttachmentRevision] = useState(0)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
-  const [queue, setQueue] = useState('all')
+  const [queue, setQueue] = usePageState('registerQueue','all')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [deferredView, setDeferredView] = useState(register === 'deferred' &&
     ['scheduled','available','assign','completed','import','reports'].includes(initial?.view) ? initial.view : '')
@@ -3341,7 +3344,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     else if (register === 'deferred') rememberView?.(editing === 'new' && !collapsed ? 'add' : deferredView)
     else rememberView?.('')
   }, [register, managed, editing, collapsed, deferredView, rememberView])
-  const [filters, setFilters] = useState({})
+  const [filters, setFilters] = usePageState('registerFilters',initial?.filters || {})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })
   if (sorting.order) params.set('order', sorting.order)

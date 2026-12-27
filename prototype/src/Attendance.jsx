@@ -1,3 +1,4 @@
+import {usePageState} from './everyday'
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { useEffect, useState } from 'react'
 import { CalendarDays, Download, Plus } from 'lucide-react'
@@ -56,7 +57,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
   const [tab, setTab] = useState(initial?.managed && ['Manager', 'Admin'].includes(role)
     ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
   const [calendar, setCalendar] = useState(false)
-  const [filters, setFilters] = useState(() => !initial?.managed && initial?.start && initial?.end
+  const [filters, setFilters] = usePageState('attendance',() => !initial?.managed && initial?.start && initial?.end
     ? {...initialFilters(),start:initial.start,end:initial.end} : initialFilters())
   const [managedRange, setManagedRange] = useState(() => initial?.managed && initial?.start && initial?.end
     ? {start:initial.start,end:initial.end} : undefined)

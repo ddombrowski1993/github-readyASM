@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react'
+import {usePageState} from './everyday'
 import {CalendarCheck, Check, CirclePlus, History, Navigation, Route, BookMarked} from 'lucide-react'
 import {useVisitFocus} from './VisitMap'
 import {Button, Panel, Progress, SavedNotice} from './ui'
@@ -146,8 +147,8 @@ function RouteDay({route, data, save, dirty, change, base}) {
   </Panel>
 }
 
-function HistoryView({base, revision, onExpired, data, save, dirty}) {
-  const [filters, filter] = useState({scope:'mine',view:'visits',page:1})
+function HistoryView({context,base, revision, onExpired, data, save, dirty}) {
+  const [filters, filter] = usePageState('history',{scope:'mine',view:context.missing?'missing':'visits',store:context.storeNumber || '',page:1})
   const [edit, select] = useState(null)
   const url = base+'/history?'+new URLSearchParams({...filters,revision})
   const {data:report,error} = useResource(url,onExpired)
@@ -235,7 +236,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
     {tab==='quick' && <Panel title="Quick Record Visit" subtitle="Choose a store and confirm the visit. No route required.">
       {quick?<VisitEntry {...props} row={quick} close={()=>choose(null)}/>:<StoreSearch data={data} quick select={choose}/>}
     </Panel>}
-    {tab==='history' && <HistoryView {...props} {...{revision,onExpired}}/>}
+    {tab==='history' && <HistoryView context={context} {...props} {...{revision,onExpired}}/>}
     {tab==='today' && <div className="visit-actions">
       <label>Activity date<input type="date" value={day} onChange={e=>{if(e.target.value) change('today',{day:e.target.value})}}/></label>
       {day!==today && <Button onClick={()=>change('today')}>Back to today</Button>}

@@ -1,6 +1,7 @@
 import {ToolPage, ToolAction} from './ToolExports'
 import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import React, { useEffect, useState } from 'react'
+import {usePageState} from './everyday'
 import PersonalVisits, {personalTabs} from './PersonalVisits'
 import { Download, MapPin, CalendarDays } from 'lucide-react'
 import { Pending, post, useResource } from './live'
@@ -18,13 +19,15 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
     : ['year','plan','complete','list',...Object.keys(personalTabs)].includes(initial?.view) ? initial.view : 'plan')
   const [dirtyPersonal, dirty] = useState(false)
   const [busy, lock] = useState(false)
-  const [context, setContext] = useState({})
+  const [selection,setSelection]=usePageState('visitSelection',initial || {})
+  const [context, setContext] = useState(selection)
   function change(next, detail={}) {
     if (dirtyPersonal && !window.confirm('Discard unsaved visit changes?')) return
     go(next,detail)
   }
   function go(next, detail={}) {
     dirty(false)
+    setSelection({id:detail.id,day:detail.day})
     setContext(detail)
     setTab(next)
   }

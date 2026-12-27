@@ -59,6 +59,35 @@ def inventory(session, ids=None):
     return rows
 
 
+def brief(session, owner, day):
+    """Only today's next stop. Keep home, endpoints and notes off the dashboard."""
+    args = {"owner": owner, "day": parse_date(day)}
+    rows = session.execute(text("""
+        select id, name, version, plan->'stops' as stops
+        from personal_routes where owner_id=:owner and day=:day
+        order by updated_at desc, id desc
+    """), args).mappings()
+    remaining = visited = planned = 0
+    upcoming = None
+    for route in rows:
+        for index, stop in enumerate(route["stops"]):
+            if stop.get("skipped"):
+                continue
+            if "store_id" in stop:
+                planned += 1
+                visited += int("visit_id" in stop)
+            if not finished(stop):
+                remaining += 1
+                if not upcoming:
+                    upcoming = dict(id=route["id"], version=route["version"], name=route["name"],
+                                    index=index, stop=stop)
+    recorded = session.scalar(text("""
+        select count(*) from personal_checkins c join site_visits v on v.id=c.visit_id
+        where c.owner_id=:owner and v.visit_date=:day and v.status='Completed'
+    """), args)
+    return dict(next=upcoming, planned=planned, visited=visited, remaining=remaining, recorded=recorded)
+
+
 def overview(session, owner, day):
     asm = session.scalar(text("""
         select coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),username)

@@ -5154,13 +5154,15 @@ def site_visit_options(request):
 
     actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action in {"personal", "route", "history"}:
+    if action in {"personal", "route", "history", "brief"}:
         from src import react_personal_visits as personal
         params = request.query_params
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             owner = confirm_workspace_access(request, session, actor, slug)["id"]
             require_personal_visits(session, schema)
             try:
+                if action == "brief":
+                    return safe_json(personal.brief(session, owner, params.get("day")))
                 if action == "personal":
                     return safe_json(personal.overview(session, owner, params.get("day")))
                 if action == "route":

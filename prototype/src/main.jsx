@@ -1,3 +1,4 @@
+import {DailyProvider, PageLinks, PageMemory, savedHome} from './everyday'
 import {HelpScope, PageHint} from './ContextHelp'
 import FieldSearch from './FieldSearch'
 import { ServiceDrafts } from './ServiceDrafts'
@@ -152,6 +153,7 @@ function PageHelp({page,role}) {
   </>
 }
 
+const availablePages=session=>[...modernPages].filter(id=>session.modules[id]===true && permitted(session,id))
 function App() {
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -184,9 +186,13 @@ function App() {
   const [accessIssue,setAccessIssue] = useState('')
   const lastUrl = React.useRef('')
   const historyIndex = React.useRef(entry)
+  const trail = React.useRef(new Map())
   const viewHistory = React.useRef(new Map())
   const keepDirectory = useCallback(value=>viewHistory.current.set(entry,value),[entry])
   function newEntry() {
+    for (const id of trail.current.keys()) {
+      if (id>historyIndex.current || id<historyIndex.current-50) trail.current.delete(id)
+    }
     // A new departure from reporting supersedes the previous map drill-down.
     if (page === 'equipment') viewHistory.current.delete(historyIndex.current)
     for (const id of viewHistory.current.keys()) {
@@ -275,7 +281,7 @@ function App() {
     if (page !== target) setExpanded(sidebarState(session.user.id, target, {page, expanded}))
     setPage(target)
     setMobile(false)
-    window.scrollTo({ top: 0 })
+
     return true
   }
   useEffect(() => {
@@ -308,7 +314,7 @@ function App() {
     lastUrl.current = '/?' + parameters
     window.history.replaceState({index:historyIndex.current}, '', lastUrl.current)
   }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view, guided, entry, context?.view])
-  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); viewHistory.current.clear(); setDirectory(null); setGuided(false); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
+  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); viewHistory.current.clear(); trail.current.clear(); setDirectory(null); setGuided(false); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
   const restore = useCallback(current => {
     const requested = browserSelection()
     if(!requested.workspace && current.workspaces.some(row=>row.id===String(current.user.id))) {
@@ -411,8 +417,9 @@ function App() {
         } : undefined})
     }
     setSession(current)
-    const destination = requested.page === 'Module management' && current.user.role === 'Admin' ? requested.page
-      : permitted(current,requested.page) && modernPages.has(requested.page) && requested.page !== 'dashboard' ? requested.page : landing(current)
+    const home=allowed && !requested.page && savedHome(current,requested.workspace,availablePages(current))
+    const destination = home || (requested.page === 'Module management' && current.user.role === 'Admin' ? requested.page
+      : permitted(current,requested.page) && modernPages.has(requested.page) && requested.page !== 'dashboard' ? requested.page : landing(current))
     setExpanded(sidebarState(current.user.id, destination))
     setPage(destination)
     setStartupError('')
@@ -483,7 +490,8 @@ function App() {
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
   const title = moduleLabel(page)
-  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><MapWorkspace.Provider value={{workspace,onExpired:expire}}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
+  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><MapWorkspace.Provider value={{workspace,onExpired:expire}}>
+    <DailyProvider owner={session.user.id} workspace={workspace} pages={availablePages(session)} navigate={navigate}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
     {mobile && <div className="mobile-overlay" aria-hidden="true" onClick={() => setMobile(false)} />}
     <aside className="sidebar" ref={sidebar} id="main-sidebar" role={mobile ? 'dialog' : undefined}
       aria-modal={mobile || undefined} aria-label="Workspace navigation" onKeyDown={mobile ? drawerKey : undefined}>
@@ -521,6 +529,7 @@ function App() {
         <Button icon={SettingsIcon} onClick={()=>{setProfile(false);navigate('My Settings')}}>Manage my modules</Button>
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
+      <PageMemory key={entry+':'+workspace+':'+page} trail={trail.current} entry={entry} page={page} workspace={workspace}>
       <main className="content" key={entry+':'+restored?.revision}>
         <HelpScope page={standalone || (page==='Admin controls' && unavailable) ? 'Module management' : page} role={session.user.role}>
         {accessIssue && <p role="alert" className="panel">{accessIssue}</p>}
@@ -542,6 +551,7 @@ function App() {
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         {guided && enabled('Getting Started') && <SetupBar page={page} view={view} guide={guided} navigate={navigate}/>}
         <div className="legacy-toolbar">
+          <PageLinks page={page} previous={trail.current.get(entry-1)?.workspace===workspace?trail.current.get(entry-1).page:null}/>
           {page!=='Help' && enabled('Help') && <PageHelp page={page} role={session.user.role}/>}
           {page!=='Help' && <PageHint/>}
           {view === 'managed' && session.user.role === 'Admin' &&
@@ -573,10 +583,13 @@ function App() {
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
           <AccountProfile own={workspace === String(session.user.id)} key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
-        {enabled('Getting Started') && ['dashboard','Getting Started'].includes(page) &&
+        {enabled('Getting Started') && page==='Getting Started' &&
           <Setup key={workspace+JSON.stringify(session.modules)} session={session} workspace={workspace} name={workspaceName}
             dashboard={page==='dashboard'} navigate={navigate} onExpired={expire}/>}
-        {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
+        {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}>
+          {enabled('Getting Started') && <Setup session={session} workspace={workspace} name={workspaceName}
+            dashboard navigate={navigate} onExpired={expire}/>}
+        </LiveDashboard>}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
           <ManagerTools key={JSON.stringify(session.modules)} actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
             manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
@@ -643,9 +656,9 @@ function App() {
         </Suspense>}
 
         </>}
-      </>}</HelpScope></main>
+      </>}</HelpScope></main></PageMemory>
     </div>
-  </div></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
+  </div></DailyProvider></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
 }
 
 createRoot(document.getElementById('root')).render(<App />)

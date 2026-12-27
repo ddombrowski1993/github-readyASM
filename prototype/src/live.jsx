@@ -1,3 +1,4 @@
+import {DashboardLayout, DayRoute, Attention} from './DailyDashboard'
 import {storeTypes} from './storeTypes'
 import {SectionHint} from './ContextHelp'
 import {ToolPage, ToolAction} from './ToolExports'
@@ -65,12 +66,13 @@ export function Pending({ error }) {
   return error ? <div role="alert" className="panel">{error}</div> : <div role="status" className="panel loading">Loading workspace…</div>
 }
 
-export function LiveDashboard({ workspace, role, navigate, onExpired }) {
+export function LiveDashboard({ workspace, role, navigate, onExpired, children }) {
   const enabled = useEnabled()
   const [revision, setRevision] = useState(0)
   const [card, setCard] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <ToolPage group="dashboard" workspace={workspace}>
+    {(data && !data.active_stores || error && !data) && children}
     <div className="hero daily-overview" id="daily-overview" tabIndex={-1}>
       <div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1></div>
       <div className="help-actions">
@@ -84,6 +86,13 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
     {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button destination="Manager tools" navigate={navigate}>Compare managed areas</Button></div>}
     {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
     {data ? <>
+      {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
+        metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
+      <DashboardLayout items={{
+        day:enabled('Site Visits') && <DayRoute {...{workspace,onExpired}}/>,
+        attention:<Attention {...{data,setCard}}/>,
+        setup:data.active_stores ? children : null,
+        numbers:<>
       <div className="stats">
         {enabled('Stores') && <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />}
         {enabled('Employees') && <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees', '', {activeOnly:true})} />}
@@ -99,9 +108,8 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
         {enabled('Deferred Work Orders') && <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => setCard('deferred_available')} />}
         {enabled('View Schedule') && <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => setCard('needs_rescheduled')} />}
       </div>
-      {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
-        metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
-      {enabled('Areas & Maps') && <Panel action={<ToolAction name="coverage"/>} title="Staffing and assignment coverage" subtitle="Each service opens its own summary in Areas & Assignments.">
+        </>,
+        coverage:enabled('Areas & Maps') && <Panel action={<ToolAction name="coverage"/>} title="Staffing and assignment coverage" subtitle="Each service opens its own summary in Areas & Assignments.">
         <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
           onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
           <b>{row.service}</b>
@@ -111,17 +119,22 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
           <small>{row.technicians} active technicians{enabled('Call-Off & PTO') && <> · {row.off} off today</>}</small>
         </button>)}</div>
         <p className="thresholds">PMT and Calibration count technician assignments across active stores. Brand Enhancement counts team assignments at active Standard stores. Each active employee with qualifying attendance is counted once per day.</p>
-      </Panel>}
+      </Panel>,
+        details:<>
       <Suspense fallback={<Pending />}><DashboardDetails workspace={workspace} onExpired={onExpired} navigate={navigate}
         onSaved={() => setRevision(value => value + 1)} /></Suspense>
       {Object.keys(data.activity.services).length > 0 && <WeeklyWork activity={data.activity} navigate={navigate} />}
-      {enabled('Weather') && <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>}
+        </>,
+        weather:enabled('Weather') && <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>,
+        progress:['PMT Monthly Scheduler','Carryover & Backlog','Work Order Analytics','Report generation'].some(enabled) && <>
       {enabled('PMT Monthly Scheduler') && <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
       {enabled('Carryover & Backlog') && <PriorCycle key={'carryover' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
       {enabled('Work Order Analytics') && <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />}
       {(enabled('PMT Monthly Scheduler') || enabled('Report generation')) && <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
-      {enabled('equipment') && <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>}
-      <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
+        </>,
+        equipment:enabled('equipment') && <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>,
+        charts:<Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
+      }}/>
     </> : <Pending error={error} />}
   </ToolPage>
 }
@@ -521,8 +534,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     return () => clearTimeout(timer)
   }, [query])
   useEffect(()=>{
-    keepDirectory({workspace,page:kind==='employees'?'Employees':'Stores',filters,query,order,number:request.page,managed})
-  },[keepDirectory,workspace,kind,filters,query,order,request.page,managed])
+    keepDirectory({workspace,page:kind==='employees'?'Employees':'Stores',filters,query,order,number:request.page,managed,record:editing && edit.id ? {id:edit.id} : null})
+  },[keepDirectory,workspace,kind,filters,query,order,request.page,managed,editing,edit])
   const employees = kind === 'employees'
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
