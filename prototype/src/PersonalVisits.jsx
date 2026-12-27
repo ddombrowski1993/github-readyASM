@@ -1,10 +1,12 @@
 import React, {useEffect, useState} from 'react'
 import {CalendarCheck, Check, CirclePlus, History, Navigation, Route, BookMarked} from 'lucide-react'
-import {VisitMap, useVisitFocus, RouteDownloads} from './VisitMap'
+import {useVisitFocus} from './VisitMap'
 import {Button, Panel, Progress, SavedNotice} from './ui'
 import {Pending, post, useResource} from './live'
 import {Pager} from './workflows'
-import {VisitPlanner, StopLabel, StoreSearch} from './VisitPlanner'
+import {RouteReview, leg} from './RouteReview'
+import {StopLabel} from './VisitLocation'
+import {VisitPlanner, StoreSearch} from './VisitPlanner'
 import {address, finished, title, localNow, keyFor} from './visitLookup'
 import './personalVisits.css'
 
@@ -71,12 +73,10 @@ function progress(route) {
 function RouteDay({route, data, save, dirty, change, base}) {
   const focus = useVisitFocus()
   const [details, select] = useState(null)
-  const [openMap, show] = useState(true)
   const summary = data.routes.find(r=>r.id===route.id)
   const stops = route.stops.filter(s=>!s.skipped)
   const end = route.end==='last'?null:route.end==='same'?route.start:route.end
   const next = stops.find(s=>!finished(s))
-  const leg = (miles,minutes) => miles+' mi · ~'+minutes+' min'
   const close = ()=>select(null)
   function toggle(row) {
     if (row.visit_id) {
@@ -86,9 +86,9 @@ function RouteDay({route, data, save, dirty, change, base}) {
     } else save('record',checkin(row,route,route.stops.indexOf(row)),row.store_id?'Visit recorded for '+title(row)+'.':'Destination reached.')
   }
   function skip(row) {
-    save('route',{...route,mode:'custom',stops:route.stops.filter(s=>!finished(s)).map(s=>s===row?{...s,skipped:true}:s)},title(row)+' skipped.')
+    save('route',{...route,as_shown:true,stops:route.stops.filter(s=>!finished(s)).map(s=>s===row?{...s,skipped:true}:s)},title(row)+' skipped.')
   }
-  function stopCard(s) {
+  function stopCard(s, show) {
     const number = stops.indexOf(s)+1
     const active = next===s
     const done = finished(s)
@@ -102,14 +102,14 @@ function RouteDay({route, data, save, dirty, change, base}) {
         </label>
         <button type="button" className="visit-label visit-pin" aria-label={'Locate '+title(s)+' on map'}
           onClick={()=>{show(true);focus.locate(s)}}>
-          <strong>{active?'Next · ':''}{title(s)}{!s.store_id?' · Destination':''}</strong>
+          <strong>{active?'Next · ':''}{title(s)}{s.locked&&!done?' · Locked':''}{!s.store_id?' · Destination':''}</strong>
           <span>{address(s)}</span>
           <small>{leg(s.miles,s.minutes)}{done?' · '+(s.arrived?'Reached':'Visited '+s.day+' '+s.time.slice(0,5)):''}</small>
         </button>
         {!done && <div className="visit-actions">
           <Navigate row={s}/>
           {s.store_id && <Button disabled={details!=null} onClick={()=>select(keyFor(s))}>Notes &amp; time</Button>}
-          <Button disabled={details!=null} aria-label={'Skip '+title(s)} onClick={()=>skip(s)}>Skip</Button>
+          <Button disabled={details!=null || s.locked} aria-label={'Skip '+title(s)} onClick={()=>skip(s)}>Skip</Button>
         </div>}
       </div>
       {details===keyFor(s) && <VisitEntry row={s} {...{route,index:route.stops.indexOf(s),data,save,dirty,close}}/>}
@@ -119,30 +119,29 @@ function RouteDay({route, data, save, dirty, change, base}) {
     action={<Button onClick={()=>change('planner',{seed:route})}>Edit route</Button>}>
     <div className="visit-stack">
       <Progress value={summary.planned?Math.round(summary.visited/summary.planned*100):0}/>
-      {next?<div className="visit-actions"><strong>Next · {title(next)}</strong>
+      <RouteReview key={route.version} {...{route,data,base,save,focus}} disabled={details!=null}
+        nextActions={next?<div className="visit-actions"><strong>Next · {title(next)}</strong>
         <Button onClick={()=>document.getElementById('visit-stop-'+keyFor(next))?.scrollIntoView({block:'center'})}>Go to stop</Button>
         <Button icon={Check} disabled={!!details} onClick={()=>toggle(next)}>{next.store_id?'Mark visited':'Reached'}</Button>
-        <Navigate row={next}/></div>:<strong>Route finished · No stops remaining</strong>}
-      <div className="visit-row">
-        <div className="visit-label"><strong>{countLabel(stops.length,'destination')} · {leg(route.miles,route.minutes)} total</strong>
-          <small>Straight-line estimates at {route.speed} mph. Open Navigate for driving directions and road times.</small></div>
-        <Button aria-expanded={openMap} onClick={()=>show(!openMap)}>{openMap?'Hide map':'Show map'}</Button>
-      </div>
-      <RouteDownloads {...{route,base,stops}}/>
-      {openMap && <VisitMap start={route.start} end={route.end} stops={stops} focus={focus}
-        fitKey={route.id+'-'+route.version} asm={data.asm}/>}
-      <div className="visit-row"><strong>Start</strong><StopLabel row={route.start}/></div>
-      {stops.map(stopCard)}
-      <div className="visit-row"><strong>Finish</strong>
-        {end?<><StopLabel row={end}/><span>{leg(route.return_miles,route.return_minutes)}</span><Navigate row={end}/></>:'Last stop'}
-      </div>
-      {route.stops.filter(s=>s.skipped).map(s=><p key={keyFor(s)}>Skipped · {title(s)}</p>)}
-      <div className="visit-actions">
-        <Button disabled={!!details} onClick={()=>save('route',{...route,mode:'recommended',stops:route.stops.filter(s=>!finished(s))},
-          'Remaining route recalculated.')}>Recalculate remaining</Button>
-        <Button onClick={()=>change('planner',{seed:route,duplicate:true})}>Duplicate route</Button>
-        <Button onClick={()=>change('saved')}>All saved routes</Button>
-      </div>
+        <Navigate row={next}/></div>:<strong>Route finished · No stops remaining</strong>}>
+        {show=><>
+          <div className="visit-row"><strong>Start</strong><StopLabel row={route.start}/></div>
+          {stops.map((s,i)=>{
+            const resume = route.restarts?.find(r=>r.after===i+1)
+            return <React.Fragment key={keyFor(s)}>{stopCard(s, show)}
+              {resume && <div className="visit-row"><strong>Resume</strong><StopLabel row={resume}/><small>{leg(resume.miles,resume.minutes)}</small></div>}
+            </React.Fragment>
+          })}
+          <div className="visit-row"><strong>Finish</strong>
+            {end?<><StopLabel row={end}/><span>{leg(route.return_miles,route.return_minutes)}</span><Navigate row={end}/></>:'Last stop'}
+          </div>
+          {route.stops.filter(s=>s.skipped).map(s=><p key={keyFor(s)}>Skipped · {title(s)}</p>)}
+          <div className="visit-actions">
+            <Button onClick={()=>change('planner',{seed:route,duplicate:true})}>Duplicate route</Button>
+            <Button onClick={()=>change('saved')}>All saved routes</Button>
+          </div>
+        </>}
+      </RouteReview>
     </div>
   </Panel>
 }

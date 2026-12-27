@@ -108,3 +108,53 @@
   .visit-map .map-controls .button{flex:auto;font-size:12px;padding:4px 6px}
   .visit-map .map-controls>button svg{display:none}
 }
+
+/* Keep the itinerary controls readable alongside the map and on narrow screens. */
+.visit-workbench{grid-template-columns:minmax(366px, 42%) minmax(0,1fr);gap:24px}
+.visit-controls{padding:0;border:none;margin:0;gap:14px;min-width:0}
+.visit-group{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border-radius:14px;border:1px solid var(--track)}
+.visit-group h3{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:16px;margin:0;line-height:1.35}
+.visit-group h3 svg{color:var(--primary)}
+.visit-group h3 span{margin-left:auto;background:var(--mint-bg);color:var(--mint-text);padding:4px 10px;font-size:12px;border-radius:20px}
+.visit-location{gap:8px}
+.visit-location+.visit-location{padding-top:12px;border-top:1px solid var(--track)}
+.visit-group small,.visit-comparison small{line-height:1.5}
+.visit-group .visit-location-heading select{max-width:56%;padding:6px 8px;min-height:38px;font-size:14px;background:var(--surface)}
+.visit-location-heading label{flex-shrink:0}
+.visit-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:8px}
+.visit-methods details,.visit-methods>.button{min-width:0;border-radius:9px;padding:0 10px;border:1px solid var(--track);background:var(--base)}
+.visit-methods>.button{white-space:normal;text-align:left;line-height:1.25;min-height:44px}
+.visit-methods summary{padding:12px 0}
+.visit-methods details[open]{grid-column:1/-1;padding-bottom:12px}
+.visit-methods :is(details[open],details:hover,.button:hover){background:var(--hover)}
+.visit-controls>.button{min-height:48px}
+.visit-controls summary{line-height:1.4;font-size:14px}
+.visit-controls .visit-methods summary{font-size:13px}
+.visit-total,.visit-comparison{background:var(--base);border:1px solid var(--track);padding:14px;border-radius:14px}
+.visit-total .visit-label{flex-basis:265px}
+.visit-total .button,.visit-comparison .button{min-height:44px}
+.visit-comparison{background:var(--mint-bg);border-color:var(--primary);color:var(--mint-text)}
+.visit-comparison small{color:inherit}
+.visit-costs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.visit-costs>div{display:grid;gap:6px;align-content:start;padding:12px;border-radius:10px;color:var(--ink);background:var(--surface);font-size:13px}
+.visit-costs strong{font-size:16px}
+.personal-visits label.visit-option{display:flex;align-items:center;gap:9px;min-height:38px;cursor:pointer}
+.visit-option input{height:21px;width:21px;flex-shrink:0;accent-color:var(--primary)}
+.visit-itinerary fieldset{min-width:0;margin:0}
+.visit-preview .visit-label{min-width:0}
+.visit-key em{font-style:normal}
+.visit-actions .button[aria-pressed=true]{background:var(--mint-bg);color:var(--mint-text)}
+@media(max-width:850px){
+  .visit-group{padding:13px}
+  .visit-workbench{gap:18px}
+  .visit-group .visit-location-heading select{min-height:44px;max-width:52%}
+  .visit-costs{grid-template-columns:1fr}
+  .visit-costs>div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;padding:9px}
+  .visit-total .button,.visit-comparison .button{flex:auto}
+}
+@media(max-width:410px){
+  .visit-group{padding:12px}
+  .visit-location-heading{flex-wrap:wrap}
+  .visit-group .visit-location-heading select{font-size:13px}
+  .visit-methods details,.visit-methods>.button{padding-inline:7px}
+}

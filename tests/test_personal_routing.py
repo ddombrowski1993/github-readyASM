@@ -105,3 +105,18 @@ def test_private_table_and_one_way_costs(monkeypatch):
     matrix["distances"][0][1] = None
     with pytest.raises(ValueError, match="incomplete"):
         road_table([*stops, MENTOR])
+
+
+def test_columbus_cluster_where_the_previous_reversal_search_stalled():
+    stops = [point(i, lat, lon) for i, (lat, lon) in enumerate([
+        (39.96, -82.49), (39.977, -82.889), (39.871, -82.931), (39.957, -83.168),
+        (40.006, -83.038), (40.08, -83), (40.805, -81.935), (39.954, -82.985),
+    ])]
+    prior = [stops[i] for i in (6, 0, 2, 3, 4, 5, 7, 1)]
+    assert round(length(prior, MENTOR), 1) == 339.8
+    regular = order_stops(stops, MENTOR, MENTOR, "recommended")
+    rethink = order_stops(prior, MENTOR, MENTOR, "recommended", thorough=True)
+    reference_miles = min(length(seq, MENTOR) for seq in permutations(stops))
+    assert round(reference_miles, 1) == 330.3
+    assert length(regular, MENTOR) == pytest.approx(reference_miles)
+    assert length(rethink, MENTOR) == pytest.approx(reference_miles)

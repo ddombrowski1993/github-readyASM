@@ -378,3 +378,45 @@ def test_rethink_preview_accept_restore_and_resume(personal):
         draft = proposed["route"]
         new_id = post("route", dict(draft, as_shown=True, signature=proposed["route_signature"]))["id"]
         assert client.get(BASE + f"route?id={new_id}").json()["stops"] == draft["stops"]
+
+
+def test_private_road_estimates_survive_reload_and_export(personal, monkeypatch):
+    from src.personal_routing import coords
+    from pypdf import PdfReader
+
+    calls = []
+
+    def table(points):
+        keys = list(dict.fromkeys(map(coords, points)))
+        calls.append(keys)
+        assert len(keys) == 3
+        # Order in the table is home, A, B. Visiting B first has a shorter road trip.
+        return dict(points=keys, distances=[[0, 6000, 1000], [1000, 0, 5000], [5000, 1000, 0]],
+                    durations=[[0, 600, 120], [60, 0, 480], [480, 60, 0]])
+
+    monkeypatch.setattr("src.react_personal_visits.road_table", table)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        a, b = client.get(BASE + "personal?day=" + DAY).json()["stores"][:2]
+        plan = dict(day=DAY, start=HOME, stops=[a, b], mode="custom", speed=5, preview=True)
+        view = client.post(BASE + "route", json=plan).json()["route"]
+        assert not view["road"] and not calls
+        key = client.post(BASE + "route", json=dict(plan, road=True, preview=False)).json()["id"]
+        url = BASE + "route?id=" + str(key)
+        route = client.get(url).json()
+        assert route["road"] and "roads" not in route and route["minutes"] == 26
+        ref = dict(id=key, version=route["version"])
+        proposal = client.post(BASE + "rethink", json=ref).json()
+        assert proposal["proposed"] == [1.9, 4] and proposal["current"] == [9.9, 26]
+        assert client.post(BASE + "rethink", json=dict(ref, action="accept", signature=proposal["signature"])).is_success
+        assert client.post("/api/logout").is_success
+        login(client, "member")
+        route = client.get(url).json()
+        assert route["minutes"] == 4 and route["return_minutes"] == 1
+        assert [s["store_number"] for s in route["stops"]] == ["202", "101"]
+        download = url + "&version=" + str(route["version"]) + "&format="
+        rows = list(load_workbook(BytesIO(client.get(download + "xlsx").content)).active.values)
+        assert rows[-1][9:11] == (1.9, 4) and "OSRM" in rows[-1][11]
+        pdf = PdfReader(BytesIO(client.get(download + "pdf").content))
+        assert "OSRM" in pdf.pages[0].extract_text()
+        assert len(calls) == 1

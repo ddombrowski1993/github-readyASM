@@ -17,6 +17,7 @@ from src.react_territories import TerritoryConflict
 
 STORE_FIELDS = (Store.id.label("store_id"), Store.store_number, Store.address, Store.city,
                 Store.state, Store.zip, Store.latitude, Store.longitude)
+MODES = ("recommended", "closest", "furthest", "outward", "custom")
 STALE = "This route changed. Reopen it from Saved Routes before continuing."
 
 
@@ -173,7 +174,7 @@ def prepare_route(session, owner, data):
     day = parse_date(data.get("day"))
     name = string(data.get("name", ""), 100) or f"Visits · {day}"
     mode = data.get("mode")
-    if mode not in ("recommended", "closest", "furthest", "outward", "custom"):
+    if mode not in MODES:
         raise ValueError("Select a route preference.")
     speed = data.get("speed", 35)
     if type(speed) is not int or not 1 <= speed <= 80:
@@ -232,6 +233,17 @@ def save_route(session, owner, data):
         return dict(route=view, signature=signature(view))
     if "signature" in data and signature(itinerary(route)) != data["signature"]:
         raise TerritoryConflict("Locations or estimates changed. Generate a new preview before saving.")
+    # If the improvement was accepted in the unsaved preview, keep its original
+    # permutation through the first save. Never accept a second set of locations.
+    if "original_order" in data:
+        original = data["original_order"]
+        prior_mode = data.get("original_mode")
+        stops = route["plan"]["stops"]
+        if (route["id"] or prior_mode not in MODES or not isinstance(original, list)
+                or not all(type(i) is int for i in original) or sorted(original) != list(range(len(stops)))
+                or any(original[i] != i for i, stop in enumerate(stops) if stop.get("locked") or stop.get("skipped"))):
+            raise ValueError("Regenerate the original route before saving.")
+        route["plan"]["restore"] = dict(indices=original, mode=prior_mode, restarts=[])
     return {"id": write_route(session, owner, route)}
 
 
@@ -285,6 +297,7 @@ def rethink(session, owner, data):
     origin = remaining_origin(plan, done)
     target = endpoint(plan)
     travel = Travel(plan)
+    baseline = itinerary(route) if changed_origin else None
     ordered = order_stops(active, origin, target, "recommended", travel, thorough=True)
 
     def totals(sequence):
@@ -305,9 +318,10 @@ def rethink(session, owner, data):
         plan["stops"] = upcoming
         if draft is None:
             plan["restore"] = before
-        plan["mode"] = "recommended"
+        if better:
+            plan["mode"] = "recommended"
     view = itinerary(route)
-    comparison = dict(route=view, improved=better, changed_origin=changed_origin,
+    comparison = dict(route=view, baseline=baseline, improved=better, changed_origin=changed_origin,
                       current=[round(old_miles, 1), round(old_time)], proposed=[round(miles, 1), round(minutes)],
                       percent=round(100 * (old_miles - miles) / old_miles, 1) if old_miles else 0,
                       exact=sum(not s.get("locked") for s in active) <= 14)

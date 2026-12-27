@@ -407,13 +407,16 @@
           "text": "Upload Excel or CSV to preview Store Number, Address, City, State and ZIP. Check mismatches and duplicates before adding matched rows. Quick Record Visit also works for stores missing coordinates."
         },
         {
-          "text": "Confirm the street matches for Starting Address and Ending Address. Choose Same as start or Finish at last stop for a single address. Choose a route preference and Generate & save route."
+          "text": "Confirm Starting Address and Ending Address. Same as start makes a round trip. Recommended Route minimizes total miles. Choose Generate Route to preview, then Save Route to keep it."
+        },
+        {
+          "text": "Rethink Route checks alternatives across unlocked stops. Compare miles and minutes and switch between maps. Use Improved Route accepts the proposal. Keep Current Route dismisses it. Restore Original Route is available before another visit or edit."
         },
         {
           "text": "Open Today’s Visits or resume from Saved Routes. Tap a stop to highlight it on the map. Keep Excel, PDF and HTML downloads private. Straight-line mileage and the assumed travel speed are planning aids. Navigate opens driving directions. Use Notes & time before checking in to link a planned appointment."
         },
         {
-          "text": "Check off each visit. Skip a stop or edit the remaining order, then recalculate. Completed stops stay in order. Technician schedules and work orders remain unchanged."
+          "text": "Check off each visit. Use Edit route to lock a position. Rethink from the last completed stop, your current location or a confirmed address. Completed stops stay in order. Technician schedules and work orders remain unchanged."
         },
         {
           "text": "For an unplanned stop, use Quick Record Visit. Check the store and time, then mark it visited. Visit History lets you correct your check-ins, find stores you missed and export the results."

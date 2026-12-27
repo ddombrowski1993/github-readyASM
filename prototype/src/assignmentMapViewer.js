@@ -27,7 +27,27 @@
     if (failures.delete(tile) && !failures.size) offline.textContent = ''
   }).addTo(map)
   if (path?.length) {
-    L.polyline(path,{color:'#2563eb',weight:3,dashArray:'7 6'}).addTo(context)
+    // Personal route downloads use the same stop colors and direction as the live map.
+    const arrows = L.layerGroup().addTo(map)
+    const legs = path.slice(1).map((end,i)=>{
+      const shade = stores[i+1]?.label==='Completed'?'#087653':'#2563eb'
+      L.polyline([path[i],end],{color:shade,weight:3,dashArray:'7 6'}).addTo(context)
+      return {start:path[i],end,shade}
+    })
+    function directions() {
+      arrows.clearLayers()
+      for (const leg of legs) {
+        const a=map.project(leg.start), b=map.project(leg.end)
+        if (a.distanceTo(b)<58) continue
+        const arrow=text('➤')
+        Object.assign(arrow.style,{display:'block',textAlign:'center',font:'700 18px/20px sans-serif',
+          color:leg.shade,textShadow:'0 1px 2px white',transform:'rotate('+Math.atan2(b.y-a.y,b.x-a.x)+'rad)'})
+        L.marker(map.unproject(a.add(b).divideBy(2)),{interactive:false,keyboard:false,zIndexOffset:-500,
+          icon:L.divIcon({className:'route-arrow',html:arrow,iconSize:[20,20]})}).addTo(arrows)
+      }
+    }
+    directions()
+    map.on('zoomend',directions)
     search.placeholder = 'Find a stop or address'
   }
   for (const area of areas) {

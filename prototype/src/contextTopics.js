@@ -39,6 +39,7 @@ const workload = ['Eligible technician work orders divided by distinct contribut
 
 // Shared components opt in by exact visible label. Use explicit keys for dynamic labels.
 export const actions = {
+  'Rethink Route': ['Check for a shorter trip, even if you started with a different preference. Completed visits and locked positions stay fixed. Compare both maps before choosing Use Improved Route. Keep Current Route leaves your order unchanged.', '24'],
   'Skip This Step': ['Move ahead in the guide without completing this task. Recheck setup to see which records are still missing.', '01'],
   'Recheck setup': ['Read the current workspace again after saving changes. This checks progress without creating records.', '01'],
   'All Authorized ASM Stores': ['Compare stores across the areas available to your account. Visibility here does not grant permission to edit another workspace.', '41'],
@@ -173,8 +174,8 @@ export const fields = {
 
 export const panels = {
   "Today's Visits": ['Choose an activity date and a route. Tap the next store’s checkbox after visiting. Use Notes & time first to link an existing appointment. Personal visits leave technician work unchanged.', '24'],
-  'Plan My Route': ['Tap a gray store, enter a number or address, paste a list, or upload Excel or CSV. Review matches. Confirm your starting and ending addresses and generate the route. Tap a stop to find it on the map. Downloads include private locations.', '24'],
-  'Edit remaining route': ['Completed stops keep their recorded order. Move, add, skip or remove upcoming stops, then save. Restore recommended uses the last completed location and the selected finish.', '24'],
+  'Plan My Route': ['Tap a gray store, enter a number or address, paste a list, or upload Excel or CSV. Confirm both addresses. Generate Route previews the trip. Try Rethink Route for alternatives, then choose Save Route. Downloads include private locations.', '24'],
+  'Edit remaining route': ['Completed stops keep their recorded order. Move, add, skip or remove upcoming stops, then save. Lock keeps a stop in its numbered position. Rethink Route can start at the last completed stop, your current location or another address.', '24'],
   'Quick Record Visit': ['Search by store number, street or city. Check the full address and local time. Mark visited saves one visit. Use Complete visit for a full audit instead.', '24'],
   'Saved Routes': ['Resume or review a route. Open it and choose Duplicate route for a new day with no check-ins. Forget location removes a saved shortcut. Existing routes keep their endpoints.', '24'],
   'Visit History': ['My check-ins includes personal routes and quick visits. Choose workspace activity to include earlier records. Filter by date or location, then download Excel or PDF. Correct visit can undo your own check-in.', '24'],
