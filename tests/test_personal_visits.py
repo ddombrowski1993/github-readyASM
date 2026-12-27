@@ -276,3 +276,36 @@ def test_personal_workbook_and_exports(personal):
         assert client.get(path).json()["today"][0]["route_id"] == key
         assert client.get(BASE + "personal?day=2026-12-27").json()["today"] == []
         assert client.get(BASE + "history").json()["metrics"]["total"] == 1
+
+
+def test_location_checks_and_feature_gate(personal, monkeypatch):
+    import json
+
+    # Exercise the actual Census parser without transmitting a personal address.
+    matches = [{"matchedAddress": "12 Sample Road, Dover, OH", "coordinates": {"x": -82.4, "y": 40.1}}]
+    calls = []
+
+    def lookup(request, timeout):
+        calls.append(request.full_url)
+        return BytesIO(json.dumps({"result": {"addressMatches": matches}}).encode())
+
+    monkeypatch.setattr("src.geocoding.urlopen", lookup)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        payload = dict(address="12 Sample Road, Dover, OH")
+        result = client.post(BASE + "locate", json=payload).json()
+        assert result["latitude"] == 40.1 and result["longitude"] == -82.4
+        assert result["display_name"] == payload["address"]
+        matches.append({"matchedAddress": "Another Road", "coordinates": {"x": -83, "y": 42}})
+        assert client.post(BASE + "locate", json=payload).status_code == 400
+        matches.clear()
+        assert client.post(BASE + "locate", json=payload).status_code == 400
+        assert client.post(BASE.replace("/3/", "/4/") + "locate", json=payload).status_code == 403
+        with personal.begin() as conn:
+            conn.exec_driver_sql("""update public.app_metadata set metadata_value='{"Site Visits":false}'
+                                    where metadata_key='hybrid.modules'""")
+        for action in ("personal?day=" + DAY, "history", "route?id=1"):
+            assert client.get(BASE + action).status_code == 403
+        for action in ("locate", "workbook", "route", "place", "record", "correct"):
+            assert client.post(BASE + action, json=payload).status_code == 403
+        assert len(calls) == 3
