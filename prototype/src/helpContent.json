@@ -335,6 +335,15 @@
       "title": "Weather Outlook",
       "items": [
         {
+          "text": "With Weather and Stores enabled, choose **Check snowfall** to look up active stores across your selected area, including stores without BET assignments. National Weather Service forecasts use store coordinates. No extra anchors are needed."
+        },
+        {
+          "text": "Yellow starts at 2 inches of new snow within 24 hours, orange at 3 inches and red at 4 inches. Each store counts once at its highest level. Choose **Trigger day** to see storms first expected to reach 2 inches by the end of a forecast period on that local date."
+        },
+        {
+          "text": "Choose a city or color, then tap a store pin or shaded forecast cell. Use **Include stores below 2″ or unknown** to check other locations. Review incomplete coverage separately. Confirm lot conditions with the plow provider before acting."
+        },
+        {
           "text": "Select a forecast scope with mapped teams. Check the source dates before planning. **Forecast filters and sorting** includes day of week, alert and forecast type."
         },
         {
@@ -399,7 +408,7 @@
           "text": "Choose the question and an available template. Set area, period and work group. Open **More filters** for employee, team, city, status or priority. The summary lists selected filters even when closed."
         },
         {
-          "text": "Generate a preview. Verify the work group and any selected filters under **Report ready**. Check the workspace and dates above the totals. Use **Edit report settings** to make changes, then generate again. Check scope before downloading Excel, PDF or detail CSV where available."
+          "text": "Generate a preview. Verify the work group and any selected filters under **Report ready**. Check the workspace and dates above the totals. Use **Edit report settings** to make changes, then generate again. Check scope before downloading. **Download detail CSV** uses the first populated table. For one row per visit, select **Schedule Detail** and choose **Excel** beside the table."
         },
         {
           "text": "Reports leave operational records unchanged. Missing weekly uploads or filters may explain an empty report. Check these before interpreting zero."

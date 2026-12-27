@@ -4,6 +4,8 @@ import { Cloud, CloudLightning, CloudRain, CloudSnow, Download, Sun, Wind } from
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
 import { Grid } from './RecordTable'
+import {useEnabled} from './availability'
+import SnowWatch from './SnowWatch'
 
 const bands = {
   'Severe / Major Weather': ['red', 'Severe'],
@@ -62,6 +64,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
   const [page, setPage] = useState(1)
   const [hourly, setHourly] = useState(false)
   const scope = filters.scope
+  const enabled = useEnabled()
   React.useEffect(() => rememberView?.(scope === 'managed' ? 'managed' : ''), [scope, rememberView])
   const path = 'workspaces/' + workspace + '/weather'
   const base = { ...filters, ...(manager ? { reporting_manager: manager } : {}), severity: severity.join(',') }
@@ -91,14 +94,18 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
 
   return <ToolPage group="weather" workspace={workspace} filters={{...base,hourly}}
       names={['risk','daily','details',...(hourly && data?.hourly?.length ? ['hourly'] : [])]}>
-    <Panel title="Weather outlook" subtitle="Check forecast dates and affected areas. Review changes to planned work in the scheduler."
+    <Panel title="Weather outlook" subtitle="Review store snowfall and team forecasts before adjusting schedules."
       action={scope!=='managed' && !manager && <Button destination="BET Scheduler" navigate={navigate}>Open BET Scheduler</Button>}>
       {(scope==='managed' || manager) && <p>Select an individual workspace to open its BET Scheduler.</p>}
-      {filters.coverage === 'dashboard' && <p>Dashboard coverage includes all active Brand Enhancement and Other teams. Reset weather filters to return to standard coverage.</p>}
-      <div className="filterbar">
-        {['Manager', 'Admin'].includes(role) && <Select label="Weather scope" value={scope}
+      {['Manager', 'Admin'].includes(role) && <Select label="Weather scope" value={scope}
           options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
           onChange={reset} />}
+    </Panel>
+    {enabled('Stores') && <SnowWatch key={[workspace,scope,manager].join('/')} path={path}
+      {...{scope,manager,onExpired}} />}
+    <Panel title="Team forecast" subtitle="These filters apply to team weather only.">
+      {filters.coverage === 'dashboard' && <p>Dashboard coverage includes all active Brand Enhancement and Other teams. Reset weather filters to return to standard coverage.</p>}
+      <div className="filterbar">
         {locations.map(filterChoice)}
         <label className="select-control">From <input aria-label="Weather from date" type="date" value={filters.start ?? ''}
           onChange={e => set('start', e.target.value)} /></label>

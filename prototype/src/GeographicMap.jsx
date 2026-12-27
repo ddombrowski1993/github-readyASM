@@ -63,7 +63,7 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  warehouses = false, legend, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
+  warehouses = false, areaFitLabel = 'Fit territories', legend, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
   onSelection, autoSelect = false, onStartSelection, selectionHeader, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, focusPoint, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
@@ -264,7 +264,7 @@ export default function GeographicMap({
     layers.markers.clearLayers()
     for (const area of areas) {
       try {
-        const style = { color: validColor(area.color), weight: 2, fillOpacity: .13 }
+        const style = { color: validColor(area.color), weight: 2, fillOpacity: area.fillOpacity ?? .13 }
         const boundary = ['Polygon', 'MultiPolygon'].includes(area.geometry?.type)
           ? L.geoJSON(area.geometry, { style })
           : area.center && area.radius ? L.circle(area.center, { ...style, radius: area.radius }) : null
@@ -272,6 +272,11 @@ export default function GeographicMap({
         const label = document.createElement('span')
         label.textContent = area.area_name
         boundary.bindTooltip(label).addTo(layers.areas)
+        if (area.popup) {
+          const popup = document.createElement('span')
+          popup.textContent = area.popup
+          boundary.bindPopup(popup)
+        }
         if (area.show_label && area.center) {
           const caption = document.createElement('span')
           caption.textContent = area.area_name
@@ -531,7 +536,7 @@ export default function GeographicMap({
       <Button type="button" aria-pressed={light} onClick={() => setLight(!light)}>{light ? 'Standard streets' : 'Light streets'}</Button>
       <Button icon={LocateFixed} onClick={() => fit(storeBounds())}>Fit stores</Button>
       {!!validBases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(validBases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
-      {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
+      {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>{areaFitLabel}</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={full?Minimize2:Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
       {legend && <Button aria-expanded={!hideLegend} onClick={()=>setHideLegend(!hideLegend)}>

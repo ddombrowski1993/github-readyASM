@@ -113,6 +113,8 @@ def required(path, params):
     if root == "stores" and parts[1:] == ["coordinates"]:
         return set()  # Shared with employee home lookup.
     modules = {service, PARENTS.get(service)}
+    if root == "weather" and params.get("view") == "snow":
+        modules.add("Stores")
     if root == "gps" and parts[-1] in {"addresses", "lookup", "approve", "chains"}:
         modules.add("Stores")
     if ((root == "bet-published" and params.get("export") == "deferred")

@@ -59,7 +59,7 @@ const aliases = {
   Calibration:'create calibration schedule generate calibration schedule new calibration schedule',
   'View Schedule':'daily agenda view all schedules today scheduled visits',
   'Report generation':'build report leadership summary weekly summary pm completion',
-  Weather:'forecast weather alerts',
+  Weather:'forecast weather alerts snow plow snowfall heat map',
   'My profile':'my account contact information',
   'Admin controls':'manage accounts user permissions account access',
   Help:'training videos tutorials user guide instructions',

@@ -1,0 +1,37 @@
+.snow-watch {border-inline-start:4px solid var(--primary)}
+.snow-watch .panel-head {flex-wrap:wrap;gap:12px;margin-bottom:0}
+.snow-results,.snow-detail,.snow-list {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.snow-results {margin-top:16px;font-size:14px}
+.snow-results p,.snow-results small {color:var(--muted);line-height:1.5}
+.snow-bands {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.snow-bands button,.snow-cities button {display:flex;align-items:center;gap:10px;color:var(--ink);background:var(--base);border:1px solid transparent;border-radius:10px;min-height:44px;padding:8px 12px;font-weight:600;font-size:13px;text-align:left}
+.snow-bands button {border-top:5px solid var(--band)}
+.snow-bands strong {font-size:23px}
+.snow-cities {display:flex;flex-wrap:wrap;gap:7px;max-height:150px;overflow:auto;padding:4px}
+.snow-cities span {width:12px;height:12px;border-radius:50%}
+.snow-results button[aria-pressed=true],.snow-bands button:hover,.snow-cities button:hover {outline:2px solid var(--primary);outline-offset:1px}
+.snow-results .select-control,.snow-results select {min-width:0;max-width:100%}
+.snow-watch .button,.snow-watch select {min-height:42px}
+.snow-list,.snow-warning>div {max-height:360px;overflow:auto}
+.snow-warning {padding:12px;border-radius:10px;background:var(--orange-bg)}
+.snow-warning summary {color:var(--orange-text);cursor:pointer;font-weight:650}
+.snow-list article {display:grid;grid-template-columns:1fr 1.8fr auto;gap:12px;align-items:center;background:var(--base);border-inline-start:6px solid var(--band);padding:12px;border-radius:10px;overflow-wrap:anywhere}
+.snow-list small {display:block;font-size:13px}
+@media(max-width:850px){
+  .snow-bands {grid-template-columns:1fr 1fr}
+  .snow-bands button {padding:6px;gap:7px}
+  .snow-list article {grid-template-columns:minmax(0,1fr);gap:6px}
+  .snow-results .select-control {display:grid;flex:1 1 100%}
+}
+.snow-first {font-size:14px}
+.snow-first b {color:var(--ink)}
+.snow-results>div[role=status] {line-height:1.5}
+.snow-results>div[role=status] b {display:inline-block;font-size:16px}
+.snow-detail .map-controls {flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:4px}
+.snow-detail .map-controls>* {flex-shrink:0}
+.snow-detail .map-controls .button {white-space:nowrap}
+@media (max-width:760px){
+  .snow-detail .map-controls>:has(.lucide-maximize2),.snow-detail .map-controls>:has(.lucide-minimize2) {order:-1}
+  .snow-watch .panel-head .daily-actions {width:100%;gap:6px}
+  .snow-watch .panel-head .daily-actions .button {padding-inline:6px}
+}

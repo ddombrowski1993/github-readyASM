@@ -2002,7 +2002,8 @@ def weather_forecast(request):
         accounts = [row for row in allowed if str(row["id"]) == request.path_params["workspace"]]
     else:
         raise ApiError(400, "Choose a valid weather scope.")
-    teams, unavailable = [], []
+    snow = params.get("view") == "snow"
+    stores, teams, unavailable = [], [], []
     for row in accounts:
         label = " ".join(filter(None, [row["first_name"], row["last_name"]])) or row["username"]
         if not row["account_slug"]:
@@ -2010,12 +2011,25 @@ def weather_forecast(request):
             continue
         selected = schema if scope == "workspace" else _safe_identifier("fp_" + row["account_slug"])
         with workflows.workspace_session(engine, selected) as session:
-            if not {"teams", "stores"}.issubset(inspect(session.connection()).get_table_names(schema=selected)):
+            required = {"stores"} if snow else {"teams", "stores"}
+            if not required.issubset(inspect(session.connection()).get_table_names(schema=selected)):
                 unavailable.append(label)
+                continue
+            if snow:
+                records = session.execute(text("""
+                    select store_number, address, city, state, latitude, longitude
+                    from stores where active is true order by state, city, store_number
+                """)).mappings()
+                stores.extend(dict(record, owner=label) for record in records)
                 continue
             frame = read_query(team_sql, session=session)
         frame["Managed Area"] = label
         teams.append(frame)
+    if snow:
+        from starlette.responses import StreamingResponse
+        from src.react_snow import snow_results
+        return StreamingResponse(snow_results(stores, unavailable), media_type="application/x-ndjson",
+                                 headers={"X-Accel-Buffering": "no"})
     try:
         teams = pd.concat(teams, ignore_index=True) if teams else pd.DataFrame()
         risk = {}
