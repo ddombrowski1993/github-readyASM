@@ -3405,7 +3405,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     {collapsed && editing !== null && <Button onClick={() => edit(editing)}>
       {editing === 'new' ? 'Resume new record' : 'Resume edit'}</Button>}
     {editing !== null && <div hidden={collapsed}>
-      <OperationForm markDirty={setDirty} setSaving={setSaving} collapse={() => setCollapsed(true)} key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
+      <OperationForm focus={editing==='new' ? initial?.focus : null} markDirty={setDirty} setSaving={setSaving} collapse={() => setCollapsed(true)} key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
       creating={editing === 'new'} onExpired={onExpired} onClose={() => edit(null)} onSaved={() => {
         setDirty(false); setEditing(null); setNotice(register === 'deferred' ? 'Work order saved.' : 'Follow-up saved.')
         setPage(1); setRevision(value => value + 1)
@@ -3849,7 +3849,7 @@ function FollowupLookups({ retain, dirty, base, onExpired }) {
   </Panel>
 }
 
-function OperationForm({ markDirty, setSaving, collapse, path, creating, register, onExpired, onClose, onSaved }) {
+function OperationForm({ focus, markDirty, setSaving, collapse, path, creating, register, onExpired, onClose, onSaved }) {
   const deferred = register === 'deferred'
   const { data, error } = useResource(path, onExpired)
   const [busy, setBusy] = useState(false)
@@ -3913,7 +3913,7 @@ function OperationForm({ markDirty, setSaving, collapse, path, creating, registe
       <div className="filterbar">
         {Object.entries(fields).map(([name, label]) => <label className="select-control" key={name}>{label}
           <input name={name} type={['date_opened', 'next_followup_date', 'due_date'].includes(name) ? 'date' : 'text'}
-            required={name === 'issue_title' || name === 'title'} defaultValue={data.values[name] ?? ''} />
+            required={name === 'issue_title' || name === 'title'} defaultValue={creating && name==='issue_title' && focus?.issue_title || data.values[name] || ''} />
         </label>)}
         {Object.entries(selections).map(([name, options]) => {
           const existing = data.values[name]
@@ -3929,7 +3929,7 @@ function OperationForm({ markDirty, setSaving, collapse, path, creating, registe
         {Object.entries(deferred ? { store_id: data.stores } : { store_id: data.stores, assigned_employee_id: data.employees }).map(([name, options]) =>
           <label className="select-control" key={name}>{name === 'store_id' ? 'Store' : 'Responsible employee'}
             <select name={name} aria-label={name === 'store_id' ? 'Store' : 'Responsible employee'} required={deferred && creating}
-              defaultValue={data.values[name] ?? ''}>
+              defaultValue={data.values[name] ?? (options.some(row=>row.id===focus?.[name])?focus[name]:'')}>
               <option value="">{name === 'store_id' ? (deferred ? 'Choose a store' : 'No specific store') : 'Unassigned'}</option>
               {options.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
             </select>

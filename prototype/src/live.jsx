@@ -1,3 +1,4 @@
+import {DirectorySummary} from './DirectorySummary'
 import {DashboardLayout, DayRoute, Attention} from './DailyDashboard'
 import {storeTypes} from './storeTypes'
 import {SectionHint} from './ContextHelp'
@@ -860,6 +861,7 @@ export function StoreForm({ workspace, area, identifier, onExpired, onClose, onS
   const path = identifier ? base + '/' + identifier : base
   const { data, error } = useResource(identifier ? path : null, onExpired)
   return <Panel title={identifier ? 'Edit store details' : 'Add store'} action={<Button onClick={onClose}>Close form</Button>}>
+    {data && <DirectorySummary store row={data} {...{path,identifier,onExpired}}/>}
     {identifier && !data ? <Pending error={error} />
       : <StoreFields key={identifier ?? 'new'} row={data} path={path} lookupPath={base + '/coordinates'} onExpired={onExpired} onSaved={onSaved} />}
     {data && <p>Inventory · {area} · Store {data.store_number} · {data.service_type || 'Standard'} · {data.service_type==='CODO'?'CODO':'Non-CODO'} · {['CODO','COCM'].includes(data.service_type)?'Excluded from field service':'Standard field service'}</p>}

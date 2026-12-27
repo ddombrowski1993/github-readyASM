@@ -27,3 +27,21 @@ button.return-to:hover,button.return-to[aria-pressed=true]{background:var(--mint
   .customize-day .button{flex:0 1 auto;min-height:40px}
   button.return-to{min-height:42px}
 }
+.directory-summary{border-radius:12px;padding:16px;background:var(--base);display:grid;gap:10px;margin:0 0 18px;overflow-wrap:anywhere}
+.directory-summary h3{font-size:16px}
+.directory-summary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));margin:0;gap:12px}
+.directory-summary dt{color:var(--muted);font-size:13px}
+.directory-summary dd{margin:3px 0;font-weight:650}
+.directory-summary .button.secondary{background:var(--surface)}
+.impact{margin-block:12px}
+.impact .daily-actions{margin-top:8px}
+.manage-attention{flex-basis:100%}
+.manage-attention .daily-actions,.preset-box .daily-actions{margin-top:10px}
+.manage-attention strong{margin-right:auto}
+.preset-box label{display:grid;gap:5px}
+.preset-box .button[aria-pressed=true]{background:var(--mint-bg);color:var(--mint-text)}
+.preset-box input,.day-attention select{max-width:100%;min-height:40px}
+.day-attention .daily-actions{min-width:0}
+.day-attention>.daily-actions:first-child{flex:0 1 auto}
+.day-attention select{width:165px}
+@media(max-width:760px){.day-attention select{width:100%}.manage-attention strong{width:100%}.manage-attention .daily-actions{border-top:1px solid var(--track);padding-top:8px}}

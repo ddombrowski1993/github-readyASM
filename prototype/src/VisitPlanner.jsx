@@ -81,10 +81,11 @@ const preferences = {
   custom:['Custom Route','Keep the order below. Drag stops or use the arrows to move them.'],
 }
 
-export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, cancel,initialDay}) {
+export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, cancel,initialDay,initialStore}) {
+  const first=data.stores.find(s=>s.store_id===initialStore && s.latitude!=null && s.longitude!=null)
   const done = duplicate ? [] : seed?.stops.filter(finished) || []
   const [stops, update] = useState(()=>seed?.stops.filter(s=>duplicate || !finished(s)).map(s=>
-    duplicate ? {...s,visit_id:null,arrived:false,skipped:false} : s) || [])
+    duplicate ? {...s,visit_id:null,arrived:false,skipped:false} : s) || (first?[first]:[]))
   const [name, rename] = useState(duplicate?('Copy of '+seed.name).slice(0,100):seed?.name || '')
   const [day, date] = useState(duplicate?localNow().day:seed?.day || initialDay)
   const [start, from] = useState(seed?.start || data.places[0]?.place || null)

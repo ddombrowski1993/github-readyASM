@@ -209,7 +209,9 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
   const selected = tab==='today' ? context.id || routes.find(r=>r.outstanding)?.id || routes[0]?.id : tab==='saved'?context.id:null
   const detail = useResource(selected?base+'/route?id='+selected+'&revision='+revision:null,onExpired,true)
   const route = detail.data?.id===selected ? detail.data : null
-  useEffect(()=>{choose(null)},[tab])
+  useEffect(()=>{
+    choose(tab==='quick' && context.storeId ? data?.stores.find(s=>s.store_id===context.storeId) || null : null)
+  },[tab,context.storeId,!!data])
   async function save(action, payload, message, after) {
     if (busy) return
     lock(true);inform(null)
@@ -231,7 +233,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
   return <fieldset disabled={busy || pending || detail.pending} className="personal-visits">
     {(feedback?.error || error || detail.error) && <SavedNotice attention>{feedback?.error || error || detail.error}</SavedNotice>}
     {feedback?.message && <SavedNotice>{feedback.message}</SavedNotice>}
-    {tab==='planner' && <VisitPlanner key={context.seed?.id || 0} {...props} initialDay={day} seed={context.seed} duplicate={context.duplicate} open={open}
+    {tab==='planner' && <VisitPlanner key={context.seed?.id || 0} {...props} initialStore={context.storeId} initialDay={day} seed={context.seed} duplicate={context.duplicate} open={open}
       cancel={()=>change(context.seed?'saved':'today',context.seed?{id:context.seed.id}:{})}/>}
     {tab==='quick' && <Panel title="Quick Record Visit" subtitle="Choose a store and confirm the visit. No route required.">
       {quick?<VisitEntry {...props} row={quick} close={()=>choose(null)}/>:<StoreSearch data={data} quick select={choose}/>}

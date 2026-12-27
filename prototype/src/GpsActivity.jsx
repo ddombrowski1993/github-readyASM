@@ -434,7 +434,9 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
   const [revision,reload]=useState(0)
   const modules=useContext(Availability)
   const {data:config,error}=useResource(base+'options?rev='+revision,onExpired,true)
-  const [current,set]=useState({tab:0,filters:{service:'PMT',...(initial?.vehicle?{profile:initial.profile,vehicle:initial.vehicle}:{})}})
+  const [current,set]=useState({tab:initial?.store || initial?.employee ? 2 : 0,filters:{service:'PMT',
+    ...(initial?.store ? {store:initial.store} : initial?.employee ? {employee_id:initial.employee} : {}),
+    ...(initial?.vehicle?{profile:initial.profile,vehicle:initial.vehicle}:{})}})
   const [stack,save]=useState([])
   const {tab}=current
   if(error||!config)return <Pending error={error}/>

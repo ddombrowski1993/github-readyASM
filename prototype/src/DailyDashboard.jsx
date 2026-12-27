@@ -3,7 +3,7 @@ import React, {useContext,useState,useEffect} from 'react'
 import {ChevronDown, ChevronUp, Navigation, Route, SlidersHorizontal} from 'lucide-react'
 import {Daily} from './everyday'
 import {Button, Panel} from './ui'
-import {label} from './availability'
+import {label,useEnabled} from './availability'
 import {useResource} from './live'
 import {localNow, title, address} from './visitLookup'
 
@@ -50,7 +50,17 @@ export function DayRoute({workspace,onExpired}) {
 }
 
 export function Attention({data,setCard}) {
-  const {navigate}=useContext(Daily)
+  const {navigate,prefs,save}=useContext(Daily)
+  const checked=React.useMemo(()=>new Date().toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}),[data])
+  const enabled=useEnabled()
+  const [filter,choose]=useState('all')
+  const [clock,tick]=useState(Date.now)
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(Date.now()),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  const day=localNow().day
+  const status=prefs.review?.day===day?prefs.review.rows:{}
   const issues=[
     [data.overdue_followups,'Overdue follow-ups',()=>navigate('Follow-Ups','',{filters:{overdue:'true'}})],
     [data.needs_rescheduled,'Reschedule work',()=>setCard('needs_rescheduled')],
@@ -59,9 +69,40 @@ export function Attention({data,setCard}) {
     [data.deferred_available,'Available deferred orders',()=>navigate('Deferred Work Orders','',{view:'available'})],
   ].filter(([count])=>count>0)
   if(!issues.length)return null
-  return <section className="panel day-attention"><h2>Needs attention</h2>
-    <div className="daily-actions">{issues.map(([count,name,open])=>
-      <button className="issue-action" key={name} onClick={open}><b>{count}</b>{name}</button>)}</div>
+  const items=issues.map(([count,name,open])=>{
+    const id=name+'-'+count
+    const record=status?.[id]
+    const state=record?.until>clock?'Later':record?.seen?'Reviewed':'Open'
+    return {name,count,open,id,state,urgent:['Overdue follow-ups','Reschedule work','Out today'].includes(name)}
+  })
+  function mark(id,value) {
+    save({review:{day,rows:{...status,[id]:value}}})
+    tick(Date.now())
+  }
+  const pending=items.filter(row=>row.state==='Open')
+  const shown=filter==='review'?items.filter(r=>r.state!=='Open'):pending.filter(row=>filter==='all'||row.urgent)
+  return <section className="panel day-attention">
+    <div className="daily-actions"><h2>Needs attention</h2><small>Checked {checked}</small>
+      <select aria-label="Attention filter" value={filter} onChange={e=>choose(e.target.value)}>
+        <option value="all">Open ({pending.length})</option><option value="urgent">Overdue, rescheduling and absences</option>
+        <option value="review">Later or reviewed ({items.length-pending.length})</option>
+      </select></div>
+    <div className="daily-actions">
+      {shown.map(({count,name,open,state,id})=><button className="issue-action" key={id} onClick={open}>
+        <b>{count}</b>{name}{state!=='Open'?' · '+state:''}</button>)}
+      {!shown.length && <small>No items in this view.</small>}
+    </div>
+    <details className="manage-attention"><summary>Manage reminders</summary>
+      <p>Changes apply to your dashboard for today. The work stays open. A changed count will appear again.</p>
+      {items.map(({name,id,state})=><div key={id} className="daily-actions">
+        <strong>{name}</strong>
+        {state==='Open'?<>
+          <Button onClick={()=>mark(id,{until:Date.now()+3600000})}>Remind in 1 hour</Button>
+          <Button onClick={()=>mark(id,{seen:true})}>Reviewed today</Button></>:
+          <Button onClick={()=>mark(id,null)}>Show again</Button>}
+        {enabled('Follow-Ups') && <Button onClick={()=>navigate('Follow-Ups','',{view:'add',focus:{issue_title:name}})}>Create follow-up</Button>}
+      </div>)}
+    </details>
   </section>
 }
 

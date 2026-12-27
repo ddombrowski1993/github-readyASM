@@ -1,3 +1,5 @@
+import {Impact} from './DirectorySummary'
+import {useEnabled} from './availability'
 import {usePageState} from './everyday'
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { useEffect, useState } from 'react'
@@ -71,7 +73,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     rememberView?.(views[tabs.indexOf(tab)], undefined, reporting ? {month} :
       tab === tabs[0] && filters.start <= filters.end ? {start:filters.start,end:filters.end} : undefined)
   }, [tab, reporting, month, filters.start, filters.end, rememberView, managedRange])
-  const [form, setForm] = useState(blank)
+  const enabled=useEnabled()
+  const [form, setForm] = useState(()=>({...blank(),employee_id:initial?.employee || ''}))
   const [original, setOriginal] = useState(form)
   const dirty = Object.keys(original).some(key => String(original[key] ?? '') !== String(form[key] ?? ''))
   useDraftGuard(() => dirty)
@@ -137,6 +140,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       refresh(value => value + 1)
       setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.',
         detail:[employee?.full_name,form.event_type,form.status,form.event_date===form.end_date ? form.event_date : form.event_date+' to '+form.end_date].filter(Boolean).join(' · '),
+        employee:form.employee_id, check:!['cancelled','canceled','denied'].includes(form.status.toLowerCase()),
         range:remove ? null : range, longLeave:!remove && longLeave })
       setTab(tabs[0])
     } catch (err) {
@@ -163,6 +167,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     {feedback && !feedback.error && tab===tabs[0] && <SavedNotice>
       <strong>{feedback.message}</strong> {feedback.detail}
       {feedback.longLeave && <p>This leave exceeds the register limit. Only the first day is shown below.</p>}
+      {feedback.range && feedback.check && enabled('View Schedule') &&
+        <Impact range={feedback.range} employee={feedback.employee} {...{base,navigate,onExpired}}/>}
       {feedback.range && <div className="attendance-next">Published stops are unchanged.
         <Button destination="View Schedule" onClick={()=>navigate('View Schedule','',{range:feedback.range})}>
           {feedback.longLeave?'Review first day':'Review schedules for these dates'}</Button></div>}

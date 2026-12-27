@@ -445,3 +445,35 @@ def test_daily_before_upgrade(api_environment):
         login(client, "member")
         assert client.get(BASE + "brief?day=" + DAY).json() == {"available": False}
         assert client.get(BASE + "personal?day=" + DAY).status_code == 409
+
+
+def test_directory_context_and_coverage(personal):
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        root = "/api/workspaces/3/"
+        with personal.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                update employees set team_id=1 where id=1;
+                insert into schedule_items(schedule_id, schedule_date, store_id, employee_id, team_id,
+                    work_type,status,pmt_schedule_run_id,rain_delay,created_at,updated_at)
+                values(1,'2027-01-10',1,1,null,'PMT','Scheduled',2,false,now(),now()),
+                      (1,'2027-01-10',1,1,null,'PMT','Completed',1,false,now(),now()),
+                      (1,'2027-01-10',1,null,1,'Brand Enhancement','Scheduled',null,false,now(),now())
+            """)
+        store = client.get(root+"stores/1?summary=1").json()
+        assert store["equipment"]["orders"] == 1
+        assert store["mine"] is None
+        employee = client.get(root+"employee-profile/1?summary=1").json()
+        assert employee["assignments"] == 1 and not employee["off"]
+        path = "attendance/impact?start=2027-01-10&end=2027-01-10&employee=1"
+        rows = client.get(root+path).json()["rows"]
+        assert sorted((r["work_type"],r["stops"],r["shared"]) for r in rows) == [
+            ("Brand Enhancement", 1, True), ("PMT", 1, False)]
+        assert client.get("/api/workspaces/4/"+path).status_code == 403
+        with personal.begin() as conn:
+            conn.exec_driver_sql("""update public.app_metadata set metadata_value=
+                '{"Site Visits":false,"equipment":false,"View Schedule":false}' where metadata_key='hybrid.modules'""")
+        assert client.get(root+path).status_code == 403
+        assert {"mine","last_visit","equipment","followups","schedule"}.isdisjoint(
+            client.get(root+"stores/1?summary=1").json())

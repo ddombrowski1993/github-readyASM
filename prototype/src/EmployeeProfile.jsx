@@ -1,3 +1,4 @@
+import {DirectorySummary} from './DirectorySummary'
 import {SectionHint} from './ContextHelp'
 import React, { useState } from 'react'
 import SupportContacts from './SupportContacts'
@@ -19,7 +20,8 @@ export default function EmployeeProfile({ workspace, navigate, identifier, onExp
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
-    {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} guide={guide} />
+    {data ? <>{data.employee && <DirectorySummary row={data.employee} {...{path,identifier,onExpired}}/>}
+      <ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} guide={guide} />
       {identifier && <SupportContacts workspace={workspace} onExpired={onExpired} employee={identifier}/>}
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&

@@ -1235,7 +1235,19 @@ def register_export(data, output, filename):
                     headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
 
 
+def directory_summary(request, *, store):
+    from src.react_daily import summary
+    actor, slug, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        owner = confirm_workspace_access(request, session, actor, slug)["id"]
+        return safe_json(summary(session, schema, owner, request.state.modules,
+                                 request.path_params["record"], store=store))
+
+
 def store_detail(request):
+    if request.query_params.get("summary") == "1":
+        return directory_summary(request, store=True)
+
     from src.react_stores import details
 
     schema = workspace_schema(request)
@@ -1426,6 +1438,9 @@ def commit_employee_home(request, payload):
 
 
 def employee_profile(request):
+    if request.query_params.get("summary") == "1" and "record" in request.path_params:
+        return directory_summary(request, store=False)
+
     from src.react_employees import employee_form
 
     schema = workspace_schema(request)
@@ -4935,6 +4950,15 @@ def attendance_read(request):
     operation = request.path_params.get("view")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if operation == "impact":
+                if not request.state.modules["View Schedule"]:
+                    raise ApiError(403, "Schedule access is required.")
+                from src.react_daily import impact
+                start, end = react_attendance.bounds(request.query_params)
+                employee = int(request.query_params.get("employee", "0"))
+                if not 0 < employee <= 2147483647:
+                    raise ValueError("Choose an employee.")
+                return safe_json({"rows": impact(session, employee, start, end)})
             if operation == "report":
                 month = request.query_params.get("month", date.today().strftime("%Y-%m"))
                 return JSONResponse(react_attendance.report(session, month))

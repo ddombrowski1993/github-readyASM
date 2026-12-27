@@ -1,3 +1,5 @@
+import ReportPresets from './ReportPresets'
+import {usePageState} from './everyday'
 import {SectionHint} from './ContextHelp'
 import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { lazy, Suspense, useState } from 'react'
@@ -24,7 +26,7 @@ export default function Reports(props) {
   const { workspace, onExpired, preset, manager, rememberView, availability } = props
   const path = 'workspaces/' + workspace + '/reports'
   const [template, setTemplate] = useState('Custom')
-  const [form, setForm] = useState({ ...initial, ...preset })
+  const [form, setForm] = usePageState('report'+(manager||''),{ ...initial, ...preset })
   React.useEffect(() => rememberView?.(form.scope === 'managed' ? 'managed' : ''), [form.scope, rememberView])
   // Refresh options and retire old previews without discarding the workbook or filters.
   return <>
@@ -68,7 +70,17 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
     setTemplate('Custom')
     setForm(previous => ({ ...previous, ...(typeRemoved ? {type: ''} : {}), ...(groupRemoved ? {work_group: ''} : {}) }))
   }, [data, pending, error, form.type, form.work_group, setForm, setTemplate])
-  const valid = data?.types.includes(form.type) && data.groups.includes(form.work_group)
+  const missing=data?Object.entries({...data.choices,status:data.statuses,priority:data.priorities,range:data.ranges})
+    .filter(([field,items])=>form[field] && form[field]!=='All' && !items.some(v=>(v.value??v)===form[field]))
+    .map(([key])=>readable(key)):[]
+  const valid = data?.types.includes(form.type) && data.groups.includes(form.work_group) && !missing.length
+  function apply(settings) {
+    const values={...initial,scope:form.scope}
+    for(const key of [...Object.keys(initial),'report_week','start','end']){
+      if(key!=='scope' && ['boolean','string'].includes(typeof settings[key])) values[key]=settings[key]
+    }
+    setForm(values);setTemplate('Custom');setReport(null);setNotice('');setProblem('');setDetail(null)
+  }
 
   function change(key, value) {
     setForm(previous => ({ ...previous, [key]: value, ...(key === 'type'
@@ -171,6 +183,10 @@ function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, te
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
+      <ReportPresets key={form.scope+':'+manager} storage={['reports',workspace,form.scope,manager||''].join('/')}
+        {...{apply,form,valid}} busy={busy||pending||!!error}/>
+      {!!missing.length && !pending && <p role="alert">Review unavailable filters · {missing.join(', ')}.
+        <Button onClick={()=>{clearOptional();if(missing.includes('Range'))change('range','This Week')}}>Clear unavailable filters</Button></p>}
       <details ref={configuration} open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
         {pending && !error && <p role="status">Loading reporting filters…</p>}
