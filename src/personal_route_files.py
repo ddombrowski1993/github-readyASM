@@ -91,12 +91,16 @@ def export_rows(route):
 
     rows = [item("Start", route["start"], "Start")]
     skipped = []
-    for stop in route["stops"]:
+    restarts = {r["after"]: r for r in route.get("restarts", [])}
+    for i, stop in enumerate(route["stops"], 1):
         if stop.get("skipped"):
             skipped.append(item("", stop, "Skipped", None, None))
             continue
         status = "Visited" if stop.get("visit_id") else "Reached" if stop.get("arrived") else "Remaining"
-        rows.append(item(len(rows), stop, status, stop["miles"], stop["minutes"]))
+        rows.append(item(i, stop, status, stop["miles"], stop["minutes"]))
+        if i in restarts:
+            r = restarts[i]
+            rows.append(item("R", r, "Resume", r["miles"], r["minutes"]))
     if route["end"] == "last":
         rows[-1]["Status"] += " / Finish"
     else:
@@ -134,7 +138,7 @@ def diagram(rows):
 
 def export_route(route, kind):
     rows = export_rows(route)
-    estimate = f"Straight-line estimates at {route['speed']} mph"
+    estimate = "OSRM road estimates · no live traffic" if route.get("road") else f"Straight-line estimates at {route['speed']} mph"
     if kind == "xlsx":
         rows.append({"Stop": "Total", "Destination": route["name"], "Miles": route["miles"],
                      "Minutes": route["minutes"], "Status": estimate})
@@ -153,7 +157,7 @@ def export_route(route, kind):
     story = [Paragraph(escape(route["name"]), styles["Title"]),
              Paragraph(f"{route['day']} &nbsp; | &nbsp; {total} destinations &nbsp; | &nbsp; "
                        f"{route['miles']} mi &nbsp; | &nbsp; ~{route['minutes']} min", styles["Heading3"]),
-             Paragraph(estimate + ". Allow extra time for roads and traffic.", styles["Normal"]),
+             Paragraph(estimate + ". Lines show sequence only. Use navigation for directions.", styles["Normal"]),
              Spacer(1, 10), diagram(rows), Spacer(1, 12)]
     table = [["Stop", "Destination", "Full address", "Miles", "Min", "Status"]]
     for r in rows:

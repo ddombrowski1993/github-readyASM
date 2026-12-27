@@ -1,6 +1,7 @@
 """Private itineraries in a selected workspace. Only store check-ins enter Site Visits."""
 from datetime import datetime, time, timezone
 from io import BytesIO
+from hashlib import sha256
 import json
 from uuid import UUID
 
@@ -10,10 +11,9 @@ from sqlalchemy import select, text
 from src.exports import excel_bytes
 from src.models import AuditLog, SiteVisit, Store
 from src.pdf_reports import build_pdf_document
-from src.pmt_planning import optimize_open_store_route
+from src.personal_routing import Travel, coords, order_stops, road_provider, road_table
 from src.react_site_visits import CHECKLIST, locked_open_visit, parse_date
 from src.react_territories import TerritoryConflict
-from src.scheduler import haversine_miles
 
 STORE_FIELDS = (Store.id.label("store_id"), Store.store_number, Store.address, Store.city,
                 Store.state, Store.zip, Store.latitude, Store.longitude)
@@ -44,7 +44,7 @@ def place(value):
     if not label:
         raise ValueError("Name the location.")
     return dict(label=label, address=string(value.get("address", ""), 400),
-                latitude=value["latitude"], longitude=value["longitude"])
+                latitude=float(value["latitude"]), longitude=float(value["longitude"]))
 
 
 def inventory(session, ids=None):
@@ -90,65 +90,58 @@ def overview(session, owner, day):
         where c.owner_id=:owner and v.visit_date=:day and v.status='Completed'
         order by c.local_time desc, v.id desc
     """), {"owner": owner, "day": parse_date(day)}).mappings()
-    return dict(asm=asm, home=home, stores=inventory(session), places=[dict(row) for row in places],
+    return dict(asm=asm, home=home, road_available=bool(road_provider()), stores=inventory(session), places=[dict(row) for row in places],
                 routes=[dict(row) for row in routes], appointments=[dict(row) for row in plans],
                 today=[dict(row) for row in today])
 
 
-def distance(a, b):
-    return haversine_miles(a["latitude"], a["longitude"], b["latitude"], b["longitude"])
+def endpoint(plan):
+    return plan["start"] if plan["end"] == "same" else None if plan["end"] == "last" else plan["end"]
 
 
-def order_stops(stops, start, end, mode):
-    """Pin the endpoints and any required first store as separate priority tiers."""
-    if mode == "custom" or len(stops) < 2:
-        return stops
-    points = [start]
-    tiers = [0]
-    rest = stops.copy()
-    stores = [s for s in stops if "store_id" in s]
-    if mode == "outward":
-        result = sorted(stops, key=lambda s: distance(start, s))
-        if stores and not end:
-            last = max(stores, key=lambda s: distance(start, s))
-            result.remove(last)
-            result.append(last)
-        return result
-    if stores and mode in ("furthest", "closest"):
-        first = (max if mode == "furthest" else min)(stores, key=lambda s: distance(start, s))
-        rest.remove(first)
-        points.append(first)
-        tiers.append(1)
-    points.extend(rest)
-    tiers.extend([2] * len(rest))
-    if end:
-        points.append(end)
-        tiers.append(3)
-    coords = [(s["latitude"], s["longitude"]) for s in points]
-    order = optimize_open_store_route(coords, tiers, [list(range(len(points)))])
-    return [points[i] for i in order if tiers[i] in (1, 2)]
+def journey(plan):
+    yield plan["start"]
+    restarts = {s["after"]: s for s in plan.get("restarts", [])}
+    for i, stop in enumerate(plan["stops"], 1):
+        if not stop.get("skipped"):
+            yield stop
+            if i in restarts:
+                yield restarts[i]
+    if endpoint(plan):
+        yield endpoint(plan)
 
 
 def itinerary(route):
-    plan = route["plan"]
-    previous = plan["start"]
-    total = 0
-    for stop in plan["stops"]:
-        if stop.get("skipped"):
-            continue
-        miles = distance(previous, stop)
-        stop["miles"] = round(miles, 1)
-        stop["minutes"] = round(miles * 60 / plan["speed"])
-        total += miles
+    """Build every displayed leg from the same saved order, without mutating its snapshots."""
+    source = route["plan"]
+    travel = Travel(source)
+    plan = {k: v for k, v in source.items() if k not in ("roads", "restore", "stops", "restarts")}
+    plan.update(stops=[], restarts=[], road=bool(travel.table), can_restore="restore" in source)
+    previous = source["start"]
+    miles = minutes = 0
+    restarts = {s["after"]: s for s in source.get("restarts", [])}
+
+    def leg(stop):
+        nonlocal previous, miles, minutes
+        length, duration = travel.leg(previous, stop)
         previous = stop
-    end = plan["start"] if plan["end"] == "same" else plan["end"]
-    if end != "last":
-        miles = distance(previous, end)
-        plan["return_miles"] = round(miles, 1)
-        plan["return_minutes"] = round(miles * 60 / plan["speed"])
-        total += miles
-    return {**{k: route[k] for k in ("id", "day", "name", "version")}, **plan,
-            "miles": round(total, 1), "minutes": round(total * 60 / plan["speed"])}
+        miles += length
+        minutes += duration
+        return dict(stop, miles=round(length, 1), minutes=round(duration))
+
+    for i, stop in enumerate(source["stops"], 1):
+        plan["stops"].append(stop if stop.get("skipped") else leg(stop))
+        if i in restarts:
+            plan["restarts"].append(leg(restarts[i]))
+    if endpoint(source):
+        last = leg(endpoint(source))
+        plan.update(return_miles=last["miles"], return_minutes=last["minutes"])
+    return dict(plan, id=route.get("id"), day=str(route["day"]), name=route["name"],
+                version=route.get("version"), miles=round(miles, 1), minutes=round(minutes))
+
+
+def signature(view):
+    return sha256(json.dumps(view, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def read_route(session, owner, key, version=None, *, lock=False):
@@ -176,7 +169,7 @@ def finished(stop):
     return "visit_id" in stop or "arrived" in stop
 
 
-def save_route(session, owner, data):
+def prepare_route(session, owner, data):
     day = parse_date(data.get("day"))
     name = string(data.get("name", ""), 100) or f"Visits · {day}"
     mode = data.get("mode")
@@ -218,17 +211,115 @@ def save_route(session, owner, data):
         if item.get("skipped") is True:
             skipped.append({**stop, "skipped": True})
         else:
-            active.append(stop)
+            active.append(dict(stop, locked=True) if item.get("locked") is True else stop)
     if not seen:
         raise ValueError("Add a store or destination.")
-    origin = done[-1] if done else start
-    target = start if end == "same" else None if end == "last" else end
-    ordered = order_stops(active, origin, target, mode)
-    plan = dict(start=start, end=end, mode=mode, speed=speed, stops=done + ordered + skipped)
-    return {"id": write_route(session, owner, dict(id=data.get("id"), name=name, day=day, plan=plan))}
+    restarts = previous["plan"].get("restarts", []) if done else []
+    plan = dict(start=start, end=end, mode=mode, speed=speed, stops=done + active + skipped, restarts=restarts)
+    if data.get("road") is True:
+        plan["roads"] = road_table(journey(plan))
+    if data.get("as_shown") is not True:
+        origin = remaining_origin(plan, done)
+        ordered = order_stops(active, origin, endpoint(plan), mode, Travel(plan))
+        plan["stops"] = done + ordered + skipped
+    return dict(id=data.get("id"), version=data.get("version"), name=name, day=day, plan=plan)
+
+
+def save_route(session, owner, data):
+    route = prepare_route(session, owner, data)
+    if data.get("preview") is True:
+        view = itinerary(route)
+        return dict(route=view, signature=signature(view))
+    if "signature" in data and signature(itinerary(route)) != data["signature"]:
+        raise TerritoryConflict("Locations or estimates changed. Generate a new preview before saving.")
+    return {"id": write_route(session, owner, route)}
+
+
+def remaining_origin(plan, done):
+    if not done:
+        return plan["start"]
+    return next((p for p in plan.get("restarts", []) if p["after"] == len(done)), done[-1])
+
+
+def rethink(session, owner, data):
+    """Only an explicit, version-checked confirmation can write a suggested order."""
+    draft = data.get("draft")
+    action = data.get("action", "preview")
+    if draft is not None:
+        if action != "preview" or not isinstance(draft, dict) or draft.get("id") is not None:
+            raise ValueError("Generate a new draft first.")
+        route = prepare_route(session, owner, dict(draft, as_shown=True))
+    else:
+        route = read_route(session, owner, data.get("id"), data.get("version"), lock=action != "preview")
+        if route["version"] != data.get("version"):
+            raise TerritoryConflict(STALE)
+    plan = route["plan"]
+    if action == "restore":
+        if "restore" not in plan:
+            raise TerritoryConflict(STALE)
+        previous = plan.pop("restore")
+        plan["stops"] = [plan["stops"][i] for i in previous.pop("indices")]
+        plan.update(previous)
+        return {"id": write_route(session, owner, route)}
+    if action not in ("preview", "accept"):
+        raise ValueError("Choose a route action.")
+
+    done = [s for s in plan["stops"] if finished(s)]
+    skipped = [s for s in plan["stops"] if s.get("skipped")]
+    active = [s for s in plan["stops"] if not finished(s) and not s.get("skipped")]
+    if not active:
+        raise ValueError("This route has no remaining stops.")
+    before = dict(mode=plan["mode"], restarts=plan.get("restarts", []))
+    changed_origin = False
+    if data.get("origin") is not None:
+        if not done:
+            raise ValueError("Change the start in Edit route.")
+        origin = place(data["origin"])
+        changed_origin = coords(origin) != coords(remaining_origin(plan, done))
+        if changed_origin:
+            plan["restarts"] = [p for p in before["restarts"] if p["after"] < len(done)]
+            plan["restarts"].append(dict(origin, after=len(done)))
+            if plan.get("roads"):
+                before["roads"] = plan["roads"]
+                plan["roads"] = road_table(journey(plan))
+    origin = remaining_origin(plan, done)
+    target = endpoint(plan)
+    travel = Travel(plan)
+    ordered = order_stops(active, origin, target, "recommended", travel, thorough=True)
+
+    def totals(sequence):
+        points = [origin, *sequence] + ([target] if target else [])
+        return tuple(map(sum, zip(*(travel.leg(a, b) for a, b in zip(points, points[1:])))))
+
+    old_miles, old_time = totals(active)
+    miles, minutes = totals(ordered)
+    # Never sell an equal-cost reversal or rounding noise as a saving.
+    better = round(miles, 1) < round(old_miles, 1) or (
+        miles <= old_miles and round(minutes) < round(old_time))
+    if not better:
+        ordered = active
+        miles, minutes = old_miles, old_time
+    if better or changed_origin:
+        upcoming = done + ordered + skipped
+        before["indices"] = [upcoming.index(s) for s in plan["stops"]]
+        plan["stops"] = upcoming
+        if draft is None:
+            plan["restore"] = before
+        plan["mode"] = "recommended"
+    view = itinerary(route)
+    comparison = dict(route=view, improved=better, changed_origin=changed_origin,
+                      current=[round(old_miles, 1), round(old_time)], proposed=[round(miles, 1), round(minutes)],
+                      percent=round(100 * (old_miles - miles) / old_miles, 1) if old_miles else 0,
+                      exact=sum(not s.get("locked") for s in active) <= 14)
+    if action == "preview":
+        return dict(comparison, signature=signature(comparison), route_signature=signature(view))
+    if not (better or changed_origin) or signature(comparison) != data.get("signature"):
+        raise TerritoryConflict("The proposal changed. Choose Rethink Route again.")
+    return {"id": write_route(session, owner, route)}
 
 
 def move_to_completed(route, stop):
+    route["plan"].pop("restore", None)
     stops = route["plan"]["stops"]
     stops.remove(stop)
     stops.insert(sum(map(finished, stops)), stop)
@@ -333,6 +424,11 @@ def correct(session, actor, data):
             for field in ("visit_id", "visit_version", "day", "time"):
                 del stop[field]
             stops = route["plan"]["stops"]
+            plan = route["plan"]
+            plan.pop("restore", None)
+            position = stops.index(stop) + 1
+            plan["restarts"] = [dict(r, after=r["after"] - int(r["after"] > position))
+                                for r in plan.get("restarts", []) if r["after"] != position]
             stops.remove(stop)
             stops.insert(sum(map(finished, stops)), stop)
     else:

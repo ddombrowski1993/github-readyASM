@@ -5235,7 +5235,7 @@ async def site_visit_write(request):
         context = await run_in_threadpool(workspace_context, request)
         filename, content = await read_file(request, 5 * 1024 * 1024)
         return await run_in_threadpool(visit_workbook, request, context, filename, content)
-    limit = 192 if request.path_params["action"] == "route" else 48
+    limit = 192 if request.path_params["action"] in {"route", "rethink"} else 48
     return await run_in_threadpool(save_site_visit, request, await json_payload(request, limit=limit * 1024))
 
 
@@ -5258,16 +5258,18 @@ def save_site_visit(request, data):
         if not point or not personal.located(point):
             raise ApiError(400, "No unique street match. Check the address or enter coordinates.")
         return safe_json(point)
-    if action not in {"plan", "complete", "reschedule", "route", "place", "record", "correct"}:
+    if action not in {"plan", "complete", "reschedule", "route", "rethink", "place", "record", "correct"}:
         raise ApiError(404, "Site visit action not found.")
     label = actor["email"] or actor["username"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
-            if action in {"route", "place", "record", "correct"}:
+            if action in {"route", "rethink", "place", "record", "correct"}:
                 require_personal_visits(session, schema)
                 if action == "route":
                     result = personal.save_route(session, actor["id"], data)
+                elif action == "rethink":
+                    result = personal.rethink(session, actor["id"], data)
                 elif action == "place":
                     result = personal.save_place(session, actor["id"], data)
                 elif action == "record":

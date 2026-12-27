@@ -306,6 +306,75 @@ def test_location_checks_and_feature_gate(personal, monkeypatch):
                                     where metadata_key='hybrid.modules'""")
         for action in ("personal?day=" + DAY, "history", "route?id=1"):
             assert client.get(BASE + action).status_code == 403
-        for action in ("locate", "workbook", "route", "place", "record", "correct"):
+        for action in ("locate", "workbook", "route", "rethink", "place", "record", "correct"):
             assert client.post(BASE + action, json=payload).status_code == 403
         assert len(calls) == 3
+
+
+def test_rethink_preview_accept_restore_and_resume(personal):
+    from pypdf import PdfReader
+
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+
+        def post(action, payload, status=200):
+            response = client.post(BASE + action, json=payload)
+            assert response.status_code == status, response.text
+            return response.json()
+
+        state = BASE + "personal?day=" + DAY
+        a, b, c, _, d = client.get(state).json()["stores"]
+        hotel = dict(HOME, label="Finish", latitude=40.85)
+        plan = dict(day=DAY, start=HOME, end=hotel, mode="custom",
+                    stops=[a, d, dict(c, locked=True), b, dict(hotel, latitude=40.92, skipped=True)])
+        preview = post("route", dict(plan, preview=True))
+        proposed = post("rethink", {"draft": preview["route"]})
+        assert proposed["improved"] and proposed["percent"] > 0
+        assert client.get(state).json()["routes"] == []
+        post("route", dict(plan, signature="old"), 409)
+        key = post("route", dict(plan, signature=preview["signature"]))["id"]
+        url = BASE + "route?id=" + str(key)
+
+        def read():
+            return client.get(url).json()
+
+        saved = read()
+        post("record", dict(day=DAY, time="08:35", notes="Original notes", request_id=str(uuid4()),
+                            route_id=key, version=saved["version"], index=0, **a))
+        original = read()
+        request = dict(id=key, version=original["version"], origin=dict(HOME, label="Restart", latitude=40.15))
+        proposal = post("rethink", request)
+        assert read() == original and proposal["improved"] and proposal["exact"]
+        assert proposal["proposed"][0] < proposal["current"][0]
+        assert client.post(BASE.replace("/3/", "/4/") + "rethink", json=request).status_code == 403
+        with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as other:
+            login(other, "manager")
+            assert other.post(BASE + "rethink", json=request).status_code == 409
+        post("rethink", dict(request, action="accept", signature="stale"), 409)
+        post("rethink", dict(request, action="accept", signature=proposal["signature"]))
+        post("rethink", request, 409)
+        updated = read()
+        assert updated == dict(proposal["route"], version=updated["version"])
+        assert updated["stops"][0] == original["stops"][0]
+        assert updated["stops"][2]["locked"] and updated["stops"][2]["store_number"] == "303"
+        assert updated["stops"][-1]["skipped"] and updated["end"] == hotel
+        assert updated["restarts"][0]["after"] == 1
+        assert client.get(state).json()["today"][0]["comments"] == "Original notes"
+        assert not post("rethink", dict(id=key, version=updated["version"]))["improved"]
+        download = url + "&version=" + str(updated["version"]) + "&format="
+        rows = list(load_workbook(BytesIO(client.get(download + "xlsx").content)).active.values)
+        assert [r[0] for r in rows[1:]] == ["Start", 1, "R", 2, 3, 4, "End", None, "Total"]
+        assert rows[-1][9:11] == (updated["miles"], updated["minutes"])
+        pdf = PdfReader(BytesIO(client.get(download + "pdf").content))
+        body = " ".join(page.extract_text() for page in pdf.pages)
+        assert "Restart" in body and str(updated["miles"]) + " mi" in body
+        for n, i in enumerate((2, 4, 5, 6)):
+            assert rows[i][1] == updated["stops"][n]["store_number"]
+        assert body.index("Store 101") < body.index("Restart") < body.index("Store 202") < body.index("Store 303") < body.index("Store 45574")
+        post("rethink", dict(id=key, version=updated["version"], action="restore"))
+        restored = read()
+        assert restored == dict(original, version=restored["version"])
+        assert len(client.get(BASE + "history").json()["rows"]) == 1
+        draft = proposed["route"]
+        new_id = post("route", dict(draft, as_shown=True, signature=proposed["route_signature"]))["id"]
+        assert client.get(BASE + f"route?id={new_id}").json()["stops"] == draft["stops"]
