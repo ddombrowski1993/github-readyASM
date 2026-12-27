@@ -4,7 +4,8 @@ import {ChevronDown, ChevronUp, Navigation, Route, SlidersHorizontal} from 'luci
 import {Daily} from './everyday'
 import {Button, Panel} from './ui'
 import {label,useEnabled} from './availability'
-import {useResource} from './live'
+import {post,useResource} from './live'
+import {useDraftGuard} from './draftGuard'
 import {localNow, title, address} from './visitLookup'
 
 const sections={
@@ -13,8 +14,40 @@ const sections={
   equipment:'Equipment',charts:'Charts'
 }
 
-export function DayRoute({workspace,onExpired}) {
+export function useFieldMode() {
+  const {prefs,save}=useContext(Daily)
+  const enabled=useEnabled()
+  const [phone,setPhone]=useState(()=>window.matchMedia('(max-width:760px)').matches)
+  useEffect(()=>{
+    const query=window.matchMedia('(max-width:760px)')
+    const change=()=>setPhone(query.matches)
+    query.addEventListener('change',change)
+    return ()=>query.removeEventListener('change',change)
+  },[])
+  const key=phone?'fieldPhone':'fieldDesktop'
+  return {field:enabled('Site Visits') && !!prefs[key],toggle:()=>save({[key]:!prefs[key]})}
+}
+
+export function FieldHome({workspace,onExpired,exit}) {
   const {navigate}=useContext(Daily)
+  const enabled=useEnabled()
+  return <div className="field-home">
+    <div className="daily-actions"><h1>Field Mode</h1><Button onClick={exit}>Exit Field Mode</Button></div>
+    <DayRoute {...{workspace,onExpired}} field/>
+    <div className="daily-actions">
+      <Button onClick={()=>navigate('Site Visits','',{view:'saved'})}>Saved routes</Button>
+      {enabled('Stores') && <Button onClick={()=>navigate('Stores')}>Find a store</Button>}
+      {enabled('View Schedule') && <Button onClick={()=>navigate('View Schedule','',{today:true})}>Today’s schedule</Button>}
+      {enabled('Call-Off & PTO') && <Button onClick={()=>navigate('Call-Off & PTO','',{view:'add'})}>Record absence</Button>}
+    </div>
+  </div>
+}
+
+export function DayRoute({workspace,onExpired,field=false}) {
+  const {navigate}=useContext(Daily)
+  const [busy,wait]=useState(false)
+  const [message,tell]=useState(null)
+  useDraftGuard(()=>busy)
   const [refresh,update]=useState(0)
   useEffect(()=>{
     const refresh=()=>{if(!document.hidden)update(n=>n+1)}
@@ -23,17 +56,34 @@ export function DayRoute({workspace,onExpired}) {
     return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh)}
   },[])
   const day=localNow().day
-  const {data,error}=useResource('workspaces/'+workspace+'/site-visits/brief?day='+day+'&rev='+refresh,onExpired,true)
+  const base='workspaces/'+workspace+'/site-visits'
+  const {data,error,pending}=useResource(base+'/brief?day='+day+'&rev='+refresh,onExpired,true)
   if(data?.available===false)return <section className="panel daily-route">
     <p>Personal visits require a workspace upgrade. Annual planning is available.</p>
     <Button onClick={()=>navigate('Site Visits')}>Open annual visits</Button>
   </section>
   const next=data?.next
-  const open=view=>navigate('Site Visits','',{view,day,id:view==='today'?next?.id:undefined})
+  const open=(view,details=false)=>navigate('Site Visits','',{view,day,id:view==='today'?next?.id:undefined,
+    details:details?next?.stop.store_id:null})
+  async function record(){
+    if(busy || pending || !next || error)return
+    if(localNow().day!==day){update(n=>n+1);return}
+    wait(true);tell(null)
+    try {
+      const {store_id,store_number}=next.stop
+      await post(base+'/record',{store_id,store_number,route_id:next.id,version:next.version,index:next.index,
+        request_id:crypto.randomUUID(),...localNow()})
+      tell({text:(store_id?'Visit recorded · ':'Reached · ')+title(next.stop)})
+    } catch(e) {
+      if(e.status===401)onExpired()
+      else tell({failed:true,text:e.message+' Check Today’s Visits before trying again.'})
+    } finally {update(n=>n+1);wait(false)}
+  }
   return <section className="panel daily-route">
     <div className="day-text">
       <h2>My visits <small>{new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}</small></h2>
-      {next && <><b>Next · {title(next.stop)}</b><p>{address(next.stop)}</p></>}
+      {message && <p role={message.failed?'alert':'status'}>{message.text}</p>}
+      {next && <><small>{next.name}</small><b>Next · {title(next.stop)}</b><p>{address(next.stop)}</p></>}
       {error?<p role="status">Couldn’t refresh personal visits. Open Site Visits to check.</p>:
         data && <p>{data.planned || next ? data.visited+' of '+data.planned+' stores visited · '+data.remaining+' stops left':'No personal route today'}
           {data.recorded>data.visited?' · '+(data.recorded-data.visited)+' other visits':''}</p>}
@@ -42,9 +92,15 @@ export function DayRoute({workspace,onExpired}) {
       {next && <a className="button primary" target="_blank" rel="noreferrer"
         href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(next.stop.latitude+','+next.stop.longitude)}>
         <Navigation size={16}/>Navigate</a>}
+      {field && next && <>
+        <Button disabled={busy||pending||!!error} onClick={record}>{busy?'Saving…':next.stop.store_id?'Mark visited':'Reached'}</Button>
+        {next.stop.store_id && <Button disabled={busy} onClick={()=>open('today',true)}>Visit details</Button>}
+      </>}
       <Button variant={next?'secondary':'primary'} icon={Route} onClick={()=>open(next?'today':'planner')}>{next?'Resume route':'Plan my route'}</Button>
       <Button onClick={()=>open('quick')}>Record visit</Button>
       {!next && <Button onClick={()=>open('today')}>Today’s visits</Button>}
+      {data?.recent && <Button onClick={()=>navigate('Site Visits','',{view:'saved',...data.recent})}>
+        Resume unfinished · {data.recent.day}</Button>}
     </div>
   </section>
 }
@@ -106,7 +162,7 @@ export function Attention({data,setCard}) {
   </section>
 }
 
-export function DashboardLayout({items}) {
+export function DashboardLayout({items,toggle}) {
   const {prefs,pages,save,favorites,navigate}=useContext(Daily)
   const tasks=dailyTasks(pages)
   const pinned=tasks.filter(task=>Array.isArray(prefs.tasks) && prefs.tasks.includes(task.title))
@@ -114,7 +170,7 @@ export function DashboardLayout({items}) {
   const keys=Object.keys(sections).filter(id=>items[id])
   const order=[...new Set([...(Array.isArray(prefs.order)?prefs.order:[]),...keys])].filter(id=>keys.includes(id))
   const hidden=Array.isArray(prefs.hidden)?prefs.hidden:[]
-  const toggle=(list,id)=>list.includes(id)?list.filter(x=>x!==id):[...list,id]
+  const toggleItem=(list,id)=>list.includes(id)?list.filter(x=>x!==id):[...list,id]
   function move(i,by){
     const updated=[...order]
     updated.splice(i+by,0,...updated.splice(i,1))
@@ -123,13 +179,14 @@ export function DashboardLayout({items}) {
   return <>
     <div className="daily-actions customize-day">
       {pinned.map(t=><Button key={t.title} onClick={()=>navigate(t.page,'',t.open())}>{t.title}</Button>)}
+      {items.day && <Button onClick={toggle}>Field Mode</Button>}
       <Button icon={SlidersHorizontal} aria-expanded={edit} onClick={()=>setEdit(!edit)}>{edit?'Done customizing':'Customize dashboard'}</Button>
     </div>
     {edit && <Panel title="My dashboard" subtitle="Saved on this device for your account and the selected workspace.">
       <div className="daily-settings">
         <div><h3>Show and arrange sections</h3>
           {order.map((key,i)=><div className="daily-choice" key={key}>
-            <label><input type="checkbox" checked={!hidden.includes(key)} onChange={()=>save({hidden:toggle(hidden,key)})}/>{sections[key]}</label>
+            <label><input type="checkbox" checked={!hidden.includes(key)} onChange={()=>save({hidden:toggleItem(hidden,key)})}/>{sections[key]}</label>
             {[-1,1].map(by=><button key={by} className="icon-button" disabled={!order[i+by]} onClick={()=>move(i,by)}
               aria-label={'Move '+sections[key]+(by<0?' up':' down')}>{by<0?<ChevronUp/>:<ChevronDown/>}</button>)}
           </div>)}
@@ -141,7 +198,7 @@ export function DashboardLayout({items}) {
           <option value="">Choose a page…</option>
           {pages.filter(p=>!favorites.includes(p)).map(p=><option key={p} value={p}>{label(p)}</option>)}
         </select></label>
-        <div className="daily-actions">{favorites.map(p=><Button key={p} onClick={()=>save({favorites:toggle(favorites,p)})}>Remove {label(p)}</Button>)}</div>
+        <div className="daily-actions">{favorites.map(p=><Button key={p} onClick={()=>save({favorites:toggleItem(favorites,p)})}>Remove {label(p)}</Button>)}</div>
         <label>Pin a task<select aria-label="Pin a task" value="" onChange={e=>e.target.value && save({tasks:[...pinned.map(t=>t.title),e.target.value]})}>
           <option value="">Choose a task…</option>
           {tasks.filter(t=>!pinned.includes(t)).map(t=><option key={t.title}>{t.title}</option>)}

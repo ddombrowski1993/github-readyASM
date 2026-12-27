@@ -1,3 +1,4 @@
+import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
@@ -416,6 +417,8 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
             {settings.basis===manual && ' · '+[settings.location,settings.latitude,settings.longitude].filter(Boolean).join(' ')}
             {settings.basis===base && ' · '+[settings.base_city,settings.base_state].filter(Boolean).join(' ')}
           <SectionHint title="Advanced Calibration options"/></summary>
+          <ScheduleDefaults service="Calibration" options={options.data} settings={settings} locked={!!draft || editing}
+            apply={next=>{setSettings(previous=>({...previous,...next}));reset()}}/>
         <div className="filterbar">
           <Select label="Routing start" options={options.data.bases} value={settings.basis} onChange={value => set('basis', value)} />
           <Select label="Route direction" options={options.data.directions} value={settings.direction} onChange={value => set('direction', value)} />

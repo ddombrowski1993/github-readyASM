@@ -71,9 +71,12 @@ function progress(route) {
   return [route.planned+' planned',route.visited+' visited',remaining+' remaining',route.skipped?route.skipped+' skipped':''].filter(Boolean).join(' · ')
 }
 
-function RouteDay({route, data, save, dirty, change, base}) {
+function RouteDay({route, data, save, dirty, change, base, initialDetail}) {
   const focus = useVisitFocus()
-  const [details, select] = useState(null)
+  const [details, select] = useState(()=>route.stops.some(s=>s.store_id===initialDetail && !finished(s) && !s.skipped)?initialDetail:null)
+  useEffect(()=>{
+    if(details)document.getElementById('visit-stop-'+details)?.scrollIntoView({block:'center'})
+  },[details])
   const summary = data.routes.find(r=>r.id===route.id)
   const stops = route.stops.filter(s=>!s.skipped)
   const end = route.end==='last'?null:route.end==='same'?route.start:route.end
@@ -233,7 +236,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
   return <fieldset disabled={busy || pending || detail.pending} className="personal-visits">
     {(feedback?.error || error || detail.error) && <SavedNotice attention>{feedback?.error || error || detail.error}</SavedNotice>}
     {feedback?.message && <SavedNotice>{feedback.message}</SavedNotice>}
-    {tab==='planner' && <VisitPlanner key={context.seed?.id || 0} {...props} initialStore={context.storeId} initialDay={day} seed={context.seed} duplicate={context.duplicate} open={open}
+    {tab==='planner' && <VisitPlanner onExpired={onExpired} key={context.seed?.id || 0} {...props} initialStore={context.storeId} initialDay={day} seed={context.seed} duplicate={context.duplicate} open={open}
       cancel={()=>change(context.seed?'saved':'today',context.seed?{id:context.seed.id}:{})}/>}
     {tab==='quick' && <Panel title="Quick Record Visit" subtitle="Choose a store and confirm the visit. No route required.">
       {quick?<VisitEntry {...props} row={quick} close={()=>choose(null)}/>:<StoreSearch data={data} quick select={choose}/>}
@@ -246,7 +249,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
     {tab==='today' && routes.length>1 && <label>Today's route<select value={selected}
       onChange={e=>change('today',{day,id:+e.target.value})}>
       {routes.map(r=><option key={r.id} value={r.id}>{r.name} · {progress(r)}</option>)}</select></label>}
-    {selected && (route && data.routes.some(r=>r.id===selected) ? <RouteDay key={route.id} route={route} {...props}/> : <Pending error={detail.error}/>)}
+    {selected && (route && data.routes.some(r=>r.id===selected) ? <RouteDay initialDetail={context.details} key={route.id} route={route} {...props}/> : <Pending error={detail.error}/>)}
     {tab==='today' && <>
       {!selected && <Panel title="Today's Visits" subtitle={day}>
         <div className="visit-stack">

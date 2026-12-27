@@ -35,3 +35,25 @@ Search for the number or name and select the matching record. Review the overvie
 Choose **Generate Reports** and set the scope, report type, dates and filters. Use **My reports** to name and save the settings. The browser stores your chosen filters, which may include names. Use a trusted device. Workspace and managed report settings are kept separately.
 
 Choose a saved name and **Generate report** to refresh the figures. “This Week” advances with the calendar. A custom range and a specific PM upload week stay fixed. Check the filter summary and correct unavailable choices first. After changing filters, choose **Update report settings** or **Duplicate settings** to keep both versions. Deleting a preset only removes those saved settings.
+
+## Use Field Mode when parked
+
+On Dashboard choose **Field Mode**. Phone-sized and wider screens remember this separately. **Exit Field Mode** brings back the full dashboard. The workspace selector and navigation remain available.
+
+1. Check the next destination and address. **Navigate** opens Google Maps with that destination.
+2. Choose **Visit details** for notes, a different date or time, or a link to an existing appointment. Use **Mark visited** for a basic check-in. **Reached** advances a non-store destination without creating a visit.
+3. Wait for confirmation. If the connection drops, reopen **Today’s Visits** and check the stop before retrying. **Resume route** opens the itinerary for corrections. **Record visit** records an unplanned stop.
+
+## Choose a group of stores
+
+In **Plan My Route**, expand **Find stores for this trip**. Try a city and a 30-, 60- or 90-day gap since your last personal check-in. Where available, select a region, open annual appointments, open follow-ups or open equipment orders. The equipment date identifies the snapshot used.
+
+For nearby stores, enter a distance from the confirmed starting point or from any selected stop. This is a straight-line radius. It does not measure distance to a road. Select matches individually or review and confirm a batch. The list omits stores already included. Check missing coordinates separately.
+
+**Save current stores as a group** remembers the current store list under a name. On another day, select that group and add matching stores. Verify the results before generating. Groups and optional recovery apply to this account and area in this browser. References are checked against current inventory. The browser keeps no personal addresses or notes in these lists.
+
+Under **My route defaults**, choose an existing saved starting point or remember the selected routing preference. Enable **Remember unfinished store lists on this device** to restore the store numbers from a new route after a refresh. A recovered list excludes skipped stops, custom destinations, locks, and edits to previously saved routes. Keep the browser open if disconnected. Check-ins and route saves need a connection. Choose **Save Route** after reviewing the preview for a complete, persistent itinerary.
+
+## Reuse scheduling options
+
+PMT, BET and Calibration each keep their existing advanced settings. **Remember options** stores selected settings on this device. Choose **Apply remembered options** before creating a draft and check the summary. PMT keeps direction, mode and daily limit. BET and Calibration keep direction, daily capacity and workdays. People, territories, dates, travel locations and assignments stay out of these saved preferences. Each service keeps its own settings. **Forget options** removes the saved choice.

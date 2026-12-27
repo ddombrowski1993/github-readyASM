@@ -85,7 +85,19 @@ def brief(session, owner, day):
         select count(*) from personal_checkins c join site_visits v on v.id=c.visit_id
         where c.owner_id=:owner and v.visit_date=:day and v.status='Completed'
     """), args)
-    return dict(next=upcoming, planned=planned, visited=visited, remaining=remaining, recorded=recorded)
+    recent = None
+    if not upcoming:
+        row = session.execute(text("""
+            select id, day from personal_routes
+            where owner_id=:owner and day between cast(:day as date)-14 and cast(:day as date)-1
+              and exists (select from jsonb_array_elements(plan->'stops') stop
+                          where not (stop ?| array['visit_id','arrived','skipped']))
+            order by day desc, updated_at desc, id desc limit 1
+        """), args).mappings().first()
+        if row:
+            recent = dict(row)
+    return dict(next=upcoming, planned=planned, visited=visited, remaining=remaining,
+                recorded=recorded, recent=recent)
 
 
 def overview(session, owner, day):

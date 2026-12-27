@@ -1,3 +1,4 @@
+import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
@@ -454,6 +455,8 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
           <summary>Advanced BET options · {manual?'Manual route':directionName(settings.direction)} · {settings.weekdays.join(', ')||'Select work days'}
             {!manual && settings.include_unassigned?' · Include unassigned':''}{settings.exclude_completed?' · Skip completed':' · Include completed'}
           <SectionHint title="Advanced BET options"/></summary>
+          <ScheduleDefaults service="BET" options={options.data} settings={settings} locked={!!draft || editing || manual}
+            apply={next=>{setSettings(previous=>({...previous,...next}));invalidate()}}/>
         <div className="filterbar">
           <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
             options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />

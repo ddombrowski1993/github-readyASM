@@ -1,5 +1,5 @@
 import {DirectorySummary} from './DirectorySummary'
-import {DashboardLayout, DayRoute, Attention} from './DailyDashboard'
+import {FieldHome, useFieldMode, DashboardLayout, DayRoute, Attention} from './DailyDashboard'
 import {storeTypes} from './storeTypes'
 import {SectionHint} from './ContextHelp'
 import {ToolPage, ToolAction} from './ToolExports'
@@ -67,7 +67,13 @@ export function Pending({ error }) {
   return error ? <div role="alert" className="panel">{error}</div> : <div role="status" className="panel loading">Loading workspace…</div>
 }
 
-export function LiveDashboard({ workspace, role, navigate, onExpired, children }) {
+export function LiveDashboard(props) {
+  const {field,toggle}=useFieldMode()
+  if(field)return <FieldHome {...props} exit={toggle}/>
+  return <OperationsDashboard {...props} toggle={toggle}/>
+}
+
+function OperationsDashboard({ workspace, role, navigate, onExpired, children, toggle }) {
   const enabled = useEnabled()
   const [revision, setRevision] = useState(0)
   const [card, setCard] = useState('')
@@ -89,7 +95,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired, children }
     {data ? <>
       {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
         metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
-      <DashboardLayout items={{
+      <DashboardLayout toggle={toggle} items={{
         day:enabled('Site Visits') && <DayRoute {...{workspace,onExpired}}/>,
         attention:<Attention {...{data,setCard}}/>,
         setup:data.active_stores ? children : null,
@@ -535,7 +541,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     return () => clearTimeout(timer)
   }, [query])
   useEffect(()=>{
-    keepDirectory({workspace,page:kind==='employees'?'Employees':'Stores',filters,query,order,number:request.page,managed,record:editing && edit.id ? {id:edit.id} : null})
+    keepDirectory({workspace,page:kind==='employees'?'Employees':'Stores',filters,query,order,number:request.page,managed,record:editing && edit.id ? {id:edit.id,store_number:edit.store_number,full_name:edit.full_name} : null})
   },[keepDirectory,workspace,kind,filters,query,order,request.page,managed,editing,edit])
   const employees = kind === 'employees'
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters

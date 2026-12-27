@@ -7,8 +7,8 @@ button.return-to:hover,button.return-to[aria-pressed=true]{background:var(--mint
 .day-text h2 small{margin-left:6px;letter-spacing:0;font-weight:500}
 .day-text p,.day-text h2 small{color:var(--muted)}
 .daily-route .button,.daily-actions .button{white-space:normal;min-height:42px}
-.day-attention .daily-actions{flex:1}
-.issue-action{border:none;border-radius:9px;background:var(--base);padding:7px 11px;font-size:13px;font-weight:650;text-align:left;min-height:41px}
+.day-attention .daily-actions{flex:1 1 260px}
+.issue-action{max-width:100%;overflow-wrap:anywhere;border:none;border-radius:9px;background:var(--base);padding:7px 11px;font-size:13px;font-weight:650;text-align:left;min-height:41px}
 .issue-action:hover{background:var(--hover)}
 .issue-action b{border-radius:6px;padding:3px 7px;color:var(--orange-text);background:var(--orange-bg)}
 .customize-day{justify-content:flex-end}
@@ -29,7 +29,7 @@ button.return-to:hover,button.return-to[aria-pressed=true]{background:var(--mint
 }
 .directory-summary{border-radius:12px;padding:16px;background:var(--base);display:grid;gap:10px;margin:0 0 18px;overflow-wrap:anywhere}
 .directory-summary h3{font-size:16px}
-.directory-summary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));margin:0;gap:12px}
+.directory-summary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));margin:0;gap:12px}
 .directory-summary dt{color:var(--muted);font-size:13px}
 .directory-summary dd{margin:3px 0;font-weight:650}
 .directory-summary .button.secondary{background:var(--surface)}
@@ -45,3 +45,25 @@ button.return-to:hover,button.return-to[aria-pressed=true]{background:var(--mint
 .day-attention>.daily-actions:first-child{flex:0 1 auto}
 .day-attention select{width:165px}
 @media(max-width:760px){.day-attention select{width:100%}.manage-attention strong{width:100%}.manage-attention .daily-actions{border-top:1px solid var(--track);padding-top:8px}}
+.field-home{display:grid;gap:16px;max-width:760px;width:100%;margin:0 auto}
+.field-home h1{font-size:28px;margin-right:auto}
+.field-home .daily-route{display:grid;gap:20px}
+.field-home b{font-size:22px;letter-spacing:-.03em}
+.field-home p{font-size:16px}
+.field-home .daily-actions .button{flex:1 1 135px;min-height:50px;font-size:16px}
+.field-home .day-text{gap:10px}
+.field-home [role=status]{padding:10px;background:var(--mint-bg);color:var(--mint-text);border-radius:10px}
+@media(max-width:450px){.field-home h1{font-size:23px}.field-home .daily-actions .button{flex-basis:120px}}
+.schedule-defaults{display:grid;gap:8px;padding:12px;background:var(--base);border-radius:10px;margin-block:10px}
+.schedule-defaults .button{background:var(--surface)}
+
+.field-home>.daily-actions>.button{background:var(--surface);box-shadow:var(--shadow)}
+.field-home>.daily-actions>.button:hover{background:var(--hover)}
+@media(max-width:480px){
+  .directory-summary{padding:12px}
+  .directory-summary dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .daily-route .button{padding-inline:8px}
+  .daily-route .button svg{flex:none}
+  .day-attention>.daily-actions:first-child{flex:1 0 100%}
+  .day-attention .issue-action{flex-wrap:nowrap}
+}

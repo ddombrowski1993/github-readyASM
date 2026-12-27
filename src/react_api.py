@@ -5178,7 +5178,7 @@ def site_visit_options(request):
 
     actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action in {"personal", "route", "history", "brief"}:
+    if action in {"personal", "route", "history", "brief", "finder"}:
         from src import react_personal_visits as personal
         params = request.query_params
         with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -5190,6 +5190,9 @@ def site_visit_options(request):
                         return JSONResponse({"available": False})
                     return safe_json(personal.brief(session, owner, params.get("day")))
                 require_personal_visits(session, schema)
+                if action == "finder":
+                    from src.react_daily import trip_choices
+                    return safe_json(trip_choices(session, owner, request.state.modules))
                 if action == "personal":
                     return safe_json(personal.overview(session, owner, params.get("day")))
                 if action == "route":

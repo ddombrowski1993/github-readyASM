@@ -1,3 +1,6 @@
+import {Daily} from './everyday'
+import {VisitFinder} from './VisitFinder'
+import {Recover,RouteDefaults,useRecovery} from './RouteDefaults'
 import React, {useMemo, useRef, useState} from 'react'
 import {ArrowDown, ArrowUp, GripVertical, Lock, MapPin, ListPlus, Route, Trash2, Unlock} from 'lucide-react'
 import {Button, Panel} from './ui'
@@ -81,16 +84,19 @@ const preferences = {
   custom:['Custom Route','Keep the order below. Drag stops or use the arrows to move them.'],
 }
 
-export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, cancel,initialDay,initialStore}) {
+export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, cancel,initialDay,initialStore,onExpired}) {
+  const {prefs}=React.useContext(Daily)
+  const usual=prefs.place?data.places.find(p=>String(p.id)===prefs.place):data.places[0]
   const first=data.stores.find(s=>s.store_id===initialStore && s.latitude!=null && s.longitude!=null)
   const done = duplicate ? [] : seed?.stops.filter(finished) || []
   const [stops, update] = useState(()=>seed?.stops.filter(s=>duplicate || !finished(s)).map(s=>
     duplicate ? {...s,visit_id:null,arrived:false,skipped:false} : s) || (first?[first]:[]))
   const [name, rename] = useState(duplicate?('Copy of '+seed.name).slice(0,100):seed?.name || '')
   const [day, date] = useState(duplicate?localNow().day:seed?.day || initialDay)
-  const [start, from] = useState(seed?.start || data.places[0]?.place || null)
+  const [start, from] = useState(seed?.start || usual?.place || null)
   const [end, to] = useState(seed?.end || 'same')
-  const [mode, prefer] = useState(seed?.mode || 'recommended')
+  const [mode, prefer] = useState(seed?.mode || (Object.hasOwn(preferences,prefs.method)?prefs.method:'recommended'))
+  const recovery=useRecovery(stops,!seed)
   const [preview, display] = useState(null)
   const [original, remember] = useState(null)
   const [generating, wait] = useState(false)
@@ -165,7 +171,10 @@ export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, ca
     } catch(e) { warning(e.message) }
     finally { wait(false) }
   }
-  function saved(result) {dirty(false);open(result.id,day)}
+  function saved(result) {
+    if(!seed && prefs.recovery && !recovery.pending)recovery.clear()
+    dirty(false);open(result.id,day)
+  }
   function editPreview(){
     update(preview.route.stops)
     prefer(preview.route.mode)
@@ -202,6 +211,8 @@ export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, ca
           </section>
           <section className="visit-group">
             <h3><ListPlus size={19}/>Destinations <span>{active.length-done.length} added</span></h3>
+            {recovery.pending && <Recover {...{recovery,stops,append}} stores={data.stores}/>}
+            {recovery.failure && <p role="alert">Could not save the store list on this device.</p>}
             <div className="visit-entry">
               <label>Store number or address<input ref={input} value={single} placeholder="45574 or a street address"
                 onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();parse(single,true)}}}
@@ -220,6 +231,7 @@ export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, ca
               <details><summary>Search inventory</summary>
                 <StoreSearch data={data} existing={all} select={add}/>
               </details>
+              <VisitFinder stores={data.stores} existing={all} {...{base,start,append,onExpired}}/>
               {!custom && <Button onClick={()=>prepare({input:''})}>Add custom destination</Button>}
             </div>
             {issues.map((issue,i)=><div className="visit-warning" key={i}>
@@ -251,6 +263,7 @@ export function VisitPlanner({data, base, save, seed, duplicate, dirty, open, ca
               <Hint title="Route preference" topic={Object.values(preferences).map(([name,help])=>name+' · '+help)}/>
             </div>
             <small>{preferences[mode][1]}</small>
+            {!seed && <RouteDefaults {...{data,mode,recovery}}/>}
             {(data.road_available || road) && <label className="visit-option"><input type="checkbox" checked={road}
               onChange={e=>setRoad(e.target.checked)}/>Use road estimates · Sends trip coordinates to the configured OSRM server</label>}
             <details><summary>Route name, date &amp; travel speed · {day}</summary>

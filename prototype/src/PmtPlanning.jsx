@@ -1,3 +1,4 @@
+import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
@@ -535,6 +536,8 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           {mode==='Workdays with a stop limit' && ' · '+dailyLimit+' per day'}
           {' · Skip '+(['weekends','holidays','PTO / call-off'].filter((_,i)=>[options.avoid_weekends,options.avoid_holidays,options.avoid_pto][i]).join(', ') || 'no dates')}
         <SectionHint title="Advanced scheduling options"/></summary>
+      <ScheduleDefaults service="PMT" options={data} settings={{direction,mode,dailyLimit}} locked={!!draft}
+        apply={next=>{setDirection(next.direction);setMode(next.mode);setDailyLimit(next.dailyLimit);invalidate()}}/>
       <div className="inline-edit">
         <Select label="Default route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
         <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />

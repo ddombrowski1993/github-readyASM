@@ -431,6 +431,8 @@ def test_daily_brief_is_private(personal):
         response = client.get(BASE + "brief?day=" + DAY)
         assert response.json()["next"]["stop"]["store_number"] == "101"
         assert HOME["address"] not in response.text
+        assert client.get(BASE+"brief?day=2026-12-27").json()["recent"]["day"] == DAY
+        assert not client.get(BASE+"brief?day=2027-02-01").json()["recent"]
         assert not client.get(BASE + "brief?day=2025-12-01").json()["next"]
         login(client, "manager")
         assert not client.get(BASE + "brief?day=" + DAY).json()["next"]
@@ -475,5 +477,11 @@ def test_directory_context_and_coverage(personal):
             conn.exec_driver_sql("""update public.app_metadata set metadata_value=
                 '{"Site Visits":false,"equipment":false,"View Schedule":false}' where metadata_key='hybrid.modules'""")
         assert client.get(root+path).status_code == 403
+        choices = client.get(root+"site-visits/finder")
+        assert choices.status_code == 403
         assert {"mine","last_visit","equipment","followups","schedule"}.isdisjoint(
             client.get(root+"stores/1?summary=1").json())
+
+
+def test_field_mode_browser(personal, monkeypatch):
+    run_browser_workflow(monkeypatch, "field_mode.cjs")

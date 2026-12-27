@@ -158,3 +158,8 @@
   .visit-group .visit-location-heading select{font-size:13px}
   .visit-methods details,.visit-methods>.button{padding-inline:7px}
 }
+.visit-methods .visit-finder{grid-column:1/-1}
+.visit-finder>.visit-stack{padding:10px 0}
+.visit-finder .visit-fields{grid-template-columns:minmax(0,1fr)}
+.visit-finder .visit-row{border-bottom:1px solid var(--track);padding:4px 0 9px}
+.visit-finder .visit-row .button{min-height:43px}

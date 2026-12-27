@@ -95,3 +95,29 @@ def summary(session, schema, owner, modules, identifier, *, store):
         if info and identifier in info["counts"]:
             result["equipment"] = dict(day=info["day"], orders=info["counts"][identifier])
     return result
+
+
+def trip_choices(session, owner, modules):
+    """Extra selection filters are loaded only when the planner opens the finder."""
+    rows = session.execute(text("""
+        with mine as (
+            select v.store_id, max(v.visit_date) as last_visit
+            from personal_checkins c join site_visits v on v.id=c.visit_id
+            where c.owner_id=:owner and v.status='Completed' group by v.store_id
+        ), planned as (
+            select distinct store_id from site_visits where status in ('Planned','In Progress')
+        )
+        select s.id as store_id, s.market, s.district, s.area, mine.last_visit,
+               planned.store_id is not null as planned, s.store_number
+        from stores s left join mine on mine.store_id=s.id left join planned on planned.store_id=s.id
+        where s.active
+    """), {"owner": owner}).mappings()
+    stores = [dict(row) for row in rows]
+    equipment_info = equipment(session, stores) if modules.get("equipment") else None
+    if modules.get("Follow-Ups"):
+        pending = set(session.scalars(text("""
+            select distinct store_id from followups where status not in ('Completed','Cancelled')
+        """)))
+        for row in stores:
+            row["followup"] = row["store_id"] in pending
+    return dict(stores=stores, equipment=equipment_info)

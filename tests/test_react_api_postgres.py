@@ -19378,3 +19378,8 @@ def test_remaining_ten_stops(api_environment):
         assert [r["store"] for r in preview["changes"]]==["107","108","109"]
         assert all(r["final_periods"]==["2035-01"] for r in preview["changes"])
         assert len([r for r in client.get(progress).json()["rows"] if r["employee_id"]==1])==10
+
+
+def test_daily_scheduler_preferences(api_environment, monkeypatch):
+    seed_calibration_route(api_environment)
+    run_browser_workflow(monkeypatch, "daily_scheduler.cjs")
