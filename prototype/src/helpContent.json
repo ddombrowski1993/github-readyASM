@@ -401,13 +401,22 @@
       "title": "Site Visits",
       "items": [
         {
-          "text": "Choose the year and area. Review annual coverage and pace."
+          "text": "Choose Plan My Route. Paste store numbers or one address per line. Resolve uncertain matches or search the inventory. Stores without coordinates can still be recorded in Quick Record Visit."
         },
         {
-          "text": "Plan stores, record an actual visit with its checklist and next actions, then review history and reports."
+          "text": "Choose a saved place, home, hotel, custom address or your current location. Confirm the start and finish. Name and date the route if needed, then choose Generate & save route."
         },
         {
-          "text": "Planning alone does not record a completed visit. Check saved dates and comments before making corrections."
+          "text": "Open Today’s Visits or resume from Saved Routes. Straight-line mileage and the assumed travel speed are planning aids. Navigate opens driving directions. Use Notes & time before checking in to link a planned appointment."
+        },
+        {
+          "text": "Check off each visit. Skip a stop or edit the remaining order, then recalculate. Completed stops stay in order. Technician schedules and work orders remain unchanged."
+        },
+        {
+          "text": "For an unplanned stop, use Quick Record Visit. Check the store and time, then mark it visited. Visit History lets you correct your check-ins, find stores you missed and export the results."
+        },
+        {
+          "text": "Use Year plan and Plan visits for coverage. Complete visit saves a full checklist and follow-up. Visit list includes rescheduling, documentation and reports."
         }
       ]
     },

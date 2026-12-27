@@ -9,6 +9,8 @@ from test_react_api_postgres import (
 def test_studio(api_environment, monkeypatch, private_postgres):
     assert private_postgres
     with api_environment.begin() as conn:
+        from sqlalchemy import text
+        conn.execute(text(Path("database_migrations/react_personal_visits.sql").read_text()))
         conn.exec_driver_sql("delete from fp_outside.stores")
         for kind in ("store", "employee"):
             conn.exec_driver_sql(Path(f"database_migrations/react_{kind}_import_patterns.sql").read_text())

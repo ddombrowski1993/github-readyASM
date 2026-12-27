@@ -110,6 +110,18 @@ async function verify(browser,width){
     assert.match(await context.first().innerText(),/Video 02/)
     await p.getByRole('button',{name:'Close Help'}).click()
   }
+  if(!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('24')){
+    const button=name=>p.getByRole('button',{name,exact:true})
+    await p.goto(origin+'/?page=Site+Visits&workspace=4')
+    await button('Plan My Route').click()
+    await button('About Plan My Route').click()
+    await button('Watch tutorial · Video 24').click()
+    const lesson=p.locator('dialog video')
+    await lesson.waitFor()
+    assert.equal(await lesson.getAttribute('src'),'/training/24.mp4')
+    assert(await lesson.evaluate(el=>el.paused))
+    await button('Close Help').click()
+  }
   if(!phone && (!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('42'))){
     const button=name=>p.getByRole('button',{name,exact:true})
     await p.goto(origin+'/?page=PMT+Monthly+Scheduler&workspace=4')

@@ -20,7 +20,7 @@ export const pages = {
   'Work Order Analytics': ['Upload a baseline or review the latest snapshot. Select a status to filter orders. Use Work order explorer for dates and other filters, or Upload history to compare files.', '21'],
   'GPS Activity & Store Visits': ['Review recorded vehicle activity, travel and store visits. Choose the imported period and verify driver and location matches before interpreting gaps.', '22'],
   'Report generation': ['Choose a report and dates. Open More filters to narrow results by person, team, city, status or priority. Verify your selections under Report ready. Edit report settings returns to the form. Generate again after changes.', '23'],
-  'Site Visits': ['Plan and track visits to store locations. Check the store and visit date before recording the outcome or moving a visit.', '24'],
+  'Site Visits': ['Use Plan My Route for your day or Quick Record Visit for a walk-in. Check off each store when you visit. Year plan, Complete visit and Visit list still handle coverage, audits and reports.', '24'],
   Landscaping: ['Review landscaping coverage by store and vendor. Start with the assignment list and check unmatched records after an import.', '28'],
   'Follow-Ups': ['Choose Open or Needs attention in the follow-up queue. Open More filters to narrow by owner, store, priority or overdue status. Check the latest notes before changing status.', '35'],
   'Deferred Work Orders': ['Find work that has been postponed. Check the selected count and date. Assign selected work publishes the orders even without an assigned technician or team.', '36'],
@@ -172,6 +172,12 @@ export const fields = {
 }
 
 export const panels = {
+  "Today's Visits": ['Open a route for today. Tap the next store’s checkbox after visiting. Use Notes & time first to link an existing appointment. Personal visits leave technician work unchanged.', '24'],
+  'Plan My Route': ['Paste numbers together or put each street address on a new line. Check each result. Pick a start and a finish. Use the arrows for a custom order. Generating the route saves it privately.', '24'],
+  'Edit remaining route': ['Completed stops keep their recorded order. Move, add, skip or remove upcoming stops, then save. Restore recommended uses the last completed location and the selected finish.', '24'],
+  'Quick Record Visit': ['Search by store number, street or city. Check the full address and local time. Mark visited saves one visit. Use Complete visit for a full audit instead.', '24'],
+  'Saved Routes': ['Resume or review a route. Open it and choose Duplicate route for a new day with no check-ins. Forget location removes a saved shortcut. Existing routes keep their endpoints.', '24'],
+  'Visit History': ['My check-ins includes personal routes and quick visits. Choose workspace activity to include earlier records. Filter by date or location, then download Excel or PDF. Correct visit can undo your own check-in.', '24'],
   'Import an existing PMT schedule': ['Preview planned visits from a workbook and check the dates, technicians and warnings before publishing a new run.', '43'],
   'Import PMT assignments': ['Preview the store and employee matches before saving new assignments.', '14'],
   'Saved BET schedules': ['Check the team and run. For a delay, select affected stops and preview the impact on later visits before applying the adjustment.', '44'],

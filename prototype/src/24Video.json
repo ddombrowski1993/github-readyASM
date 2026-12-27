@@ -1,24 +1,32 @@
 {
   "id": "24",
   "title": "Field Planner — Site Visits",
-  "description": "Plan a store visit, move an appointment, record checklist findings and download visit history.",
-  "duration": 115.375,
+  "description": "Plan a personal route, check off stops, log a walk-in and export visit history. Review annual coverage, reschedule an appointment and document an audit.",
+  "duration": 247.333,
   "chapters": [
     {
-      "title": "Plan coverage",
+      "title": "Plan my route",
       "start": 0.0
     },
     {
-      "title": "Change a date",
-      "start": 39.708
+      "title": "Visit and adjust stops",
+      "start": 66.833
+    },
+    {
+      "title": "Quick Record Visit",
+      "start": 110.958
+    },
+    {
+      "title": "Review visit history",
+      "start": 127.25
+    },
+    {
+      "title": "Annual planning and appointments",
+      "start": 146.792
     },
     {
       "title": "Record the visit",
-      "start": 54.208
-    },
-    {
-      "title": "Verify history",
-      "start": 95.25
+      "start": 186.167
     }
   ]
 }

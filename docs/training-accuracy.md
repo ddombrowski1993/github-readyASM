@@ -1,12 +1,18 @@
 # Field Planner training accuracy review
 
-23 December 2026 · Development branch `field-planner-2.0` · No production deployment
+26 December 2026 · Development branch `field-planner-2.0` · No production deployment
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**45 videos** · 25 standard · 20 advanced · 1 h 58 min 4 s total · 323.82 MB of MP4 files · 180 chapters · 2,216 captions.
+**45 videos** · 25 standard · 20 advanced · 2 h 0 min 17 s total · 329.87 MB of MP4 files · 182 chapters · 2,255 captions.
 
-## What changed
+## Site Visits update on 26 December
+
+[Lesson 24](../prototype/public/training/24.mp4) now opens with a personal trip in the Lake District demo workspace. It covers a hotel start, store lookup, Furthest First, the map, check-in, route edits, skipping, resuming, a walk-in, history and filtered downloads. The annual coverage, appointment and audit demonstrations follow. See the [written guide](personal-site-visits.md).
+
+The new recording runs 247.333 seconds. Review included all six chapters, 75 caption intervals, decoded speech samples and a frame from every demonstration. The minimum correlation between delivered audio and the source mix across caption intervals was 0.9972 or better. The Help player passed desktop and emulated touch playback, chapter seeking and the Plan My Route tutorial link. The desktop test also played the full lesson at accelerated speed.
+
+## Review on 23 December
 
 All 42 original scenarios were exercised. One introduction needed a new walkthrough. Eight other videos needed targeted corrections. For those eight the studio recorded the full browser sequence to keep scrolling, focus, current labels and confirmation screens continuous. Unchanged spoken sentences were reused where they matched. Changed lines use the existing offline Kokoro `af_heart` voice at 0.93 speed. Lesson 28 retains its original MP4 and captions with a poster taken from its opening title. The other 32 complete sets are unchanged. In total **33 original MP4s are byte-for-byte identical**.
 
@@ -16,11 +22,12 @@ No lesson was classified as **Outdated or Redundant**. No identified revision or
 
 Times below use the player’s minutes and seconds. The CSV contains measured durations in seconds, decoded frame counts and hashes. Classifications refer to the original training need. The action column records the delivered outcome.
 
-## Major Revision Required (1)
+## Major Revision Required (2)
 
 | Lesson | Before | Now | Action | Browser evidence and decision |
 | --- | ---: | ---: | --- | --- |
 | [01 · Getting Started with Field Planner](../prototype/public/training/setup.mp4) | 3:32 | 3:36 | Recreated | The recording kept returning to setup and showed a different role in the PMT guide. Followed Next from import to employee, verified the suggested PMT role, saved five eligible assignments and reopened the published cycle. |
+| [24 · Site Visits](../prototype/public/training/24.mp4) | 1:55 | 4:07 | Recreated | Added personal routes, check-ins and visit history while retaining appointment and audit workflows. Verified the new walkthrough on 26 December. |
 
 ## Minor Update Required (9)
 
@@ -44,7 +51,7 @@ Times below use the player’s minutes and seconds. The CSV contains measured du
 | [44 · Rescheduling Published BET Visits](../prototype/public/training/44.mp4) | — | 1:31 | Produced | The standard BET lesson stops at publication. Previewed a rain delay, moved two selected stops, checked three later changes and verified revision history and export. |
 | [45 · Rescheduling Published Calibration Visits](../prototype/public/training/45.mp4) | — | 1:31 | Produced | The standard Calibration lesson stops at distribution. Previewed a freeze delay, checked the selected and overall finish, confirmed two stops and verified the new date and workbook. |
 
-## Current (32)
+## Current (31)
 
 | Lesson | Before | Now | Action | Browser evidence and decision |
 | --- | ---: | ---: | --- | --- |
@@ -65,7 +72,6 @@ Times below use the player’s minutes and seconds. The CSV contains measured du
 | [20 · Equipment Reporting](../prototype/public/training/20.mp4) | 4:05 | 4:05 | Retained | Validated and imported an equipment snapshot, inspected technician totals, checked tickets against scheduled work and reviewed the export controls. |
 | [21 · Work Order Analytics](../prototype/public/training/21.mp4) | 2:27 | 2:27 | Retained | Validated a workbook, checked the workload totals, opened a ticket and exported filtered detail. Explorer and status controls still match. |
 | [22 · GPS Reporting and Technician Activity](../prototype/public/training/22.mp4) | 3:51 | 3:51 | Retained | Imported sample vehicle activity, checked location matches and repeat stops, reviewed a day and exported an individual report. |
-| [24 · Site Visits](../prototype/public/training/24.mp4) | 1:55 | 1:55 | Retained | Planned a visit, moved its date, recorded the result and verified the saved history. The same confirmation and export controls remain. |
 | [25 · Manager Tools and Managed Workspaces](../prototype/public/training/25.mp4) | 2:35 | 2:35 | Retained | Checked a reporting relationship, switched managed workspaces, reviewed schedules and opened the roll-up preview. The scope grouping preserves the choices shown. |
 | [27 · Module and Feature Management](../prototype/public/training/27.mp4) | 2:29 | 2:29 | Retained | Tested personal availability, a global toggle and restoration. The original still distinguishes visibility from access rights. |
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | 2:28 | 2:28 | Retained | Edited a profile and checked personal modules, theme, map preferences and export layout. Controls and the distinction from administrator settings remain correct. |

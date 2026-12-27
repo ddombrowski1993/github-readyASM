@@ -2,6 +2,8 @@
 
 The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints support limited, audited employee contact and store-name edits. React also shows published and historical PMT runs, downloadable schedule tables, route and territory overlays, uploaded Equipment Reporting summaries, the current Work Order Analytics register, and searchable Follow-Ups, Deferred Work Orders, Site Visits, and Call-Off/PTO registers. Equipment Reporting supports workbook validation and transactional snapshot import. The original Streamlit entry point remains independent.
 
+[Personal Site Visits](../docs/personal-site-visits.md) covers route planning, check-ins, corrections, privacy and the training video. Existing isolated workspaces need `database_migrations/react_personal_visits.sql` for these features.
+
 ## Local integration setup
 
 Use a disposable PostgreSQL fixture or an approved isolated copy with a distinct database instance ID. Apply `database_migrations/react_api_sessions.sql` only after confirming the target. It adds the server-side session table and leaves existing account rows intact. Apply `database_migrations/react_attachment_content.sql` to the isolated database to enable PDF, PNG, and JPEG uploads on Follow-Ups and Deferred Work Orders. It adds workspace-local binary storage beside the existing metadata. Provision that storage for newly created workspaces before enabling their uploads. An old attachment entry can only be made downloadable when its original file bytes are recovered and imported into that workspace. The local integration explicitly rejects the production database instance ID.
