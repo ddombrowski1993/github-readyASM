@@ -283,7 +283,7 @@ def record(session, actor, data):
     if not inserted:
         raise TerritoryConflict("This visit was already recorded. Refresh Visit History.")
     if route:
-        stop.update(visit_id=visit.id, day=day.isoformat(), time=clock.isoformat())
+        stop.update(visit_id=visit.id, visit_version=visit.updated_at.isoformat(), day=day.isoformat(), time=clock.isoformat())
         move_to_completed(route, stop)
         write_route(session, owner, route)
     session.add(AuditLog(action_type="site visit recorded", table_name="site_visits", record_id=visit.id,
@@ -320,7 +320,7 @@ def correct(session, actor, data):
         session.execute(text("delete from personal_checkins where visit_id=:id and owner_id=:owner"),
                         dict(id=visit.id, owner=owner))
         if stop:
-            for field in ("visit_id", "day", "time"):
+            for field in ("visit_id", "visit_version", "day", "time"):
                 del stop[field]
             stops = route["plan"]["stops"]
             stops.remove(stop)
@@ -334,7 +334,7 @@ def correct(session, actor, data):
             where visit_id=:id and owner_id=:owner
         """), dict(clock=clock, version=visit.updated_at, id=visit.id, owner=owner))
         if stop:
-            stop.update(day=day.isoformat(), time=clock.isoformat())
+            stop.update(visit_version=visit.updated_at.isoformat(), day=day.isoformat(), time=clock.isoformat())
     if route:
         write_route(session, owner, route)
     session.add(AuditLog(action_type="site visit reversed" if undo else "site visit corrected",

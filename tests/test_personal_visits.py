@@ -127,3 +127,8 @@ def test_personal_route(personal, monkeypatch):
             assert conn.exec_driver_sql("select count(*) from fp_outside.site_visits").scalar() == 0
             assert conn.exec_driver_sql("select status,employee_id from fp_member.schedule_items").one() == ("Scheduled",1)
             assert conn.exec_driver_sql("select count(*) from fp_member.stores").scalar() == 6
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_personal_visits_browser(personal, monkeypatch):
+    run_browser_workflow(monkeypatch, "personal_visits.cjs")

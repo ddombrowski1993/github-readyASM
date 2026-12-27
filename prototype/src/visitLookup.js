@@ -1,0 +1,77 @@
+// Match complete address components only. Substring search always requires a selection.
+const aliases = {street:'st',road:'rd',drive:'dr',avenue:'ave',boulevard:'blvd',lane:'ln',court:'ct',
+  highway:'hwy',circle:'cir',place:'pl',parkway:'pkwy',north:'n',east:'e',west:'w',south:'s'}
+const normalize = value => String(value || '').toLowerCase().replace(/[.,]/g, ' ').trim()
+  .split(/\s+/).map(word => aliases[word] || word).join(' ')
+const number = value => value.trim().replace(/^(?:store\s*)?#?\s*/i,'').toLowerCase()
+
+export const address = row => [row.address, row.city, [row.state,row.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+export const title = row => row.store_id ? 'Store ' + row.store_number : row.label
+export const finished = row => !!(row.visit_id || row.arrived)
+export const keyFor = row => row.store_id ?? [row.latitude,row.longitude].join(',')
+export function localNow() {
+  const now = new Date()
+  const local = new Date(now.getTime() - now.getTimezoneOffset()*60000).toISOString()
+  return {day:local.slice(0,10), time:local.slice(11,16)}
+}
+
+export function lookup(stores) {
+  const exact = new Map()
+  const entries = []
+  for (const store of stores) {
+    const {store_number, address:street, city, state, zip} = store
+    const keys = new Set([number(store_number)])
+    if (street?.trim()) {
+      for (const suffix of ['',city,state,zip,[city,state].join(' '),[state,zip].join(' '),[city,state,zip].join(' ')]) {
+        keys.add(normalize(street+' '+(suffix || '')))
+      }
+    }
+    for (const key of keys) {
+      if (!exact.has(key)) exact.set(key,[])
+      exact.get(key).push(store)
+    }
+    entries.push([store,normalize(store_number+' '+address(store))])
+  }
+  const matches = value => exact.get(number(value)) || exact.get(normalize(value)) || []
+  return {
+    search(value) {
+      const q = normalize(value)
+      if (!q) return []
+      const found = matches(value)
+      return found.length ? found : entries.filter(([,text])=>text.includes(q)).slice(0,10).map(([store])=>store)
+    },
+    parse(raw, existing) {
+      const seen = new Set(existing.map(keyFor))
+      const added = [], issues = []
+      const add = input => {
+        const found = matches(input)
+        const row = found[0]
+        if (!row) issues.push({input, reason:'No exact match'})
+        else if (found.length > 1) issues.push({input, reason:'Ambiguous address', choices:found})
+        else if (seen.has(keyFor(row))) issues.push({input, reason:'Already added'})
+        else if (row.latitude == null) issues.push({input, reason:'Missing coordinates', store:row})
+        else { seen.add(keyFor(row)); added.push(row) }
+      }
+      for (const line of raw.split(/[\n;|]+/).map(v=>v.trim()).filter(Boolean)) {
+        // A pasted street, city, state and ZIP may span spreadsheet columns.
+        if (matches(line).length) { add(line); continue }
+        for (const cell of line.split('\t').map(v=>v.trim()).filter(Boolean)) {
+          if (matches(cell).length) { add(cell); continue }
+          if (/^(?:(?:store\s*)?#?\d+[\s,]*)+$/i.test(cell)) {
+            for (const num of cell.match(/\d+/g)) add(num)
+            continue
+          }
+          // Allow numbers before an address without separating a trailing postal code.
+          let rest = cell
+          while (/^(?:store\s*)?#?\d+\s*,\s*\S/i.test(rest)) {
+            const comma = rest.indexOf(',')
+            add(rest.slice(0,comma))
+            rest = rest.slice(comma+1).trim()
+          }
+          add(rest)
+        }
+      }
+      return {added,issues}
+    },
+  }
+}

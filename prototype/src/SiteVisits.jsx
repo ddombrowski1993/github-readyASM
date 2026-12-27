@@ -1,6 +1,7 @@
 import {ToolPage, ToolAction} from './ToolExports'
 import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import React, { useEffect, useState } from 'react'
+import PersonalVisits, {personalTabs} from './PersonalVisits'
 import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
@@ -14,7 +15,19 @@ const fields = {
 
 export default function SiteVisits({ workspace, role, onExpired, initial, rememberView }) {
   const [tab, setTab] = useState(initial?.managed && ['Admin', 'Manager'].includes(role) ? 'managed'
-    : ['plan','complete','list'].includes(initial?.view) ? initial.view : 'year')
+    : ['year','plan','complete','list',...Object.keys(personalTabs)].includes(initial?.view) ? initial.view : 'today')
+  const [dirtyPersonal, dirty] = useState(false)
+  const [busy, lock] = useState(false)
+  const [context, setContext] = useState({})
+  function change(next, detail={}) {
+    if (dirtyPersonal && !window.confirm('Discard unsaved visit changes?')) return
+    go(next,detail)
+  }
+  function go(next, detail={}) {
+    dirty(false)
+    setContext(detail)
+    setTab(next)
+  }
   useEffect(() => rememberView?.(tab), [tab, rememberView])
   const [revision, setRevision] = useState(0)
   const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
@@ -23,13 +36,20 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
   // Freeze the revision that supplied an unfinished form's record version.
   // A save in another section must not refresh its inputs or replace the version.
   const [drafts, setDrafts] = useState({})
-  useDraftGuard(() => Object.values(drafts).some(value => value != null))
+  useDraftGuard(() => dirtyPersonal || busy || Object.values(drafts).some(value => value != null))
   return <>
-    <h1>Site Visits</h1><p>Plan visits for the year, record outcomes and check which stores still need a visit.</p>
-    <nav className="filterbar" aria-label="Site Visit sections">
-      {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
-        variant={tab === key ? 'primary' : 'secondary'} onClick={() => setTab(key)}>{label}</Button>)}
+    <h1>Site Visits</h1>
+    <nav className="personal-tabs" aria-label="Personal visits">
+      {Object.entries(personalTabs).map(([key,[label,icon]])=><Button key={key} icon={icon}
+        disabled={busy} aria-pressed={tab===key} variant={tab===key?'primary':'secondary'}
+        onClick={()=>change(key)}>{label}</Button>)}
     </nav>
+    <nav className="visit-tools" aria-label="Site Visit sections">
+      {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
+        variant={tab === key ? 'primary' : 'secondary'} disabled={busy} onClick={() => change(key)}>{label}</Button>)}
+    </nav>
+    {personalTabs[tab] && <PersonalVisits {...{tab,go,change,dirty,busy,lock,context,revision,onExpired}}
+      base={root} refresh={()=>setRevision(value=>value+1)}/>}
     {Object.keys(tabs).map(key => {
       const active = tab === key
       const dirty = drafts[key] != null

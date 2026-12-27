@@ -1,0 +1,59 @@
+.personal-tabs,.visit-tools,.visit-actions,.visit-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.personal-tabs{background:var(--surface);padding:7px;border-radius:14px}
+.personal-tabs .button{flex:1;min-height:44px}
+.personal-tabs .button:not(.primary){background:transparent}
+.personal-tabs .button:not(.primary):hover{background:var(--hover)}
+.personal-tabs .button:nth-child(3):not(.primary){background:var(--mint-bg);color:var(--mint-text)}
+.visit-tools{gap:4px}
+.visit-tools .button{font-size:13px;min-height:34px}
+.personal-visits{border:0;min-width:0;padding:0;margin:0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.personal-visits .panel{margin:0;min-width:0}
+.personal-visits .panel-head{flex-wrap:wrap;gap:10px;overflow-wrap:anywhere}
+.visit-stack,.visit-fields,.visit-label,.personal-visits label:not(.visit-check){display:grid;min-width:0;gap:12px;grid-template-columns:minmax(0,1fr)}
+.visit-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));align-items:start}
+.personal-visits label:not(.visit-check){gap:5px;font-size:13px;font-weight:650;color:var(--muted)}
+.personal-visits :is(input:not([type=checkbox]),select,textarea){font:inherit;font-size:15px;font-weight:450;background:var(--base);border:1px solid var(--track);color:var(--ink);min-width:0;width:100%;padding:9px;border-radius:9px;min-height:44px}
+.personal-visits textarea{resize:vertical;line-height:1.35}
+.personal-visits summary{cursor:pointer;color:var(--blue-text);font-weight:650;min-height:36px;padding:8px 0}
+.personal-visits details[open]>:not(summary){margin-top:8px}
+.visit-label{flex:1 1 155px;gap:3px;overflow-wrap:anywhere;line-height:1.45}
+.visit-label strong{font-size:16px}
+.personal-visits small,.visit-map p,.visit-next-link{font-weight:500;color:var(--muted);font-size:13px}
+.visit-row{justify-content:space-between;padding:10px 0;gap:12px;overflow-wrap:anywhere}
+.visit-row+.visit-row{border-top:1px solid var(--track)}
+.visit-row[draggable=true]{cursor:grab}
+.visit-row[draggable=true]:hover{background:var(--hover)}
+.visit-box,.visit-warning,.visit-stop{border:1px solid var(--track);border-radius:12px;padding:12px}
+.visit-warning,.personal-visits p[role=alert]{background:var(--orange-bg);color:var(--orange-text);padding:10px;border-radius:10px}
+.visit-stop>.visit-row{padding:0}
+.visit-stop.is-next{border:1px solid var(--primary);background:var(--mint-bg);color:var(--mint-text)}
+.visit-stop.is-next small{color:inherit}
+.visit-stop .visit-box{background:var(--surface);color:var(--ink);margin-top:12px}
+.visit-stop.is-done{background:var(--base)}
+.visit-check{display:flex;align-items:center;gap:9px;min-height:48px;cursor:pointer;font-weight:750;font-size:17px}
+.visit-check input{height:32px;width:32px;accent-color:var(--primary);cursor:pointer;margin:6px}
+.visit-map{min-width:0}
+.visit-map .geographic-map:not(:fullscreen,.geographic-map-expanded) .leaflet-viewport{height:clamp(275px,40vh,455px)}
+.visit-map .map-controls>:not(:first-child,[aria-pressed],button:last-child){display:none}
+.visit-map .map-controls{margin-top:6px}
+.visit-itinerary .progress{width:100%}
+@media(max-width:760px){
+  .personal-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .personal-tabs .button{font-size:13px;gap:5px;white-space:normal;padding:4px;line-height:1.25}
+  .personal-tabs .button:nth-child(3){grid-row:1;grid-column:1/-1}
+  .visit-tools{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:3px}
+  .visit-tools .button{padding:0 8px;font-size:12px;min-height:41px}
+  .personal-visits .button{min-height:44px;white-space:normal;line-height:1.2}
+  .personal-visits .panel{padding:13px}
+  .personal-visits .visit-actions{gap:5px}
+  .visit-stop .visit-actions{width:100%}
+  .visit-stop .visit-actions .button{flex:auto;font-size:13px;padding:0 8px}
+  .visit-row{gap:8px}
+  .personal-visits :is(input:not([type=checkbox]),select,textarea){font-size:16px}
+  .visit-stack{gap:9px}
+  .visit-label{flex-basis:130px}
+}
+.personal-visits .panel-head{margin-bottom:12px}
+.personal-visits .visit-filters{padding:0 10px 6px;border-radius:9px;background:var(--base)}
+.personal-visits .visit-filters input{background:var(--surface)}
+.visit-tools .hint-action{flex:none}
