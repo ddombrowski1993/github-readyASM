@@ -5146,8 +5146,30 @@ def save_landscaping_assignment(request, data):
 def site_visit_options(request):
     from src import react_site_visits
 
-    schema = workspace_schema(request)
+    actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
+    if action in {"personal", "route", "history"}:
+        from src import react_personal_visits as personal
+        params = request.query_params
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            owner = confirm_workspace_access(request, session, actor, slug)["id"]
+            if not session.scalar(text("select to_regclass('personal_routes') is not null")):
+                raise ApiError(409, "Personal visits need the workspace upgrade. Annual tools are still available.")
+            try:
+                if action == "personal":
+                    return safe_json(personal.overview(session, owner, params.get("day")))
+                if action == "route":
+                    return safe_json(personal.itinerary(personal.read_route(session, owner, int(params.get("id", "0")))))
+                result = personal.history(session, owner, params)
+            except territories.TerritoryConflict as error:
+                raise ApiError(409, str(error)) from None
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
+            kind = params.get("format")
+            if kind:
+                mime = "application/pdf" if kind == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                return Response(result, media_type=mime, headers={"Content-Disposition": f'attachment; filename="visit_history.{kind}"'})
+            return safe_json(result)
     if action in {"year", "list"}:
         query, page = search_params(request)
         kind = request.query_params.get("format")
@@ -5183,7 +5205,8 @@ def site_visit_options(request):
 
 async def site_visit_write(request):
     require_origin(request)
-    return await run_in_threadpool(save_site_visit, request, await json_payload(request, limit=32 * 1024))
+    limit = 192 if request.path_params["action"] == "route" else 48
+    return await run_in_threadpool(save_site_visit, request, await json_payload(request, limit=limit * 1024))
 
 
 def save_site_visit(request, data):
@@ -5191,13 +5214,38 @@ def save_site_visit(request, data):
 
     actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action not in {"plan", "complete", "reschedule"}:
+    from src import react_personal_visits as personal
+    if action == "locate":
+        from src.geocoding import census_geocode_oneline
+        address = data.get("address")
+        if not isinstance(address, str) or not 5 <= len(address.strip()) <= 400:
+            raise ApiError(400, "Enter a full US street address.")
+        limit_auth_attempts(request.app.state, "visit-lookup", str(actor["id"]), 30, 120)
+        try:
+            point = census_geocode_oneline(address.strip())
+        except (OSError, ValueError, KeyError, TypeError):
+            point = None
+        if not point or not personal.located(point):
+            raise ApiError(400, "No street match. Check the address or enter coordinates.")
+        return safe_json(point)
+    if action not in {"plan", "complete", "reschedule", "route", "place", "record", "correct"}:
         raise ApiError(404, "Site visit action not found.")
     label = actor["email"] or actor["username"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
-            if action == "plan":
+            if action in {"route", "place", "record", "correct"}:
+                if not session.scalar(text("select to_regclass('personal_routes') is not null")):
+                    raise ApiError(409, "Personal visits need the workspace upgrade.")
+                if action == "route":
+                    result = personal.save_route(session, actor["id"], data)
+                elif action == "place":
+                    result = personal.save_place(session, actor["id"], data)
+                elif action == "record":
+                    result = personal.record(session, actor, data)
+                else:
+                    result = personal.correct(session, actor, data)
+            elif action == "plan":
                 result = react_site_visits.create_plan(session, data, label, date.today())
             elif action == "reschedule":
                 result = react_site_visits.reschedule(session, data, label)

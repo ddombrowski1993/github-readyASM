@@ -28,10 +28,14 @@ WIPE_WORKSPACE_TABLES = [
 ]
 
 
+# Personal routes are React-only. Keep the Streamlit table list unchanged.
+REACT_WIPE_TABLES = ["personal_checkins", "personal_routes", "personal_places", *WIPE_WORKSPACE_TABLES]
+
+
 def workspace_wipe_counts(connection, schema, tables):
     quote = connection.dialect.identifier_preparer.quote
     counts = [{"table": table, "count": connection.scalar(text(f"select count(*) from {quote(table)}"))}
-              for table in WIPE_WORKSPACE_TABLES if table in tables]
+              for table in REACT_WIPE_TABLES if table in tables]
     key = sha256(json.dumps([schema, counts]).encode()).hexdigest()
     return counts, key
 
@@ -39,7 +43,7 @@ def workspace_wipe_counts(connection, schema, tables):
 def workspace_wipe_dependencies(connection, schema, tables):
     """Detect references in tables outside the original workspace wipe."""
     quote = connection.dialect.identifier_preparer.quote
-    wipe_tables = set(WIPE_WORKSPACE_TABLES)
+    wipe_tables = set(REACT_WIPE_TABLES)
     for (_, name), foreign_keys in inspect(connection).get_multi_foreign_keys(schema=schema).items():
         if name not in tables or name in wipe_tables or name == "attachment_content":
             continue
