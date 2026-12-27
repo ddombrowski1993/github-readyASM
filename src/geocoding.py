@@ -100,7 +100,7 @@ def census_geocode_query(params):
     }
 
 
-def census_geocode_oneline(query):
+def census_geocode_oneline(query, *, require_unique=False):
     if not query:
         return None
     request = Request(
@@ -110,7 +110,7 @@ def census_geocode_oneline(query):
     with urlopen(request, timeout=12) as response:
         data = json.loads(response.read().decode("utf-8"))
     matches = ((data.get("result") or {}).get("addressMatches") or [])
-    if not matches:
+    if not matches or (require_unique and len(matches) != 1):
         return None
     match = matches[0]
     coordinates = match.get("coordinates") or {}

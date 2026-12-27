@@ -107,6 +107,13 @@ def order_stops(stops, start, end, mode):
     tiers = [0]
     rest = stops.copy()
     stores = [s for s in stops if "store_id" in s]
+    if mode == "outward":
+        result = sorted(stops, key=lambda s: distance(start, s))
+        if stores and not end:
+            last = max(stores, key=lambda s: distance(start, s))
+            result.remove(last)
+            result.append(last)
+        return result
     if stores and mode in ("furthest", "closest"):
         first = (max if mode == "furthest" else min)(stores, key=lambda s: distance(start, s))
         rest.remove(first)
@@ -131,14 +138,17 @@ def itinerary(route):
             continue
         miles = distance(previous, stop)
         stop["miles"] = round(miles, 1)
+        stop["minutes"] = round(miles * 60 / plan["speed"])
         total += miles
         previous = stop
     end = plan["start"] if plan["end"] == "same" else plan["end"]
     if end != "last":
         miles = distance(previous, end)
         plan["return_miles"] = round(miles, 1)
+        plan["return_minutes"] = round(miles * 60 / plan["speed"])
         total += miles
-    return {**{k: route[k] for k in ("id", "day", "name", "version")}, **plan, "miles": round(total, 1)}
+    return {**{k: route[k] for k in ("id", "day", "name", "version")}, **plan,
+            "miles": round(total, 1), "minutes": round(total * 60 / plan["speed"])}
 
 
 def read_route(session, owner, key, version=None, *, lock=False):
@@ -170,7 +180,7 @@ def save_route(session, owner, data):
     day = parse_date(data.get("day"))
     name = string(data.get("name", ""), 100) or f"Visits · {day}"
     mode = data.get("mode")
-    if mode not in ("recommended", "closest", "furthest", "custom"):
+    if mode not in ("recommended", "closest", "furthest", "outward", "custom"):
         raise ValueError("Select a route preference.")
     speed = data.get("speed", 35)
     if type(speed) is not int or not 1 <= speed <= 80:

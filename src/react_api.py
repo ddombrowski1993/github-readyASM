@@ -5164,8 +5164,15 @@ def site_visit_options(request):
                 if action == "personal":
                     return safe_json(personal.overview(session, owner, params.get("day")))
                 if action == "route":
-                    return safe_json(personal.itinerary(personal.read_route(session, owner, int(params.get("id", "0")))))
-                result = personal.history(session, owner, params)
+                    route = personal.itinerary(personal.read_route(session, owner, int(params.get("id", "0"))))
+                    if not params.get("format"):
+                        return safe_json(route)
+                    if str(route["version"]) != params.get("version"):
+                        raise territories.TerritoryConflict(personal.STALE)
+                    from src.personal_route_files import export_route
+                    result = export_route(route, params["format"])
+                else:
+                    result = personal.history(session, owner, params)
             except territories.TerritoryConflict as error:
                 raise ApiError(409, str(error)) from None
             except ValueError as error:
@@ -5173,7 +5180,9 @@ def site_visit_options(request):
             kind = params.get("format")
             if kind:
                 mime = "application/pdf" if kind == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                return Response(result, media_type=mime, headers={"Content-Disposition": f'attachment; filename="visit_history.{kind}"'})
+                name = "visit_history" if action == "history" else f'personal_route_{route["id"]}'
+                return Response(result, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"',
+                                                                "Cache-Control": "private, no-store"})
             return safe_json(result)
     if action in {"year", "list"}:
         query, page = search_params(request)
@@ -5208,8 +5217,24 @@ def site_visit_options(request):
         return safe_json(reader(session, date.today()))
 
 
+def visit_workbook(request, context, filename, content):
+    from src.personal_route_files import workbook
+    actor, slug, schema = context
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        confirm_workspace_access(request, session, actor, slug)
+        require_personal_visits(session, schema)
+    try:
+        return safe_json(workbook(filename, content, request.query_params.get("sheet")))
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+
+
 async def site_visit_write(request):
     require_origin(request)
+    if request.path_params["action"] == "workbook":
+        context = await run_in_threadpool(workspace_context, request)
+        filename, content = await read_file(request, 5 * 1024 * 1024)
+        return await run_in_threadpool(visit_workbook, request, context, filename, content)
     limit = 192 if request.path_params["action"] == "route" else 48
     return await run_in_threadpool(save_site_visit, request, await json_payload(request, limit=limit * 1024))
 
@@ -5227,11 +5252,11 @@ def save_site_visit(request, data):
             raise ApiError(400, "Enter a full US street address.")
         limit_auth_attempts(request.app.state, "visit-lookup", str(actor["id"]), 30, 120)
         try:
-            point = census_geocode_oneline(address.strip())
+            point = census_geocode_oneline(address.strip(), require_unique=True)
         except (OSError, ValueError, KeyError, TypeError):
             point = None
         if not point or not personal.located(point):
-            raise ApiError(400, "No street match. Check the address or enter coordinates.")
+            raise ApiError(400, "No unique street match. Check the address or enter coordinates.")
         return safe_json(point)
     if action not in {"plan", "complete", "reschedule", "route", "place", "record", "correct"}:
         raise ApiError(404, "Site visit action not found.")

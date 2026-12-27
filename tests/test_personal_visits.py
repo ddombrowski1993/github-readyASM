@@ -61,7 +61,7 @@ def test_personal_route(personal, monkeypatch):
         a, b, c, missing, walkin = state["stores"]
         assert state["asm"] == "member Sample"
         assert missing["latitude"] is None and walkin["store_number"] == "45574"
-        monkeypatch.setattr("src.geocoding.census_geocode_oneline", lambda value: HOME)
+        monkeypatch.setattr("src.geocoding.census_geocode_oneline", lambda value, require_unique: HOME)
         assert save("locate", dict(address="Private Avenue")) == HOME
         place_id = save("place", HOME)["id"]
         route = dict(name="Private route", day=DAY, start=HOME, stops=[b, a, c], mode="recommended")
@@ -195,3 +195,77 @@ def test_existing_workspace_release(api_environment, monkeypatch, react_test_url
             conn.exec_driver_sql("alter table fp_member.personal_places rename column place to broken")
         assert client.get(path).status_code == 409
         assert preflight() == 2
+
+
+def test_personal_workbook_and_exports(personal):
+    from openpyxl import Workbook
+    from pypdf import PdfReader
+
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        headers = {"Content-Type": "application/octet-stream"}
+
+        def upload(name, data, code=200):
+            res = client.post(BASE + "workbook?name=" + name, headers=headers, content=data)
+            assert res.status_code == code, res.text
+            return res.json()
+
+        path = BASE + "personal?day=" + DAY
+        state = client.get(path).json()
+        book = Workbook()
+        book.active.title = "Numbers"
+        book.active.append(["Store #"])
+        book.active.append(["00101"])
+        book.active.append([303])
+        addresses = book.create_sheet("Addresses")
+        addresses.append(["Full Address"])
+        addresses.append(["12 Lake Road, Dover, OH 44622"])
+        both = book.create_sheet("Both")
+        both.append(["Store Number", "Street Address", "City", "State", "ZIP Code"])
+        both.append([101, "12 Lake Road", "Dover", "OH", 44622])
+        both.append([202, "12 Lake Road", "Dover", "OH", 44622])
+        stream = BytesIO()
+        book.save(stream)
+        raw = stream.getvalue()
+        assert [r["store_number"] for r in upload("list.xlsx", raw)["rows"]] == ["00101", "303"]
+        assert upload("list.xlsx&sheet=Addresses", raw)["rows"][0]["address"].startswith("12 Lake")
+        assert upload("list.xlsx&sheet=Both", raw)["rows"][1] == dict(
+            row=3, store_number="202", address="12 Lake Road", city="Dover", state="OH", zip="44622")
+        assert upload("list.csv", b"Store Number\n101\n303")["rows"][1]["store_number"] == "303"
+        assert upload("list.csv", b'Address\n"12 Lake Road, Dover, OH"')["rows"][0]["address"].endswith("OH")
+        assert upload("list.csv", b"101\n303")["rows"][0]["input"] == "101"
+        upload("list.xlsx", b"bad", 400)
+        upload("list.csv", b"Store,Store Number\n101,303", 400)
+        assert client.get(path).json() == state
+
+        a, b, c, _, extra = state["stores"]
+        end = dict(HOME, label="Hotel", address="86 Valley Drive", latitude=40.9)
+        plan = dict(day=DAY, name="=Untrusted", start=HOME, end=end, mode="outward", stops=[c, a, b, dict(extra, skipped=True)])
+        key = client.post(BASE + "route", json=plan).json()["id"]
+        url = BASE + f"route?id={key}"
+        route = client.get(url).json()
+        assert [s["store_number"] for s in route["stops"]] == ["101", "202", "303", "45574"]
+        assert route["return_miles"] > 0
+        visit = dict(day=DAY, time="09:45", request_id=str(uuid4()), route_id=key, version=route["version"])
+        assert client.post(BASE + "record", json=dict(visit, **a, index=0)).is_success
+        assert client.get(url + "&version=1&format=pdf").status_code == 409
+        route = client.get(url).json()
+        export = url + "&version=" + str(route["version"]) + "&format="
+        rows = list(load_workbook(BytesIO(client.get(export + "xlsx").content)).active.values)
+        assert [r[0] for r in rows[1:]] == ["Start", 1, 2, 3, "End", None, "Total"]
+        assert [r[1] for r in rows[2:5]] == ["101", "202", "303"]
+        assert rows[1][3] == HOME["address"] and rows[5][3] == end["address"]
+        assert rows[2][3:7] == ("12 Lake Road, Dover, OH 44622", "Dover", "OH", "44622")
+        assert rows[2][11] == "Visited" and rows[6][11] == "Skipped"
+        assert rows[-1][2] == "'=Untrusted"
+        for i, stop in enumerate(route["stops"][:3], 2):
+            assert rows[i][9:11] == (stop["miles"], stop["minutes"])
+        assert rows[-1][9:11] == (route["miles"], route["minutes"])
+        pdf = PdfReader(BytesIO(client.get(export + "pdf").content))
+        body = " ".join(page.extract_text() for page in pdf.pages)
+        for value in ["Private Avenue", "86 Valley Drive", "Visited", "Skipped", "12 Lake Road", "NORTH",
+                      str(route["miles"]) + " mi", str(route["minutes"]) + " min"]:
+            assert value in body
+        assert body.index("Store 101") < body.index("Store 202") < body.index("Store 303")
+        assert client.post(BASE.replace("/3/", "/4/") + "workbook?name=list.xlsx", content=raw, headers=headers).status_code == 403
+        assert client.get(export.replace("/3/", "/4/") + "pdf").status_code == 403
