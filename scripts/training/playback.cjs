@@ -26,7 +26,7 @@ async function verify(browser,width){
   assert.deepEqual(requests,[])
   const total=await list.count()
   const order=process.env.FILM_ORDER?.split(',') || [
-    '01','02','03','04','06','07','08','09','10','11','18','19','24','28','35','36','37','39',
+    '01','02','03','04','06','07','08','09','10','11','18','19','24','28','35','36','37','39','46',
     '20','21','22','23','12','41','40','13','14','05','15','16','17','42','43','44','45','30','31','32','33','25','34','26','27','38','29']
   assert.equal(total,order.length)
   for(let lesson=0;lesson<total;lesson++){
@@ -110,6 +110,17 @@ async function verify(browser,width){
     assert.match(await context.first().innerText(),/Video 02/)
     await p.getByRole('button',{name:'Close Help'}).click()
   }
+  if(!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('46')){
+    const button=name=>p.getByRole('button',{name,exact:true})
+    await p.goto(origin+'/?page=dashboard&workspace=4')
+    await button('About Dashboard page').click()
+    await button('Watch tutorial · Video 46').click()
+    const video=p.locator('dialog video')
+    await video.waitFor()
+    assert.equal(await video.getAttribute('src'),'/training/46.mp4')
+    assert(await video.evaluate(el=>el.paused))
+    await button('Close Help').click()
+  }
   if(!process.env.FILM_ONLY || process.env.FILM_ONLY.split(',').includes('24')){
     const button=name=>p.getByRole('button',{name,exact:true})
     await p.goto(origin+'/?page=Site+Visits&workspace=4')
@@ -180,7 +191,7 @@ async function checkAccess(browser) {
   const own=await titles(user), managed=await titles(manager)
   for(const n of ['26','27','38'])assert(!own.includes(n)&&!managed.includes(n))
   for(const n of ['25','34'])assert(!own.includes(n)&&managed.includes(n))
-  for(const n of ['29','35','36','39','43','44','45'])assert(own.includes(n))
+  for(const n of ['29','35','36','39','43','44','45','46'])assert(own.includes(n))
   const admin=await login('admin','Admin controls')
   await admin.getByRole('button',{name:'Manage modules',exact:true}).click()
   for(const name of ['Follow-Ups','Deferred Work Orders','Undo last change','PMT schedule import']){

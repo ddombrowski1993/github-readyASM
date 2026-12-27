@@ -4,7 +4,13 @@
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**45 videos** · 25 standard · 20 advanced · 2 h 1 min 39 s total · 335.70 MB of MP4 files · 184 chapters · 2,282 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 4 min 22 s total · 342.72 MB of MP4 files · 188 chapters · 2,336 captions.
+
+## Daily routine update on 26 December
+
+[Lesson 46](../prototype/public/training/46.mp4) follows a manager through dashboard setup, task search, a store follow-up, the employee absence form, weekly report settings, route planning and a Field Mode check-in. The demonstration uses the disposable Lake District training workspace with optional tools enabled. See the [daily guide](everyday-field-planner.md) for the full workflow and browser storage limits.
+
+The 163.083-second lesson has four chapters, 1,678 decoded frames and 54 English caption intervals. Verification covered the narration and captions, audio alignment, the review sheet, desktop and phone-sized playback, seeking, byte ranges and the Dashboard help link. The original Dashboard and Site Visits lessons remain available.
 
 ## Site Visits update on 26 December
 

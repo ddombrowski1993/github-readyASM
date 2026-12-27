@@ -4,6 +4,8 @@ Open **Additional Tools → Site Visits** in the workspace that owns the stores.
 
 **Plan Visits** opens first for annual planning. **Plan My Route** is the second option. **Annual tools** contains Year plan, Complete visit, Visit list and Managed areas for authorized users.
 
+For group selection, unfinished store lists, personal route defaults and quick check-ins from the dashboard, see [Using Field Planner each day](everyday-field-planner.md) and [video 46](../prototype/public/training/46.mp4).
+
 ## Plan a route
 
 1. Choose **Plan My Route**. The map shows active stores with coordinates in this workspace. Zoom in to separate clusters. Tap a gray store to add it or turn off **Available stores** to focus on your route.

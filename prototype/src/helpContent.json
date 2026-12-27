@@ -43,6 +43,10 @@
       "module": "dashboard",
       "title": "Where To Go",
       "items": [
+        {"text": "Choose **Customize dashboard** to arrange sections, pin a task or favorite and choose where to start. These settings are personal to this browser and workspace. Use **Reset dashboard** to start over."},
+        {"text": "Use **Needs attention** to review counts. Under **Manage reminders**, snooze a category for an hour or mark the current count reviewed today. Work remains open. A changed count appears again."},
+        {"text": "While parked, choose **Field Mode** to navigate, add notes under **Visit details**, or mark a stop visited. Wait for confirmation. If disconnected, review Today’s Visits before retrying. Choose **Exit Field Mode** for the full dashboard."},
+        {"text": "Search for “plan my route”, “overdue follow-ups” or “tomorrow’s schedule”. Use the **Back to…** button to pick up where you left off. Save edits first."},
         {
           "text": "Check the selected area. In Operations overview, use **Today’s schedule** or **Record absence** when available. Each card identifies the unit and period."
         },
@@ -59,6 +63,7 @@
       "module": "Stores",
       "title": "Imports",
       "items": [
+        {"text": "Choose a store in Search Field Planner to review its assignments, visits and work before editing. **Add to route** starts a new trip. **Record this visit** lets you verify the store first. For GPS or equipment, check the reporting dates."},
         {
           "text": "Check your area and prepare a store workbook. Search the directory first to avoid duplicates. Press Enter or choose **Show results** to jump to matching records."
         },
@@ -79,6 +84,7 @@
       "module": "Employees",
       "title": "Employees and teams",
       "items": [
+        {"text": "Choose an employee from search and check the overview. Record an absence or open a new follow-up with that person selected. Team stops may be shared."},
         {
           "text": "Employees perform the work. Adding an employee creates no website login. Search the employee list and press Enter to reach the directory."
         },
@@ -155,6 +161,7 @@
       "title": "Import an existing PMT schedule",
       "requires": "PMT schedule import",
       "items": [
+        {"text": "Under Advanced scheduling options, remember direction, mode and daily limit on this device. Apply those settings before building a new draft."},
         {
           "text": "If visits already have dates or months, open **Advanced tools** in PMT Scheduler and choose **Import existing schedule**. Use one row per visit with the store number, technician and date or month."
         },
@@ -262,6 +269,7 @@
       "module": "BET Scheduler",
       "title": "Schedule Changes",
       "items": [
+        {"text": "Under Advanced BET options, remember your direction, daily capacity and workdays on this device. Apply those settings before building a new draft."},
         {
           "text": "Use BET Scheduler for planned team visits, daily capacity and weather or absence adjustments."
         },
@@ -278,6 +286,7 @@
       "module": "Calibration",
       "title": "Calibration schedules",
       "items": [
+        {"text": "Under Advanced Calibration options, remember direction, daily capacity and workdays on this device. Apply those settings before building a new draft."},
         {
           "text": "Choose an eligible Calibration technician and check assigned stores with coordinates."
         },
@@ -309,6 +318,7 @@
       "module": "Call-Off & PTO",
       "title": "Record an absence",
       "items": [
+        {"text": "After saving an absence, check individual and shared team stops by date and service. Review coverage with the team. Any reassignment is a separate decision."},
         {
           "text": "Check the employee, absence type and inclusive period."
         },
@@ -384,6 +394,7 @@
       "module": "Report generation",
       "title": "Reports",
       "items": [
+        {"text": "Use **My reports** to name a set of filters. Select its name and generate a fresh preview next time. Relative date ranges advance automatically. Names and filters are saved on this device for the selected scope. Update, duplicate or delete saved settings here. Pin a workspace report to Dashboard to open it in one step."},
         {
           "text": "Choose the question and an available template. Set area, period and work group. Open **More filters** for employee, team, city, status or priority. The summary lists selected filters even when closed."
         },
@@ -400,6 +411,8 @@
       "module": "Site Visits",
       "title": "Site Visits",
       "items": [
+        {"text": "Use **Find stores for this trip** to filter by city, visit gap, open work or straight-line distance from the start or any stop. Review results, add stops and save a named store group for later."},
+        {"text": "In **My route defaults**, reuse a saved starting point or a routing preference. Optional list recovery keeps only store references for a new plan on this device. Use **Save Route** for the complete trip."},
         {
           "text": "Plan Visits opens the annual planner. For your own day, choose Plan My Route. Tap gray stores, enter a number or address and press Enter, search inventory, or paste a list with one street address per line."
         },

@@ -1,0 +1,24 @@
+{
+  "id": "46",
+  "title": "Field Planner — Your Daily Field Routine",
+  "description": "Personalize the dashboard, check store and employee details, review absence coverage, save a report and use Field Mode between stops.",
+  "duration": 163.083,
+  "chapters": [
+    {
+      "title": "Start the day",
+      "start": 0.0
+    },
+    {
+      "title": "Review work in context",
+      "start": 45.667
+    },
+    {
+      "title": "Repeat a weekly report",
+      "start": 81.875
+    },
+    {
+      "title": "Work between visits",
+      "start": 101.75
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Using Field Planner each day
 
+Watch [Your Daily Field Routine, video 46](../prototype/public/training/46.mp4) with [English captions](../prototype/public/training/46.vtt).
+
 ## Start in the right area
 
 Check the workspace name at the top. An empty area opens with guided setup. In an established area, use the dashboard to check today's schedule, record an absence or browse stores. **My visits** shows your next stop on today's most recently updated unfinished route. Its totals combine your routes for today, exclude skipped stops and include custom destinations in the remaining stop count. Select **Resume route** to choose a different route or correct a check-in. **Record visit** works without a route.
@@ -34,7 +36,9 @@ Search for the number or name and select the matching record. Review the overvie
 
 Choose **Generate Reports** and set the scope, report type, dates and filters. Use **My reports** to name and save the settings. The browser stores your chosen filters, which may include names. Use a trusted device. Workspace and managed report settings are kept separately.
 
-Choose a saved name and **Generate report** to refresh the figures. “This Week” advances with the calendar. A custom range and a specific PM upload week stay fixed. Check the filter summary and correct unavailable choices first. After changing filters, choose **Update report settings** or **Duplicate settings** to keep both versions. Deleting a preset only removes those saved settings.
+For a current-workspace report, choose **Pin report to dashboard**. Next time, select the report on Dashboard and choose **Generate report**. Pinning another report replaces this shortcut.
+
+In My reports, choose a saved name and **Generate report** to refresh the figures. “This Week” advances with the calendar. A custom range and a specific PM upload week stay fixed. Check the filter summary and correct unavailable choices first. After changing filters, choose **Update report settings** or **Duplicate settings** to keep both versions. Deleting a preset only removes those saved settings.
 
 ## Use Field Mode when parked
 

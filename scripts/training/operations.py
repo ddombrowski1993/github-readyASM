@@ -5,7 +5,7 @@ from seed import prepare
 
 
 def populate(conn, n, engine, monkeypatch):
-    prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34,39) else 6)
+    prepare(conn, 9 if n in (20,22,23,25,29,30,32,33,34,39,46) else 6)
     if n in (25,26,27,29,34,38):
         conn.exec_driver_sql("""
             alter table public.app_users add column updated_at timestamp, add column street_address text,

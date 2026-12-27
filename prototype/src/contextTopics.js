@@ -1,9 +1,9 @@
 // Keys match navigation IDs. Optional lesson numbers resolve through trainingCatalog.
 export const pages = {
   'My Settings': ['Choose which modules you use across your workspaces. Your choices save automatically and never affect other accounts. An administrator can restrict availability for everyone.', '29'],
-  dashboard: ['Check your workspace. Open today’s schedule or record an absence in Operations overview. Select a total to see the underlying records.', '39'],
+  dashboard: ['Customize your dashboard or use Field Mode for the next stop. Search for a store, employee or task. Check the workspace before saving.', '46'],
   'Getting Started': ['Set up a workspace in order. Start with the first unfinished step. Save on each page, then use Next or return here to check progress.', '01'],
-  Stores: ['Search by number or address and press Enter to jump to the directory. Add a store or import your inventory. Coordinates place stores on maps, and classifications help determine which services apply.', '02'],
+  Stores: ['Search by number or address. Open the store overview for visits, assignments and work. Add a store or import your inventory. Coordinates place stores on maps, and classifications help determine which services apply.', '02'],
   Employees: ['Set up the people who perform field work. Start with active staff, check service responsibilities and base locations, then group Brand Enhancement staff into teams where needed. Employee records are separate from sign-in accounts.', '03'],
   'Areas & Maps': ['Choose a service, then review store locations and their owners. Preventive maintenance, Brand Enhancement and Calibration have independent assignments. Check the active layer before saving.', '04'],
   'PMT Monthly Scheduler': ['Plan preventive maintenance visits from current assignments. Check technician targets and release stores for this cycle, then review monthly routes before publishing.', '06'],
@@ -19,8 +19,8 @@ export const pages = {
   equipment: ['Choose a snapshot and use Jump to results for its totals. Check the scope and coverage before comparing completion rates or investigating open work.', '20'],
   'Work Order Analytics': ['Upload a baseline or review the latest snapshot. Select a status to filter orders. Use Work order explorer for dates and other filters, or Upload history to compare files.', '21'],
   'GPS Activity & Store Visits': ['Review recorded vehicle activity, travel and store visits. Choose the imported period and verify driver and location matches before interpreting gaps.', '22'],
-  'Report generation': ['Choose a report and dates. Open More filters to narrow results by person, team, city, status or priority. Verify your selections under Report ready. Edit report settings returns to the form. Generate again after changes.', '23'],
-  'Site Visits': ['Plan Visits opens the annual planner. Choose Plan My Route for a personal trip or Quick Record Visit for a walk-in. Annual tools includes Year plan, Complete visit and Visit list.', '24'],
+  'Report generation': ['Choose a report and dates. Save reusable filters under My reports. Open More filters to narrow results by person, team, city, status or priority. Verify your selections under Report ready. Edit report settings returns to the form. Generate again after changes.', '23'],
+  'Site Visits': ['Plan Visits opens the annual planner. Choose Plan My Route for a personal trip or Quick Record Visit for a walk-in. Use Find stores for this trip to add a group. Annual tools includes Year plan, Complete visit and Visit list.', '24'],
   Landscaping: ['Review landscaping coverage by store and vendor. Start with the assignment list and check unmatched records after an import.', '28'],
   'Follow-Ups': ['Choose Open or Needs attention in the follow-up queue. Open More filters to narrow by owner, store, priority or overdue status. Check the latest notes before changing status.', '35'],
   'Deferred Work Orders': ['Find work that has been postponed. Check the selected count and date. Assign selected work publishes the orders even without an assigned technician or team.', '36'],

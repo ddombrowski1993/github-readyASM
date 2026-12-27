@@ -136,3 +136,19 @@ These are controlled browser observations on synthetic data. No live user study,
 ## GitHub history
 
 The verified increments on `field-planner-2.0` are `bb7bab2` (profile), `6bbc3ea` (search and Help), `50495c7` (setup and scheduling), `7e2d060` (records and reporting), and the commit containing this final review (loading, manager shortcuts and written guidance). The checkpoint listed above preserves the starting state.
+
+## Daily workflows · 26 December 2026
+
+See [the daily guide](everyday-field-planner.md) and [Your Daily Field Routine](../prototype/public/training/46.mp4). GitHub checkpoint tags on the development history are `checkpoint/everyday-1-20261226` at `6a1a257`, `checkpoint/everyday-2-20261226` at `3668f3e` and `checkpoint/everyday-3-20261226` at `b65edf2`.
+
+| Task | Verification |
+|---|---|
+| Open a daily task and return | Custom landing page, direct links, task search, pinned pages, dashboard layout, current store, personal history filters and browser Back |
+| Check daily operations | Attendance for a selected employee, individual and team coverage, inactive run exclusion, permission filtering, category reminders and a store-specific follow-up |
+| Review a recurring report | Save, duplicate, remove and update settings. A pinned workspace report takes two actions from Dashboard to a fresh preview. |
+| Plan a visit | City, appointment, equipment, personal history and distance filters, store groups, restoration after refresh and optional routing preference |
+| Work between stops | Field Mode, details form, confirmation of each visit, next stop, final progress and exit at phone and desktop widths |
+| Schedule work | Reuse directions on each scheduler without a write request. Existing PMT, BET and Calibration workflow checks include draft review and publication in disposable workspaces. |
+| Check responsive layouts | React navigation across 27 pages at 390, 820 and 1440 pixels. A reminder initially overflowed at 820 pixels. The corrected actions wrap. |
+
+The checks used disposable PostgreSQL fixtures, Chromium with touch emulation, and fictional training records. No production database change is required. On a workspace without the prior personal visits migration, Dashboard reports the unavailable feature and retains annual planning. The personal route endpoints still enforce schema readiness. Saved routes and visits remain server records. The separate [daily guide](everyday-field-planner.md) describes device-only preferences and store-list recovery.

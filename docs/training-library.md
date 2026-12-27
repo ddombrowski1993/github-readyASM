@@ -36,6 +36,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [36 · Deferred Work Orders](../prototype/public/training/36.mp4) | Standard | 1:59 | 4.03 | [37](../prototype/public/training/36.vtt) | 0:00 Register a postponement · 0:49 Schedule the work · 1:26 Record the outcome |
 | [37 · BET Service Tracker](../prototype/public/training/37.mp4) | Standard | 2:15 | 5.48 | [44](../prototype/public/training/37.vtt) | 0:00 Check the service year · 0:27 Record a service · 1:03 Check history and coverage · 1:55 Review a correction |
 | [39 · Daily Dashboard, Search and Undo](../prototype/public/training/39.mp4) | Standard | 2:24 | 6.24 | [46](../prototype/public/training/39.vtt) | 0:00 Start with the dashboard · 0:59 Find a specific record · 1:25 Review and reverse a change |
+| [46 · Your Daily Field Routine](../prototype/public/training/46.mp4) | Standard | 2:43 | 7.02 | [54](../prototype/public/training/46.vtt) | 0:00 Start the day · 0:45 Review work in context · 1:21 Repeat a weekly report · 1:41 Work between visits |
 
 ## Reporting & Analytics
 
@@ -84,6 +85,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**45 videos** · 25 standard · 20 advanced · 1 h 58 min 4 s total · 323.82 MB of MP4 files · 180 chapters · 2,216 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 4 min 22 s total · 342.72 MB of MP4 files · 188 chapters · 2,336 captions.
 
 [Accuracy audit and production status](training-accuracy.md) · [Media verification data](training-review/media.csv) · [Recording instructions](../scripts/training/README.md)

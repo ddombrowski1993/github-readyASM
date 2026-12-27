@@ -1,0 +1,23 @@
+Your Daily Field Routine
+Personalize the dashboard, check store and employee details, review absence coverage, save a report and use Field Mode between stops.
+# Start the day
+intro|Imagine you have a call off, a weekly report, and two visits before lunch. Here's how to handle all three from your dashboard.
+open|First, check the workspace at the top. My visits shows your next destination. Needs attention links to work you can review.|reveal|~400|+b:Dashboard|?l:Workspace|?c:.daily-route h2|?c:.day-attention h2
+customize|Choose Customize dashboard. Move the sections you use every morning toward the top. A check mark controls visibility.|+b:Customize dashboard|+b:Move Workspace totals up|?h:Show and arrange sections
+favorite|Pin Stores to the sidebar and add a task for recording a visit. You can also choose your starting page here. These settings stay in this browser for this account and area.|>l:Pin a favorite=>Stores|>l:Pin a task=>Quick Record Visit|?l:Open on sign-in|+b:Done customizing|?b:Quick Record Visit
+search|Use Search Field Planner for a task, like tomorrow's schedule. For a specific location, type its store number and choose the store result.|+b:Search Field Planner|#c:input[role=combobox]=>tomorrow|?r:Tomorrow’s schedule|#c:input[role=combobox]=>4101|+c:[role=option]:has(small:text-is("Store")):has-text("4101")
+# Review work in context
+store|Check the address and assignments. From the store overview, you can record a visit or start a follow up with the store already selected.|?h:Store overview|?b:Record this visit|+b:Create follow-up|?l:Store
+back|Use Back to Stores to return to the record. Unsaved edits still need your attention before you leave.|+b:Back to Stores|?h:Store overview
+employee|Search by name and choose the employee. Check the person's role and scheduled work before recording an absence.|+b:Search Field Planner|#c:input[role=combobox]=>Maya Reed|+c:[role=option]:has(small:text-is("Employee")):has-text("Maya Reed")|?h:Employee overview
+absence|Open Record absence for this employee. Verify the name, dates, type and status. When you save, review any affected work. Recording an absence leaves assignments in place.|+b:Record absence|?l:Employee|?b:Save entry
+# Repeat a weekly report
+report|Search for leadership report. Check the workspace, report type and date range. This Week moves forward automatically each week.|+b:Search Field Planner|#c:input[role=combobox]=>leadership report|+c:[role=option]:has-text("Leadership report")|?l:Report type|?l:Date range
+save|Open My reports. Give the settings a name and save them. Next time, select the name, check the filters and preview the latest figures before downloading.|+t:My reports|#l:Report name=>Weekly review|+b:Save report settings|?b:Weekly review
+# Work between visits
+plan|Let's plan two visits. Open Plan My Route from search. You can still enter one number at a time, paste a list, or add stops from the map.|+b:Search Field Planner|#c:input[role=combobox]=>plan my route|+c:[role=option]:has(small:text-is("Task")):has-text("Plan My Route")|?l:Store number or address
+groups|Find stores by city, distance, or time since your last visit. Check the results before adding them. A saved group lets you reuse a set of stores.|+t:Find stores for this trip|?l:Visit gap|+t:Find stores for this trip|#l:Store number or address=>4101|+b:Add|#l:Store number or address=>4102|+b:Add
+generate|Confirm your starting point and finish. We'll use coordinates for this example. Generate the route and check the order and distance estimate before saving.|+t:Enter coordinates privately|#l:Starting coordinates=>41.5, -81.7|+b:Use coordinates|+b:Generate Route|?r:Straight-line estimates|+b:Save Route|?r:Next · Store
+field|Back on Dashboard, choose Field Mode. When parked, check the next address. Navigate opens your mapping app. Use visit details if you need to add notes.|+b:Dashboard|+b:Field Mode|?r:Next · Store|?c:.daily-route a|?b:Visit details
+complete|After visiting the store, tap Mark visited. Wait for confirmation and check the next destination. Open the route to correct a mistake.|+b:Mark visited|?r:Visit recorded|?b:Resume route
+exit|Use Record visit for an unplanned stop. Exit Field Mode to return to your full dashboard. Your routes and check ins stay saved when you switch views.|?b:Record visit|+b:Exit Field Mode|?h:Operations overview
