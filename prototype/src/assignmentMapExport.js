@@ -6,12 +6,12 @@ import viewer from './assignmentMapViewer.js?raw'
 
 // The file runs independently of the login session. Store values are inert JSON,
 // never HTML, JavaScript source, remote asset URLs or external map parameters.
-export function downloadMap({ title, filename, stores, areas = [], bases = [], color, label, details, selected = [], haloFor, targetFor, codeFor }) {
+export function downloadMap({ title, filename, stores, areas = [], bases = [], color, label, details, selected = [], haloFor, targetFor, codeFor, nameFor, numberFor, path }) {
   const checked = new Set(selected)
   const content = {
-    title,
+    title, path,
     stores: stores.map(row => ({
-      point: [row.latitude, row.longitude], name: 'Store ' + row.store_number, label: label(row),
+      point: [row.latitude, row.longitude], name: nameFor?.(row) || 'Store ' + row.store_number, number: numberFor?.(row), label: label(row),
       code: codeFor?.(row), diamond: row.service_type === 'CODO', target: Boolean(targetFor?.(row)),
       color: color(row), halo: haloFor?.(row), selected: checked.has(row.id), lines: details(row).filter(Boolean),
     })),

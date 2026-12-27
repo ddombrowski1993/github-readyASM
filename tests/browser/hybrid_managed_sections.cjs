@@ -40,6 +40,7 @@ const sections = [
         }
         if (user === 'manager') {
           if (field) await field.selectOption('managed')
+          else if(name==='Site Visits') await page.getByLabel('Annual tools').selectOption('managed')
           else await button('Managed areas').first().click()
         }
         async function check() {

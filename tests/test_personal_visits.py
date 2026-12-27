@@ -269,3 +269,10 @@ def test_personal_workbook_and_exports(personal):
         assert body.index("Store 101") < body.index("Store 202") < body.index("Store 303")
         assert client.post(BASE.replace("/3/", "/4/") + "workbook?name=list.xlsx", content=raw, headers=headers).status_code == 403
         assert client.get(export.replace("/3/", "/4/") + "pdf").status_code == 403
+        assert client.post("/api/logout").is_success
+        assert client.get(url).status_code == 401
+        login(client, "member")
+        assert client.get(url).json() == route
+        assert client.get(path).json()["today"][0]["route_id"] == key
+        assert client.get(BASE + "personal?day=2026-12-27").json()["today"] == []
+        assert client.get(BASE + "history").json()["metrics"]["total"] == 1

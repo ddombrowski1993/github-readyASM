@@ -65,7 +65,7 @@ function validColor(value) {
 export default function GeographicMap({
   warehouses = false, legend, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, codeFor, title,
   onSelection, autoSelect = false, onStartSelection, selectionHeader, selected = [], selectionCount, selectionAction, children, fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
-  onLine, numberFor, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
+  onLine, numberFor, focusPoint, bubbles, onBubble, bases = [], fitBases = false, clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
   // Refit once when asynchronously loaded homes arrive or their filter changes.
@@ -326,13 +326,15 @@ export default function GeographicMap({
     let points = showMarkers && (!bubbles || drawing) ? stores.filter(located) : []
     if (clusterStores && zoom < (points.length >= 500 ? 16 : 8)) {
       const buckets = new Map()
+      const numbered = []
       for (const row of points) {
+        if (numberFor?.(row)) { numbered.push(row); continue }
         const { x, y } = map.project([row.latitude, row.longitude], zoom)
         const key = Math.floor(x / 48) + ',' + Math.floor(y / 48)
         if (!buckets.has(key)) buckets.set(key, [])
         buckets.get(key).push(row)
       }
-      points = []
+      points = numbered
       for (const rows of buckets.values()) {
         if (rows.length === 1) { points.push(rows[0]); continue }
         const bounds = L.latLngBounds(rows.map(row => [row.latitude, row.longitude]))
@@ -419,6 +421,12 @@ export default function GeographicMap({
       activeFit.current = boundsKey
     }
   }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, codeFor, selected, boundsKey, fitBases, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair, live, live && vertices])
+  useEffect(()=>{
+    if (focusPoint && mapRef.current) {
+      const map = mapRef.current
+      map.setView([focusPoint.latitude,focusPoint.longitude], Math.max(13,map.getZoom()), {animate:false})
+    }
+  },[focusPoint])
 
   useEffect(() => {
     const map = mapRef.current

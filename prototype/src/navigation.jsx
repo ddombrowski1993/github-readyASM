@@ -108,7 +108,7 @@ const shortcuts = [
   ['Carryover & Backlog','PMT · Carryover & Backlog'],
   ['Report generation','Report downloads · PDF and Excel',null,'create report'],
   ['Call-Off & PTO','Record a call-off or PTO','add','time off sick leave vacation add event record pto call off add pto record absence log absence'],
-  ['Site Visits','Plan visits','plan'], ['Site Visits','Complete visit','complete'],
+  ['Site Visits','Plan Visits','plan'], ['Site Visits','Complete visit','complete'],
   ['Brand Enhancement','Log service completion','log'],
   ['Work Order Analytics','Work order explorer','explorer','find work orders'],
   ['Deferred Work Orders','Upload work orders','import','import deferred work orders'],

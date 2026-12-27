@@ -2,7 +2,7 @@ import {ToolPage, ToolAction} from './ToolExports'
 import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import React, { useEffect, useState } from 'react'
 import PersonalVisits, {personalTabs} from './PersonalVisits'
-import { Download, MapPin } from 'lucide-react'
+import { Download, MapPin, CalendarDays } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
 import { useDraftGuard } from './draftGuard'
@@ -15,7 +15,7 @@ const fields = {
 
 export default function SiteVisits({ workspace, role, onExpired, initial, rememberView }) {
   const [tab, setTab] = useState(initial?.managed && ['Admin', 'Manager'].includes(role) ? 'managed'
-    : ['year','plan','complete','list',...Object.keys(personalTabs)].includes(initial?.view) ? initial.view : 'today')
+    : ['year','plan','complete','list',...Object.keys(personalTabs)].includes(initial?.view) ? initial.view : 'plan')
   const [dirtyPersonal, dirty] = useState(false)
   const [busy, lock] = useState(false)
   const [context, setContext] = useState({})
@@ -30,7 +30,7 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
   }
   useEffect(() => rememberView?.(tab), [tab, rememberView])
   const [revision, setRevision] = useState(0)
-  const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
+  const tabs = { plan: 'Plan Visits', year: 'Year plan', complete: 'Complete visit', list: 'Visit list' }
   if (['Admin', 'Manager'].includes(role)) tabs.managed = 'Managed areas'
   const root = 'workspaces/' + workspace + '/site-visits'
   // Freeze the revision that supplied an unfinished form's record version.
@@ -39,14 +39,16 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
   useDraftGuard(() => dirtyPersonal || busy || Object.values(drafts).some(value => value != null))
   return <>
     <h1>Site Visits</h1>
-    <nav className="personal-tabs" aria-label="Personal visits">
-      {Object.entries(personalTabs).map(([key,[label,icon]])=><Button key={key} icon={icon}
-        disabled={busy} aria-pressed={tab===key} variant={tab===key?'primary':'secondary'}
-        onClick={()=>change(key)}>{label}</Button>)}
-    </nav>
-    <nav className="visit-tools" aria-label="Site Visit sections">
-      {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
-        variant={tab === key ? 'primary' : 'secondary'} disabled={busy} onClick={() => change(key)}>{label}</Button>)}
+    <nav className="personal-tabs" aria-label="Site Visit sections">
+      {Object.entries({plan:[tabs.plan,CalendarDays],...personalTabs}).map(([key,[label,icon]])=>
+        <Button key={key} icon={icon} disabled={busy} aria-pressed={tab===key} variant={tab===key?'primary':'secondary'}
+          onClick={()=>{if(tab!==key) change(key)}}>{label}</Button>)}
+      <select aria-label="Annual tools" disabled={busy} value={tab!=='plan' && tabs[tab]?tab:''}
+        onChange={e=>change(e.target.value)}>
+        <option disabled value="">Annual tools</option>
+        {Object.entries(tabs).filter(([key])=>key!=='plan').map(([key,label])=>
+          <option key={key} value={key}>{label}</option>)}
+      </select>
     </nav>
     {personalTabs[tab] && <PersonalVisits {...{tab,go,change,dirty,busy,lock,context,revision,onExpired}}
       base={root} refresh={()=>setRevision(value=>value+1)}/>}

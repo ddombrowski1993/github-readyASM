@@ -21,3 +21,14 @@ assert.deepEqual(result.issues[2].choices,stores.slice(1,3))
 assert.deepEqual(index.search('Newton'),stores.slice(2))
 assert.deepEqual(index.parse('12 Lake Rd\tOther Town\tOH\t44622',[]).added,[])
 assert.deepEqual(index.parse('001\t15 South St\tNewton\tOH',[]).added,[stores[0],stores[2]])
+const reviews=index.review([
+  {store_number:'001',address:'12 Lake Rd',city:'Dover',state:'OH',zip:'44622'},
+  {store_number:'001',address:'15 South St'}, {store_number:'001',city:'Wrong'},
+  {store_number:'001',zip:'44444'}, {address:'15 South St'}, {store_number:'404'},
+  {address:'12 Lake Road, Dover, OH 44622'}, {store_number:'202'}, {store_number:'999'},
+  {address:'No street'}, {address:'15 South St',city:'Newton'}, {input:'303'},
+],[stores[1]])
+assert.deepEqual(reviews.map(r=>r.reason),['Matched','Number / address mismatch','Number / address mismatch',
+  'Number / address mismatch','Ambiguous address','Missing coordinates','Duplicate','Duplicate','Unmatched',
+  'Invalid address','Matched','Duplicate'])
+assert.deepEqual(reviews.filter(r=>r.reason==='Matched').map(r=>r.store.store_number),['001','303'])

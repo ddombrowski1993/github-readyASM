@@ -1,6 +1,6 @@
 // Embedded in a standalone download via Vite's raw import.
 (() => {
-  const { stores, areas, bases, title } = JSON.parse(document.getElementById('records').textContent)
+  const { stores, areas, bases, title, path } = JSON.parse(document.getElementById('records').textContent)
   const map = L.map('map', { minZoom: 3, maxZoom: 19 }).setView([39.8, -84.9], 5)
   const search = document.getElementById('search')
   const legend = document.getElementById('legend')
@@ -26,6 +26,10 @@
   }).on('tileunload tileload', ({ tile }) => {
     if (failures.delete(tile) && !failures.size) offline.textContent = ''
   }).addTo(map)
+  if (path?.length) {
+    L.polyline(path,{color:'#2563eb',weight:3,dashArray:'7 6'}).addTo(context)
+    search.placeholder = 'Find a stop or address'
+  }
   for (const area of areas) {
     try {
       L.geoJSON(area.geometry, { style: { color: color(area.color), fillOpacity: .13, weight: 2 } })
@@ -52,7 +56,7 @@
     const size = Math.max(10, Math.min(26, 14 + Math.max(0,map.getZoom()-7) + offset))
     pins.eachLayer(marker=>{
       const pin=marker.getElement()?.firstChild
-      if (pin) pin.style.width=pin.style.height=size+'px'
+      if (pin) pin.style.width=pin.style.height=(path ? size+12 : size)+'px'
     })
   }
   map.on('zoomend',()=>adjust(offset))
@@ -79,6 +83,11 @@
       const pin=text('')
       pin.className='field-map-dot'
       pin.style.setProperty('--map-marker',entry.color)
+      if (store.number) {
+        pin.classList.add('route-number')
+        pin.textContent=store.number
+        pin.style.backgroundColor=pin.style.outlineColor=entry.color
+      }
       if (store.selected) pin.classList.add('is-selected')
       if (store.target) pin.classList.add('target')
       if (store.diamond) pin.classList.add('diamond')
@@ -122,7 +131,7 @@
       item.style.borderColor = entry.color
       legend.append(item)
     }
-    document.getElementById('counts').textContent = count + (count === 1 ? ' store' : ' stores') +
+    document.getElementById('counts').textContent = path ? count+' route markers' : count + (count === 1 ? ' store' : ' stores') +
       ' · ' + bases.length + (bases.length === 1 ? ' base' : ' bases')
     const bounds = pins.getBounds()
     if (!term) bounds.extend(context.getBounds())

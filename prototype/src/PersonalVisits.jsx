@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react'
 import {CalendarCheck, Check, CirclePlus, History, Navigation, Route, BookMarked} from 'lucide-react'
-import GeographicMap from './GeographicMap'
+import {VisitMap, useVisitFocus, RouteDownloads} from './VisitMap'
 import {Button, Panel, Progress, SavedNotice} from './ui'
 import {Pending, post, useResource} from './live'
 import {Pager} from './workflows'
@@ -9,7 +9,7 @@ import {address, finished, title, localNow, keyFor} from './visitLookup'
 import './personalVisits.css'
 
 export const personalTabs = {
-  today:["Today's Visits", CalendarCheck], planner:['Plan My Route', Route], quick:['Quick Record Visit', CirclePlus],
+  planner:['Plan My Route', Route], today:["Today's Visits", CalendarCheck], quick:['Quick Record Visit', CirclePlus],
   saved:['Saved Routes', BookMarked], history:['Visit History', History],
 }
 
@@ -63,34 +63,20 @@ function Navigate({row}) {
     <Navigation size={16}/>Navigate</a>
 }
 
-function RouteMap({route,stops,end}) {
-  const points = [{...route.start,number:end===route.start?'S/E':'S',markerLabel:end===route.start?'Start and finish':'Start'},
-    ...stops.map((s,i)=>({...s,number:i+1,markerLabel:title(s)+(finished(s)?' · Done':' · Upcoming')}))]
-  if (end) points.push({...end,number:'E',markerLabel:'Finish'})
-  const stores = points.map((s,i)=>({...s,id:i,color:i===0||s.number==='E'?'#7949b5':finished(s)?'#007e55':'#2563eb'}))
-  const legs = points.slice(1).map((s,i)=>[points[i],s].map(row=>[row.longitude,row.latitude]))
-  if (end===route.start) stores.pop()
-  return <div className="visit-map">
-    <p>Start / end in purple · Completed in green · Upcoming in blue</p>
-    <GeographicMap stores={stores} title="Personal route map" routes={legs} fitKey={route.id+'-'+route.version}
-      numberFor={s=>s.number} colorFor={s=>s.color} describe={s=>[s.label,address(s),s.day]}
-      routeColors={points.slice(1).map(s=>finished(s)?'#007e55':'#2563eb')}/>
-  </div>
-}
-
 function progress(route) {
   const remaining = route.planned-route.visited-route.skipped
   return [route.planned+' planned',route.visited+' visited',remaining+' remaining',route.skipped?route.skipped+' skipped':''].filter(Boolean).join(' · ')
 }
 
-function RouteDay({route, data, save, dirty, change}) {
+function RouteDay({route, data, save, dirty, change, base}) {
+  const focus = useVisitFocus()
   const [details, select] = useState(null)
-  const [openMap, show] = useState(()=>window.innerWidth>760)
+  const [openMap, show] = useState(true)
   const summary = data.routes.find(r=>r.id===route.id)
   const stops = route.stops.filter(s=>!s.skipped)
   const end = route.end==='last'?null:route.end==='same'?route.start:route.end
   const next = stops.find(s=>!finished(s))
-  const leg = miles => miles+' mi · ~'+Math.round(miles*60/route.speed)+' min'
+  const leg = (miles,minutes) => miles+' mi · ~'+minutes+' min'
   const close = ()=>select(null)
   function toggle(row) {
     if (row.visit_id) {
@@ -107,18 +93,19 @@ function RouteDay({route, data, save, dirty, change}) {
     const active = next===s
     const done = finished(s)
     const action = done?'Undo '+title(s):s.store_id?'Visit '+title(s):'Reach '+title(s)
-    return <div key={keyFor(s)} className={'visit-stop'+(active?' is-next':'')+(done?' is-done':'')}>
+    return <div id={'visit-stop-'+keyFor(s)} key={keyFor(s)} className={'visit-stop'+(focus.active===keyFor(s)?' is-focused':'')+(active?' is-next':'')+(done?' is-done':'')}>
       <div className="visit-row">
         <label className="visit-check">
           <input type="checkbox" checked={done} aria-label={action} disabled={!!s.arrived || details!=null}
             onChange={()=>toggle(s)}/>
           <span>{number}</span>
         </label>
-        <div className="visit-label">
+        <button type="button" className="visit-label visit-pin" aria-label={'Locate '+title(s)+' on map'}
+          onClick={()=>{show(true);focus.locate(s)}}>
           <strong>{active?'Next · ':''}{title(s)}{!s.store_id?' · Destination':''}</strong>
           <span>{address(s)}</span>
-          <small>{leg(s.miles)}{done?' · '+(s.arrived?'Reached':'Visited '+s.day+' '+s.time.slice(0,5)):''}</small>
-        </div>
+          <small>{leg(s.miles,s.minutes)}{done?' · '+(s.arrived?'Reached':'Visited '+s.day+' '+s.time.slice(0,5)):''}</small>
+        </button>
         {!done && <div className="visit-actions">
           <Navigate row={s}/>
           {s.store_id && <Button disabled={details!=null} onClick={()=>select(keyFor(s))}>Notes &amp; time</Button>}
@@ -132,17 +119,22 @@ function RouteDay({route, data, save, dirty, change}) {
     action={<Button onClick={()=>change('planner',{seed:route})}>Edit route</Button>}>
     <div className="visit-stack">
       <Progress value={summary.planned?Math.round(summary.visited/summary.planned*100):0}/>
-      {next?stopCard(next):<strong>Route finished · No stops remaining</strong>}
+      {next?<div className="visit-actions"><strong>Next · {title(next)}</strong>
+        <Button onClick={()=>document.getElementById('visit-stop-'+keyFor(next))?.scrollIntoView({block:'center'})}>Go to stop</Button>
+        <Button icon={Check} disabled={!!details} onClick={()=>toggle(next)}>{next.store_id?'Mark visited':'Reached'}</Button>
+        <Navigate row={next}/></div>:<strong>Route finished · No stops remaining</strong>}
       <div className="visit-row">
-        <div className="visit-label"><strong>{leg(route.miles)} total</strong>
+        <div className="visit-label"><strong>{countLabel(stops.length,'destination')} · {leg(route.miles,route.minutes)} total</strong>
           <small>Straight-line estimates at {route.speed} mph. Open Navigate for driving directions and road times.</small></div>
         <Button aria-expanded={openMap} onClick={()=>show(!openMap)}>{openMap?'Hide map':'Show map'}</Button>
       </div>
-      {openMap && <RouteMap {...{route,stops,end}}/>}
+      <RouteDownloads {...{route,base,stops}}/>
+      {openMap && <VisitMap start={route.start} end={route.end} stops={stops} focus={focus}
+        fitKey={route.id+'-'+route.version} asm={data.asm}/>}
       <div className="visit-row"><strong>Start</strong><StopLabel row={route.start}/></div>
-      {stops.map(s=>s===next?<p className="visit-next-link" key={keyFor(s)}>Stop {stops.indexOf(s)+1} · {title(s)} · Next</p>:stopCard(s))}
+      {stops.map(stopCard)}
       <div className="visit-row"><strong>Finish</strong>
-        {end?<><StopLabel row={end}/><span>{leg(route.return_miles)}</span><Navigate row={end}/></>:'Last stop'}
+        {end?<><StopLabel row={end}/><span>{leg(route.return_miles,route.return_minutes)}</span><Navigate row={end}/></>:'Last stop'}
       </div>
       {route.stops.filter(s=>s.skipped).map(s=><p key={keyFor(s)}>Skipped · {title(s)}</p>)}
       <div className="visit-actions">
@@ -206,7 +198,8 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
   const [notice, inform] = useState(null)
   useEffect(()=>{inform(current=>current?.tab && current.tab!==tab ? null : current)},[tab])
   const [quick, choose] = useState(null)
-  const [day, setDay] = useState(()=>localNow().day)
+  const [today, setDay] = useState(()=>localNow().day)
+  const day = context.day || today
   useEffect(()=>{
     const timer=setInterval(()=>setDay(localNow().day),30000)
     return ()=>clearInterval(timer)
@@ -230,7 +223,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
       else inform({error:e.message,tab})
     } finally {lock(false)}
   }
-  const open = (id,date)=>go(date===day?'today':'saved',{id})
+  const open = (id,date)=>go(date===day?'today':'saved',{id,day:date})
   if (!data) return <Pending error={error}/>
   const props = {data,save,dirty,base,change}
   const feedback = (!notice?.tab || notice.tab===tab) && notice
@@ -238,25 +231,29 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
   return <fieldset disabled={busy || pending || detail.pending} className="personal-visits">
     {(feedback?.error || error || detail.error) && <SavedNotice attention>{feedback?.error || error || detail.error}</SavedNotice>}
     {feedback?.message && <SavedNotice>{feedback.message}</SavedNotice>}
-    {tab==='planner' && <VisitPlanner key={context.seed?.id || 0} {...props} seed={context.seed} duplicate={context.duplicate} open={open}
+    {tab==='planner' && <VisitPlanner key={context.seed?.id || 0} {...props} initialDay={day} seed={context.seed} duplicate={context.duplicate} open={open}
       cancel={()=>change(context.seed?'saved':'today',context.seed?{id:context.seed.id}:{})}/>}
     {tab==='quick' && <Panel title="Quick Record Visit" subtitle="Choose a store and confirm the visit. No route required.">
       {quick?<VisitEntry {...props} row={quick} close={()=>choose(null)}/>:<StoreSearch data={data} quick select={choose}/>}
     </Panel>}
     {tab==='history' && <HistoryView {...props} {...{revision,onExpired}}/>}
+    {tab==='today' && <div className="visit-actions">
+      <label>Activity date<input type="date" value={day} onChange={e=>{if(e.target.value) change('today',{day:e.target.value})}}/></label>
+      {day!==today && <Button onClick={()=>change('today')}>Back to today</Button>}
+    </div>}
     {tab==='today' && routes.length>1 && <label>Today's route<select value={selected}
-      onChange={e=>change('today',{id:+e.target.value})}>
+      onChange={e=>change('today',{day,id:+e.target.value})}>
       {routes.map(r=><option key={r.id} value={r.id}>{r.name} · {progress(r)}</option>)}</select></label>}
     {selected && (route && data.routes.some(r=>r.id===selected) ? <RouteDay key={route.id} route={route} {...props}/> : <Pending error={detail.error}/>)}
     {tab==='today' && <>
       {!selected && <Panel title="Today's Visits" subtitle={day}>
         <div className="visit-stack">
-          <p>No personal route yet. Add stores for today or record a single visit.</p>
-          <div className="visit-actions"><Button variant="primary" onClick={()=>change('planner')}>Plan today's route</Button>
+          <p>No personal route yet. Plan a route or record a single visit.</p>
+          <div className="visit-actions"><Button variant="primary" onClick={()=>change('planner',{day})}>Plan a route</Button>
             <Button onClick={()=>change('quick')}>Record a visit</Button></div>
         </div>
       </Panel>}
-      {(data.today.length>0 || appointments.length>0) && <Panel title="Today's activity"
+      {(data.today.length>0 || appointments.length>0) && <Panel title={day===today?"Today's activity":'Activity · '+day}
         action={<Button onClick={()=>change('history')}>Review visits</Button>}>
         <p>{countLabel(data.today.length,'check-in')} · {countLabel(appointments.length,'open workspace appointment')}</p>
         {data.today.map(row=><p key={row.id}>{row.local_time.slice(0,5)} · Store {row.store_number} · {row.route_id?'On route':'Off route'}</p>)}

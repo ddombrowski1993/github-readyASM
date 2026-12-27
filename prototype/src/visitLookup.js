@@ -18,11 +18,13 @@ export function localNow() {
 export function lookup(stores) {
   const exact = new Map()
   const entries = []
+  const byNumber = new Map()
   for (const store of stores) {
     const {store_number, address:street, city, state, zip} = store
     const keys = new Set([number(store_number)])
+    byNumber.set(number(store_number),store)
     if (street?.trim()) {
-      for (const suffix of ['',city,state,zip,[city,state].join(' '),[state,zip].join(' '),[city,state,zip].join(' ')]) {
+      for (const suffix of ['',city,state,zip,[city,zip].join(' '),[city,state].join(' '),[state,zip].join(' '),[city,state,zip].join(' ')]) {
         keys.add(normalize(street+' '+(suffix || '')))
       }
     }
@@ -39,6 +41,31 @@ export function lookup(stores) {
       if (!q) return []
       const found = matches(value)
       return found.length ? found : entries.filter(([,text])=>text.includes(q)).slice(0,10).map(([store])=>store)
+    },
+    review(rows, existing) {
+      const seen = new Set(existing.map(keyFor))
+      return rows.map(record=>{
+        const {row, store_number:id, address:street, city, state, zip} = record
+        const input = record.input || [id,address(record)].filter(Boolean).join(' · ')
+        const result = (reason,store)=>({row,input,reason,store})
+        const named = id && byNumber.get(number(id))
+        if (id && !named) return result('Unmatched')
+        if ((zip && !/^\d{5}(-\d{4})?$/.test(zip)) || (!street && !id && !record.input)) return result('Invalid address')
+        const candidates = record.input ? matches(record.input) : street ? matches(street) : [named]
+        const found = candidates.filter(s=>(!named || s===named) &&
+          (!city || normalize(s.city)===normalize(city)) && (!state || normalize(s.state)===normalize(state)) &&
+          (!zip || s.zip===zip))
+        if (!found.length) {
+          if (named) return result('Number / address mismatch')
+          return result(street && !/\d/.test(street)?'Invalid address':'Unmatched')
+        }
+        if (found.length>1) return result('Ambiguous address')
+        const store = found[0]
+        if (seen.has(keyFor(store))) return result('Duplicate',store)
+        if (store.latitude==null) return result('Missing coordinates',store)
+        seen.add(keyFor(store))
+        return result('Matched',store)
+      })
     },
     parse(raw, existing) {
       const seen = new Set(existing.map(keyFor))

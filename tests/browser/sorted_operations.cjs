@@ -14,7 +14,7 @@ const fs = require('node:fs')
       await page.locator('[name=identifier]').fill(user)
       await page.locator('[name=password]').fill('test-password')
       await button('Sign in').click()
-      await button('Visit list').click()
+      await page.getByLabel('Annual tools').selectOption('list')
       async function verify(column, last, download=true) {
         const heading = button('Sort by ' + column)
         await heading.click()
@@ -37,7 +37,7 @@ const fs = require('node:fs')
       }
       await verify('Comments',131)
       if (user !== 'member') {
-        await button('Managed areas').click()
+        await page.getByLabel('Annual tools').selectOption('managed')
         await verify('Comments',131)
       }
       await open('Follow-Ups')
