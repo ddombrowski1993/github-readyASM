@@ -341,7 +341,7 @@
           "text": "Yellow starts at 2 inches of new snow within 24 hours, orange at 3 inches and red at 4 inches. Each store counts once at its highest level. Choose **Trigger day** to see storms first expected to reach 2 inches by the end of a forecast period on that local date."
         },
         {
-          "text": "Choose a city or color, then tap a store pin or shaded forecast cell. Use **Include stores below 2″ or unknown** to check other locations. Review incomplete coverage separately. Confirm lot conditions with the plow provider before acting."
+          "text": "Choose a city or color, then tap a store pin or shaded forecast cell. Use **Include stores below 2″ or unknown** to check other locations. Forecasts can end at different times. Expand **Incomplete coverage** and choose a reason to see which stores need checking. Confirm lot conditions with the plow provider before acting."
         },
         {
           "text": "Select a forecast scope with mapped teams. Check the source dates before planning. **Forecast filters and sorting** includes day of week, alert and forecast type."

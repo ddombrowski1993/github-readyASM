@@ -13,10 +13,11 @@ const color = row => bands[row.peak?.level]?.[1] || (row.issue || row.partial ? 
 const cityOf = row => row.city?.trim() ? [row.city.trim(),row.state?.trim()].filter(Boolean).join(', ')
   : row.near ? 'Near '+[row.near,row.near_state].filter(Boolean).join(', ') : 'City missing'
 const count = n => n + (n === 1 ? ' store' : ' stores')
-const amount = row => row.peak ? row.peak.inches+'″ peak' : row.issue || (row.partial?'Limited forecast':row.day?'No trigger on this day':'Below 2″')
+const amount = row => row.peak ? row.peak.inches+'″ peak' : row.issue ||
+  (row.outside?'Outside forecast period':row.partial?'Limited forecast':row.day?'No trigger on this day':'Below 2″ in available forecast')
 const describe = row => [row.address, row.place, row.owner, amount(row),
   row.peak && '2″ by '+row.alerts[0].by, row.peak && row.peak.start+' – '+row.peak.end,
-  row.issued && 'Forecast through '+row.through, row.partial && 'Incomplete coverage']
+  row.issued && 'Forecast through '+row.through, row.partial && !row.outside && (row.coverage_note || 'Incomplete coverage')]
 
 function summarize(rows, day) {
   const distinct = new Map()
@@ -25,10 +26,54 @@ function summarize(rows, day) {
     const peak = alerts?.reduce((max,a)=>!max || Number(a.inches)>Number(max.inches) ? a : max, null)
     const id = row.store_number.trim().toUpperCase()
     const previous = distinct.get(id)
-    const score = peak ? Number(peak.inches) : row.issue ? -1 : row.partial ? 0 : 1
-    if (!previous || previous.score < score) distinct.set(id,{...row,alerts,id,place:cityOf(row),peak,score,day})
+    const outside = Boolean(day && !peak && row.through_day && day > row.through_day)
+    const partial = day && row.covered_days ? !row.covered_days.includes(day) : row.partial
+    const score = peak ? Number(peak.inches) : row.issue ? -1 : outside ? -.5 : partial ? 0 : 1
+    if (!previous || previous.score < score) distinct.set(id,{...row,alerts,id,place:cityOf(row),peak,score,day,outside,partial})
   }
   return [...distinct.values()].sort((a,b)=>b.score-a.score || a.place.localeCompare(b.place) || a.id.localeCompare(b.id))
+}
+
+function Coverage({stores, day}) {
+  const forecasts = stores.filter(row=>row.through)
+  if (!forecasts.length) return null
+  const complete = forecasts.filter(row=>day ? !row.partial : row.next24).length
+  const outside = forecasts.filter(row=>row.outside).length
+  const endings = new Map()
+  for (const row of forecasts) {
+    const group = endings.get(row.through) || {time:row.end_time, through:row.through, stores:0}
+    group.stores++
+    endings.set(row.through,group)
+  }
+  const groups = [...endings.values()].sort((a,b)=>a.time-b.time)
+  return <div className="snow-coverage">
+    <b>{day?'Selected day':'Next 24 hours'} · {complete} of {count(stores.length)} covered</b>
+    {groups.length===1 ? <span>Forecast through {groups[0].through}</span> :
+      <details>
+        <summary>Forecasts end at different times · Earliest end {groups[0].through}</summary>
+        {groups.map(group=><p key={group.through}>{count(group.stores)} · Through {group.through}</p>)}
+      </details>}
+    {outside>0 && <p>{count(outside)} outside the forecast period for this day.</p>}
+  </div>
+}
+
+function CoverageWarnings({rows, city}) {
+  const reasons = new Map()
+  const uncertain = rows.filter(row=>(row.issue || row.partial) && (!city || cityOf(row)===city))
+  if (!uncertain.length) return null
+  for (const row of uncertain) {
+    const reason = row.issue || row.coverage_note || 'Partial forecast through '+row.through
+    if (!reasons.has(reason)) reasons.set(reason,[])
+    reasons.get(reason).push('#'+row.store_number+' · '+cityOf(row)+' · '+row.owner)
+  }
+  return <details className="snow-warning">
+    <summary>Incomplete coverage · {uncertain.length} {uncertain.length===1?'record':'records'}</summary>
+    <p>Missing data can hide a plow trigger. Expand a reason to see the stores.</p>
+    <div>{[...reasons].map(([reason,items])=><details key={reason}>
+      <summary>{reason} · {items.length}</summary>
+      {items.map((text,i)=><p key={i}>{text}</p>)}
+    </details>)}</div>
+  </details>
 }
 
 function SnowResults({data, managed}) {
@@ -41,7 +86,6 @@ function SnowResults({data, managed}) {
   const covered = all.some(row=>!row.issue)
   const affected = all.filter(row=>row.peak)
   const cityCount = new Set(affected.map(row=>row.place)).size
-  const uncertain = data.rows.filter(row=>row.issue || row.partial)
   const cities = new Map()
   for (const row of all) {
     const group = cities.get(row.place) || {place:row.place,total:0,hits:0,level:row.peak?.level}
@@ -85,11 +129,8 @@ function SnowResults({data, managed}) {
     </div>
     {first && <p className="snow-first"><b>First 2″ forecast</b> · {first.place} by {first.alerts[0].by}</p>}
     {!!data.unavailable.length && <p role="alert">Unavailable workspaces · {data.unavailable.join(', ')}</p>}
-    {!!uncertain.length && <details className="snow-warning">
-      <summary>Incomplete coverage · {uncertain.length} records need review</summary>
-      <p>Missing forecasts can hide a plow trigger. Check these locations separately.</p>
-      <div>{uncertain.map((row,i)=><p key={i}>#{row.store_number} · {cityOf(row)} · {row.owner} · {row.issue || 'Partial forecast through '+row.through}</p>)}</div>
-    </details>}
+    {data.done && <Coverage stores={inCity} day={day}/>}
+    <CoverageWarnings rows={data.rows} city={city}/>
     {!data.total && data.done && <p>No active stores were available in this scope.</p>}
     {covered && <>
       <div className="snow-bands">
@@ -120,7 +161,7 @@ function SnowResults({data, managed}) {
           <div><b>#{row.store_number} · {row.place}</b><small>{row.address}{managed && ' · '+row.owner}</small></div>
           <div><b>{amount(row)}</b>{row.alerts?.map(event=><small key={event.order}>
             2″ by {event.by} · {event.inches}″ from {event.start} to {event.end}</small>)}
-            {row.issued && <small>Issued {row.issued} · Through {row.through}{row.partial?' · Partial forecast':''}</small>}</div>
+            {row.issued && <small>Issued {row.issued} · Through {row.through}{row.partial && !row.outside?' · Partial forecast':''}</small>}</div>
           {located(row) && <Button icon={MapPin} aria-label={'Locate store '+row.store_number} onClick={()=>{
             locate({...row})
             document.querySelector('.snow-detail .leaflet-viewport')?.scrollIntoView({block:'center'})

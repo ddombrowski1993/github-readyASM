@@ -97,12 +97,12 @@ def outlook(layer, now, zone):
 
     events, window = [], []
     previous = None
-    partial = False
+    gaps = []
     for start, end, amount in sorted(intervals):
         if previous and start < previous:
             raise ValueError("Overlapping forecast periods")
         if start > (previous or now):
-            partial = True
+            gaps.append((previous or now, start))
             window.clear()
         previous = end
         if not amount:
@@ -122,6 +122,30 @@ def outlook(layer, now, zone):
             event.update(peak=total, start=first, end=end)
     def local(stamp):
         return stamp.astimezone(zone).strftime("%a, %b %d · %I:%M %p %Z")
+
+    # Offices publish different horizons. A continuous three-day outlook is
+    # sufficient for the next 24 hours, but says nothing about a later storm.
+    next24 = previous >= now + DAY and not any(start < now + DAY for start, _ in gaps)
+    note = None
+    if not next24 and not gaps:
+        note = "Less than 24 hours available · Ends " + local(previous)
+    elif gaps:
+        start, end = gaps[0]
+        note = ("Forecast begins " + local(end) if start == now else
+                "Missing forecast from " + local(start) + " to " + local(end))
+        if len(gaps) > 1:
+            note += f" · {len(gaps)} gaps"
+
+    # Compute local-day boundaries in the store's zone, including DST changes.
+    # A day is covered only if all its remaining hours have usable data.
+    midnight = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+    covered_days = []
+    for i in range(8):
+        day = midnight + i * DAY
+        start = max(now, day.astimezone(timezone.utc))
+        end = (day + DAY).astimezone(timezone.utc)
+        if end <= previous and not any(a < end and b > start for a, b in gaps):
+            covered_days.append(day.date().isoformat())
     alerts = []
     for event in events:
         total = event["peak"]
@@ -133,7 +157,12 @@ def outlook(layer, now, zone):
             "by": local(event["trigger"]), "order": event["trigger"].timestamp(),
             "start": local(event["start"]), "end": local(event["end"]),
         })
-    return {"alerts": alerts, "partial": partial or previous < now + WEEK - DAY, "through": local(previous)}
+    return {
+        "alerts": alerts, "partial": bool(note), "coverage_note": note, "next24": next24,
+        "covered_days": covered_days, "through": local(previous),
+        "through_day": (previous - timedelta(microseconds=1)).astimezone(zone).date().isoformat(),
+        "end_time": previous.timestamp(),
+    }
 
 
 def _forecast(point, now):

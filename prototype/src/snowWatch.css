@@ -13,6 +13,11 @@
 .snow-results .select-control,.snow-results select {min-width:0;max-width:100%}
 .snow-watch .button,.snow-watch select {min-height:42px}
 .snow-list,.snow-warning>div {max-height:360px;overflow:auto}
+.snow-coverage {display:grid;gap:4px;background:var(--base);border-radius:10px;padding:10px 12px;line-height:1.5;color:var(--muted)}
+.snow-coverage b {color:var(--ink)}
+.snow-coverage summary {cursor:pointer;color:var(--primary)}
+.snow-coverage details[open] p,.snow-warning details p {padding-inline-start:16px}
+.snow-coverage summary,.snow-warning details summary {padding-block:6px}
 .snow-warning {padding:12px;border-radius:10px;background:var(--orange-bg)}
 .snow-warning summary {color:var(--orange-text);cursor:pointer;font-weight:650}
 .snow-list article {display:grid;grid-template-columns:1fr 1.8fr auto;gap:12px;align-items:center;background:var(--base);border-inline-start:6px solid var(--band);padding:12px;border-radius:10px;overflow-wrap:anywhere}

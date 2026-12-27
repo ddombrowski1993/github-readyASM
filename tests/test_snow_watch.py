@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
@@ -35,7 +36,9 @@ def test_snow_overnight_and_separate_events():
     assert first["level"] == "red" and first["inches"] == "4"
     assert first["by"] == "Sun, Dec 27 · 06:00 AM UTC"
     assert second["level"] == "yellow"
-    for values in ([25.4, None, 25.4], [25.4, 0, 0, 0, 25.4], [None, -1, 12]):
+    separate = snow.outlook(layer(START, [25.4, 0, 0, 0, 25.4]), START, UTC)
+    assert separate["next24"] and not separate["partial"] and not separate["alerts"]
+    for values in ([25.4, None, 25.4], [None, -1, 12]):
         summary = snow.outlook(layer(START,values),START,UTC)
         assert summary["partial"] and not summary["alerts"]
     assert not snow.outlook(layer(START, [100,0,0]), START+timedelta(hours=6), UTC)["alerts"]
@@ -43,6 +46,42 @@ def test_snow_overnight_and_separate_events():
     for bad in [layer(START,[101],"rain"),layer(START,[None]),layer(START,[-1]),layer(START,[float('nan')])]:
         with pytest.raises((KeyError,ValueError)):
             snow.outlook(bad, START, UTC)
+
+
+@pytest.mark.parametrize("hours", [24, 67, 163])
+def test_snow_continuous_coverage(hours):
+    # A current period can have started several hours before Check snowfall.
+    start = START - timedelta(hours=(-hours) % 6)
+    result = snow.outlook(layer(start, [0]*((hours+5)//6)), START, UTC)
+    assert result["next24"] and not result["partial"] and result["coverage_note"] is None
+    assert result["end_time"] == (START + timedelta(hours=hours)).timestamp()
+    assert "2026-12-26" in result["covered_days"]
+    assert ("2026-12-28" in result["covered_days"]) == (hours >= 54)
+    assert not result["alerts"]
+
+
+def test_snow_short_forecasts_and_real_gaps():
+    short = snow.outlook(layer(START-timedelta(hours=1), [50.8, 0, 0, 0]), START, UTC)
+    assert short["partial"] and not short["next24"]
+    assert "Less than 24 hours" in short["coverage_note"]
+    assert short["alerts"][0]["level"] == "yellow"
+    assert short["covered_days"] == ["2026-12-26"]
+    late = snow.outlook(layer(START, [None] + [0]*12), START, UTC)
+    assert not late["next24"] and late["coverage_note"].startswith("Forecast begins")
+    assert "2026-12-26" not in late["covered_days"]
+    gap = snow.outlook(layer(START, [0, 0, 0, 25.4, None, 25.4] + [0]*7), START, UTC)
+    assert gap["next24"] and gap["partial"] and not gap["alerts"]
+    assert "Missing forecast" in gap["coverage_note"]
+    assert "2026-12-27" not in gap["covered_days"] and "2026-12-28" in gap["covered_days"]
+    assert gap["through_day"] == "2026-12-29"  # Ends at midnight on the 30th.
+
+
+@pytest.mark.parametrize("month,day,utc_hour,covered", [(3,8,5,True), (11,1,4,False)])
+def test_snow_local_day_across_dst(month, day, utc_hour, covered):
+    midnight = datetime(2026, month, day, utc_hour, tzinfo=UTC)
+    result = snow.outlook(layer(midnight, [0]*4), midnight, ZoneInfo("America/New_York"))
+    assert result["next24"]
+    assert (midnight.date().isoformat() in result["covered_days"]) == covered
 
 
 def test_snow_missing_stale_and_invalid_data(monkeypatch):
@@ -76,8 +115,8 @@ def sample(api_environment, monkeypatch):
             raise OSError("Offline")
         x, y = -81.5, 41+idx/10
         geometry = {"type":"Polygon","coordinates":[[[x-.02,y-.02],[x+.02,y-.02],[x+.02,y+.02],[x-.02,y+.02],[x-.02,y-.02]]]}
-        totals = [0] * 28
-        totals[12 if idx == 1 else 0] = [0, 50.8, 76.2, 101.6, 0][idx]
+        totals = [0] * (28 if idx == 1 else 8)
+        totals[16 if idx == 1 else 0] = [0, 50.8, 76.2, 101.6, 0][idx]
         return {"updateTime":now.isoformat(), "snowfallAmount":layer(now, totals)}, geometry
     snow._public_data.cache_clear()
     monkeypatch.setattr(snow, "_fetch", fetch)
@@ -99,6 +138,28 @@ def sample(api_environment, monkeypatch):
         """)
     yield requests
     snow._public_data.cache_clear()
+
+
+def test_snow_286_stores_with_shorter_outlook(api_environment, sample):
+    from src.react_api import create_app
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set active=false;
+            insert into fp_member.stores(store_number,city,state,latitude,longitude,active,created_at,updated_at)
+            select i::text,'Mentor','OH',case when i<=1010 then 41.2 else 41.4 end,-81.5,true,now(),now()
+            from generate_series(1001,1286) i;
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin":origin},
+                           json={"identifier":"member","password":"test-password"}).is_success
+        response = client.get("/api/workspaces/3/weather?view=snow")
+        assert response.is_success
+        batches = [json.loads(line) for line in response.text.splitlines()]
+        rows = [r for batch in batches for r in batch.get("rows", [])]
+        assert batches[-1]["done"] and batches[0]["total"] == len(rows) == 286
+        assert all(r["next24"] and not r["partial"] and not r.get("issue") for r in rows)
+        assert sum(bool(r["alerts"]) for r in rows) == 10
 
 
 def test_snow_weather_scope(api_environment, sample):
