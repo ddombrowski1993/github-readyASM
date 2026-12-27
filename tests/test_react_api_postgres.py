@@ -1343,6 +1343,8 @@ def test_registration_provisions_isolated_workspace_and_regular_role(api_environ
         assert client.get("/api/workspaces/6/weather").status_code == 403
         assert client.get("/api/workspaces/6/dashboard").json()["active_stores"] == 0
         assert client.get("/api/workspaces/6/gps/options").json()["ready"]
+        personal = client.get("/api/workspaces/6/site-visits/personal?day=2026-01-02").json()
+        assert personal["routes"] == [] and "100 Fixture Drive" in personal["home"]
         assert client.get("/api/workspaces/3/dashboard").status_code == 403
     with api_environment.connect() as connection:
         stored = connection.execute(text("""

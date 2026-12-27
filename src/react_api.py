@@ -5143,6 +5143,12 @@ def save_landscaping_assignment(request, data):
     return JSONResponse({"saved": True})
 
 
+def require_personal_visits(session, schema):
+    from src.personal_schema import ready
+    if not ready(session, schema):
+        raise ApiError(409, "Personal visits need the workspace upgrade. Annual tools are still available.")
+
+
 def site_visit_options(request):
     from src import react_site_visits
 
@@ -5153,8 +5159,7 @@ def site_visit_options(request):
         params = request.query_params
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             owner = confirm_workspace_access(request, session, actor, slug)["id"]
-            if not session.scalar(text("select to_regclass('personal_routes') is not null")):
-                raise ApiError(409, "Personal visits need the workspace upgrade. Annual tools are still available.")
+            require_personal_visits(session, schema)
             try:
                 if action == "personal":
                     return safe_json(personal.overview(session, owner, params.get("day")))
@@ -5235,8 +5240,7 @@ def save_site_visit(request, data):
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
             if action in {"route", "place", "record", "correct"}:
-                if not session.scalar(text("select to_regclass('personal_routes') is not null")):
-                    raise ApiError(409, "Personal visits need the workspace upgrade.")
+                require_personal_visits(session, schema)
                 if action == "route":
                     result = personal.save_route(session, actor["id"], data)
                 elif action == "place":
@@ -5671,7 +5675,8 @@ async def missing_api(request):
 def health(request):
     with request.app.state.engine.connect() as connection:
         connection.execute(text("select 1"))
-    return JSONResponse({"status": "ok"})
+    from src.build_info import build_identifier
+    return JSONResponse({"status": "ok"}, headers={"X-Field-Planner-Build": build_identifier()})
 
 
 def create_app(frontend=None):

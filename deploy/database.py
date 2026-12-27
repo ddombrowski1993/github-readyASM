@@ -130,9 +130,23 @@ def gps_readiness(connection):
     return bool(workspaces) and ready == len(workspaces)
 
 
+def visit_readiness(connection):
+    from src.personal_schema import ready
+
+    schemas = list(connection.scalars(text("""
+        select distinct n.nspname from pg_namespace n join pg_class c on c.relnamespace=n.oid
+        where n.nspname ~ '^fp_[a-z0-9_]+$' and c.relkind='r' and c.relname in ('stores','site_visits')
+    """)))
+    count = sum(ready(connection, schema) for schema in schemas)
+    print(f"Personal Site Visits ready in {count}/{len(schemas)} workspaces.")
+    return bool(schemas) and count == len(schemas)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--personal-visits", action="store_true", help="Select only personal Site Visits storage.")
+    scope.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
     parser.add_argument("--apply", action="store_true", help="Apply the selected additive migration scope to the verified database.")
     args = parser.parse_args()
     expected = os.environ.get("FIELD_PLANNER_DATABASE_INSTANCE_ID", "")
@@ -156,17 +170,23 @@ def main():
                 raise ValueError("The connected role did not pass the permission preflight.")
             if expected == PRODUCTION_ID:
                 report_credential_dependencies(connection)
+            check, files, label = readiness, MIGRATIONS, "Both migrations"
+            if args.gps:
+                check, files, label = gps_readiness, ("gps.sql",), "GPS migration"
+            elif args.personal_visits:
+                if connection.dialect.server_version_info < (15,):
+                    raise ValueError("Personal visits require PostgreSQL 15 or later.")
+                check, files, label = visit_readiness, ("react_personal_visits.sql",), "Personal visits migration"
             if args.apply:
                 connection.execute(text("set local lock_timeout = '5s'"))
                 connection.execute(text("set local statement_timeout = '45s'"))
-                for filename in (("gps.sql",) if args.gps else MIGRATIONS):
+                for filename in files:
                     connection.execute(text((ROOT / "database_migrations" / filename).read_text()))
-            ready = gps_readiness(connection) if args.gps else readiness(connection)
+            ready = check(connection)
             if args.apply and not ready:
                 raise ValueError("Schema verification failed. The transaction was rolled back.")
         if args.apply:
-            scope = "GPS migration" if args.gps else "Both migrations"
-            print(f"{scope} committed. Repeat without --apply to confirm readiness.")
+            print(f"{label} committed. Repeat without --apply to confirm readiness.")
         elif not ready:
             print("The additive migrations are pending. No data was modified.")
             return 2
@@ -176,6 +196,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
     try:
         sys.exit(main())
     except ValueError as error:

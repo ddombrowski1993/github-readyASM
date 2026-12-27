@@ -137,3 +137,61 @@ def test_personal_route(personal, monkeypatch):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_personal_visits_browser(personal, monkeypatch):
     run_browser_workflow(monkeypatch, "personal_visits.cjs")
+
+
+def test_existing_workspace_release(api_environment, monkeypatch, react_test_url, tmp_path):
+    import subprocess
+    import sys
+    from deploy import database
+
+    monkeypatch.setenv("DATABASE_URL", react_test_url)
+    monkeypatch.setenv("FIELD_PLANNER_DATABASE_INSTANCE_ID", "react-test")
+
+    def preflight(*args):
+        monkeypatch.setattr(sys, "argv", ["database.py", "--personal-visits", *args])
+        return database.main()
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set latitude=40.1, longitude=-82;
+            insert into fp_member.site_visits(store_id,status,visit_date,scheduled_date,visit_type,comments,created_at,updated_at)
+            values (1,'Planned','2026-01-01','2026-02-01','Equipment Audit','Keep this',now(),now())
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        assert client.get("/api/health").headers["X-Field-Planner-Build"]
+        path = BASE + "personal?day=" + DAY
+        assert client.get(path).status_code == 409 and "workspace upgrade" in client.get(path).text
+        annual = client.get(BASE + "plan")
+        assert annual.is_success
+        assert preflight() == 2
+        # Use the same socket-only fixture and check that the archive includes legacy data.
+        backup = tmp_path / "fixture.dump"
+        subprocess.run(["pg_dump", "-Fc", "-f", backup, react_test_url.replace("+psycopg2", "")], check=True)
+        listing = subprocess.check_output(["pg_restore", "-l", backup], text=True)
+        assert "TABLE DATA fp_member site_visits" in listing
+        with monkeypatch.context() as patch:
+            folder = tmp_path / "database_migrations"
+            folder.mkdir()
+            file = "react_personal_visits.sql"
+            sql = (database.ROOT / "database_migrations" / file).read_text()
+            (folder / file).write_text(sql.replace("request_id uuid", "request_id text"))
+            patch.setattr(database, "ROOT", tmp_path)
+            with pytest.raises(ValueError, match="rolled back"):
+                preflight("--apply")
+        with api_environment.connect() as conn:
+            assert not conn.scalar(text("select to_regclass('fp_member.personal_routes')"))
+        assert preflight("--apply") == preflight() == 0
+        state = client.get(path).json()
+        assert state["appointments"][0]["visit_type"] == "Equipment Audit"
+        store = state["stores"][0]
+        route = dict(day=DAY, start=HOME, stops=[store], mode="recommended")
+        key = client.post(BASE + "route", json=route).json()["id"]
+        assert preflight("--apply") == 0
+        assert client.get(path).json()["routes"][0]["id"] == key
+        assert client.get(BASE + "plan").json() == annual.json()
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select comments from fp_member.site_visits")) == "Keep this"
+            conn.exec_driver_sql("alter table fp_member.personal_places rename column place to broken")
+        assert client.get(path).status_code == 409
+        assert preflight() == 2
