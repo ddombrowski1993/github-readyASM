@@ -71,242 +71,297 @@ trip.
 00:01:04.582 --> 00:01:06.646 position:66% size:66%
 This leaves your profile unchanged.
 
-00:01:07.917 --> 00:01:10.252 position:66% size:66%
-Leave the ending address set to the
-start,
+00:01:07.917 --> 00:01:11.094 position:66% size:66%
+Recommended Route minimizes total miles,
+including
 
-00:01:10.252 --> 00:01:13.339 position:66% size:66%
-enter another address, or finish at the
-last stop.
+00:01:11.094 --> 00:01:12.867 position:66% size:66%
+the return to our hotel.
 
-00:01:13.579 --> 00:01:15.643 position:66% size:66%
-Closest to Furthest takes you outward.
+00:01:13.107 --> 00:01:15.334 position:66% size:66%
+For a different finish, enter another
 
-00:01:15.883 --> 00:01:19.530 position:66% size:66%
-We'll choose Furthest First to do the
-longest outbound leg early.
+00:01:15.334 --> 00:01:17.349 position:66% size:66%
+address or finish at the last stop.
 
-00:01:20.792 --> 00:01:22.910 position:66% size:66%
-Give the route a name and check the
-date.
+00:01:17.589 --> 00:01:19.181 position:66% size:66%
+Let's try Furthest First.
 
-00:01:23.150 --> 00:01:24.517 position:66% size:66%
-Generate and save it.
+00:01:20.458 --> 00:01:23.861 position:66% size:66%
+Give the trip a name, check the date and
+generate a preview.
 
-00:01:24.757 --> 00:01:27.855 position:66% size:66%
-The estimate uses straight lines and a
+00:01:24.101 --> 00:01:27.241 position:66% size:66%
+These estimates use straight lines and a
 planning speed.
 
-00:01:30.333 --> 00:01:34.230 position:66% size:66%
+00:01:27.481 --> 00:01:29.390 position:66% size:66%
+The arrows show the order of visits.
+
+00:01:30.667 --> 00:01:32.674 position:66% size:66%
+Choose Save Route to keep this order.
+
+00:01:32.914 --> 00:01:35.515 position:66% size:66%
+If you spot backtracking, try Rethink
+Route.
+
+00:01:35.755 --> 00:01:38.891 position:66% size:66%
+It compares the full journey and keeps
+locked positions.
+
+00:01:40.167 --> 00:01:42.465 position:66% size:66%
+Compare the miles, minutes and savings.
+
+00:01:42.705 --> 00:01:45.222 position:66% size:66%
+Switch between the current and proposed
+maps.
+
+00:01:45.462 --> 00:01:49.174 position:66% size:66%
+Keep Current Route dismisses the preview
+without saving a change.
+
+00:01:50.458 --> 00:01:53.229 position:66% size:66%
+Use Improved Route saves the shorter
+sequence.
+
+00:01:53.469 --> 00:01:54.986 position:66% size:66%
+Notice the new first stop.
+
+00:01:55.226 --> 00:01:58.171 position:66% size:66%
+Restore Original Route brings back the
+previous
+
+00:01:58.171 --> 00:02:00.495 position:66% size:66%
+order before your next visit or edit.
+
+00:02:01.750 --> 00:02:05.647 position:66% size:66%
 Download the itinerary as an Excel
 workbook or PDF.
 
-00:01:34.470 --> 00:01:37.143 position:66% size:66%
+00:02:05.887 --> 00:02:08.559 position:66% size:66%
 The HTML map opens in a browser.
 
-00:01:37.383 --> 00:01:41.177 position:66% size:66%
+00:02:08.799 --> 00:02:12.594 position:66% size:66%
 Keep these files private because they
 include your start and finish.
 
-00:01:42.458 --> 00:01:43.955 position:66% size:66%
+00:02:13.875 --> 00:02:15.372 position:66% size:66%
 Follow the numbered stops.
 
-00:01:44.195 --> 00:01:45.984 position:66% size:66%
+00:02:15.612 --> 00:02:17.401 position:66% size:66%
 The purple marker is our hotel.
 
-00:01:46.224 --> 00:01:49.829 position:66% size:66%
+00:02:17.641 --> 00:02:21.246 position:66% size:66%
 Use Navigate at the next stop for actual
 driving directions.
 
-00:01:51.083 --> 00:01:53.778 position:66% size:66%
+00:02:22.500 --> 00:02:25.195 position:66% size:66%
 After your visit, check the box beside
 the store.
 
-00:01:54.018 --> 00:01:56.550 position:66% size:66%
+00:02:25.435 --> 00:02:27.967 position:66% size:66%
 For details or an existing appointment,
 
-00:01:56.550 --> 00:01:59.138 position:66% size:66%
+00:02:27.967 --> 00:02:30.555 position:66% size:66%
 open Notes and Time before checking in.
 
-00:01:59.378 --> 00:02:01.402 position:66% size:66%
+00:02:30.795 --> 00:02:32.819 position:66% size:66%
 Technician work stays unchanged.
 
-00:02:02.667 --> 00:02:05.312 position:66% size:66%
-Choose Edit route to change the rest of
-the day.
+00:02:34.083 --> 00:02:37.027 position:66% size:66%
+Edit the remaining route to add or
+reorder stops.
 
-00:02:05.552 --> 00:02:08.730 position:66% size:66%
-Reverse the remaining stops or move them
-individually.
+00:02:37.267 --> 00:02:40.304 position:66% size:66%
+Use Lock to hold a position during
+optimization.
 
-00:02:08.970 --> 00:02:11.058 position:66% size:66%
-Your completed visit stays in place.
+00:02:40.544 --> 00:02:43.275 position:66% size:66%
+We'll unlock it and reverse the
+remaining stops.
 
-00:02:12.333 --> 00:02:14.215 position:66% size:66%
-If you can't make a stop, skip it.
+00:02:43.515 --> 00:02:45.599 position:66% size:66%
+Our completed visit stays in place.
 
-00:02:14.455 --> 00:02:18.173 position:66% size:66%
-Recalculate the remaining drive from the
-last completed stop.
+00:02:46.875 --> 00:02:49.302 position:66% size:66%
+Rethink starts at your last completed
+stop.
 
-00:02:19.458 --> 00:02:21.409 position:66% size:66%
+00:02:49.542 --> 00:02:51.925 position:66% size:66%
+To resume elsewhere, select your current
+
+00:02:51.925 --> 00:02:54.172 position:66% size:66%
+location or confirm a new address.
+
+00:02:54.412 --> 00:02:56.929 position:66% size:66%
+We'll keep our last stop as the starting
+point.
+
+00:02:58.208 --> 00:02:59.824 position:66% size:66%
+Skip a stop you can't make.
+
+00:03:00.064 --> 00:03:03.541 position:66% size:66%
+If no shorter order is found, your route
+stays unchanged.
+
+00:03:04.917 --> 00:03:06.868 position:66% size:66%
 Use Saved Routes to resume a trip.
 
-00:02:21.649 --> 00:02:25.331 position:66% size:66%
+00:03:07.108 --> 00:03:10.789 position:66% size:66%
 Choose Duplicate route to start a fresh
 copy for another day.
 
-00:02:26.583 --> 00:02:29.898 position:66% size:66%
+00:03:12.042 --> 00:03:15.357 position:66% size:66%
 Suppose we stop at store 4104 without
 planning it.
 
-00:02:30.138 --> 00:02:34.042 position:66% size:66%
+00:03:15.597 --> 00:03:19.501 position:66% size:66%
 Choose Quick Record Visit, search by
 number and confirm the address.
 
-00:02:35.292 --> 00:02:37.006 position:66% size:66%
+00:03:20.750 --> 00:03:22.465 position:66% size:66%
 Check the local date and time.
 
-00:02:37.246 --> 00:02:38.475 position:66% size:66%
+00:03:22.705 --> 00:03:23.933 position:66% size:66%
 Notes are optional.
 
-00:02:38.715 --> 00:02:41.608 position:66% size:66%
+00:03:24.173 --> 00:03:27.067 position:66% size:66%
 Choose Mark visited and wait for
 confirmation.
 
-00:02:42.875 --> 00:02:46.032 position:66% size:66%
+00:03:28.333 --> 00:03:31.491 position:66% size:66%
 Visit History separates planned visits
 from walk-ins.
 
-00:02:46.272 --> 00:02:48.594 position:66% size:66%
+00:03:31.731 --> 00:03:34.052 position:66% size:66%
 To fix a mistake, choose Correct visit.
 
-00:02:48.834 --> 00:02:51.597 position:66% size:66%
+00:03:34.292 --> 00:03:37.056 position:66% size:66%
 You can change the time or undo the
 completion.
 
-00:02:52.875 --> 00:02:54.491 position:66% size:66%
+00:03:38.333 --> 00:03:39.949 position:66% size:66%
 Filter by city or date.
 
-00:02:54.731 --> 00:02:57.803 position:66% size:66%
+00:03:40.189 --> 00:03:43.261 position:66% size:66%
 Compare visited stores with those still
 due in the period.
 
-00:02:58.043 --> 00:03:01.157 position:66% size:66%
+00:03:43.501 --> 00:03:46.616 position:66% size:66%
 Export these results to Excel or PDF.
 
-00:03:02.417 --> 00:03:04.476 position:66% size:66%
+00:03:47.875 --> 00:03:49.934 position:66% size:66%
 Under Annual tools, choose Year plan
 
-00:03:04.476 --> 00:03:07.025 position:66% size:66%
+00:03:49.934 --> 00:03:52.483 position:66% size:66%
 to review coverage across the workspace.
 
-00:03:07.265 --> 00:03:11.779 position:66% size:66%
+00:03:52.723 --> 00:03:57.237 position:66% size:66%
 Find store 4101 and check its last visit
 and next appointment.
 
-00:03:13.042 --> 00:03:14.012 position:66% size:66%
+00:03:58.500 --> 00:03:59.471 position:66% size:66%
 Clear the search.
 
-00:03:14.252 --> 00:03:16.678 position:66% size:66%
+00:03:59.711 --> 00:04:02.136 position:66% size:66%
 Plan visits works from the eligible
 list.
 
-00:03:16.918 --> 00:03:20.337 position:66% size:66%
+00:04:02.376 --> 00:04:05.795 position:66% size:66%
 The search you just used doesn't select
 a store for the planner.
 
-00:03:21.625 --> 00:03:23.846 position:66% size:66%
+00:04:07.083 --> 00:04:09.305 position:66% size:66%
 Check the starting date and working
 days.
 
-00:03:24.086 --> 00:03:26.378 position:66% size:66%
+00:04:09.545 --> 00:04:11.836 position:66% size:66%
 We'll plan one visit per day for two
 days.
 
-00:03:26.618 --> 00:03:27.993 position:66% size:66%
+00:04:12.076 --> 00:04:13.451 position:66% size:66%
 Review the saved count.
 
-00:03:29.250 --> 00:03:32.258 position:66% size:66%
+00:04:14.708 --> 00:04:17.716 position:66% size:66%
 Open Visit list and check the proposed
 appointments.
 
-00:03:32.498 --> 00:03:35.323 position:66% size:66%
+00:04:17.956 --> 00:04:20.781 position:66% size:66%
 To change one, choose Reschedule on its
 row.
 
-00:03:36.583 --> 00:03:37.992 position:66% size:66%
+00:04:22.042 --> 00:04:23.450 position:66% size:66%
 Choose the revised date.
 
-00:03:38.232 --> 00:03:39.723 position:66% size:66%
+00:04:23.690 --> 00:04:25.181 position:66% size:66%
 Confirm the move and save.
 
-00:03:39.963 --> 00:03:42.475 position:66% size:66%
+00:04:25.421 --> 00:04:27.933 position:66% size:66%
 That preserves the existing notes and
 checklist.
 
-00:03:43.750 --> 00:03:46.795 position:66% size:66%
+00:04:29.208 --> 00:04:32.253 position:66% size:66%
 After visiting a location, choose
 Complete visit.
 
-00:03:47.035 --> 00:03:49.461 position:66% size:66%
+00:04:32.493 --> 00:04:34.919 position:66% size:66%
 Select its planned entry if you have
 one.
 
-00:03:49.701 --> 00:03:52.527 position:66% size:66%
+00:04:35.159 --> 00:04:37.986 position:66% size:66%
 For a separate walk in, use Unscheduled
 store.
 
-00:03:53.792 --> 00:03:56.876 position:66% size:66%
+00:04:39.250 --> 00:04:42.335 position:66% size:66%
 Verify the actual visit date and select
 the type.
 
-00:03:57.116 --> 00:04:00.736 position:66% size:66%
+00:04:42.575 --> 00:04:46.194 position:66% size:66%
 We'll record a landscaping audit and
 mark the visit completed.
 
-00:04:02.000 --> 00:04:04.165 position:66% size:66%
+00:04:47.458 --> 00:04:49.624 position:66% size:66%
 The audit found a problem with the
 grounds.
 
-00:04:04.405 --> 00:04:06.922 position:66% size:66%
+00:04:49.864 --> 00:04:52.381 position:66% size:66%
 Choose Needs Attention for landscaping
 and
 
-00:04:06.922 --> 00:04:09.461 position:66% size:66%
+00:04:52.381 --> 00:04:54.920 position:66% size:66%
 leave unrelated checks at Not Checked.
 
-00:04:10.750 --> 00:04:14.060 position:66% size:66%
+00:04:56.208 --> 00:04:59.518 position:66% size:66%
 Describe the observation and the next
 action separately.
 
-00:04:14.300 --> 00:04:17.750 position:66% size:66%
+00:04:59.758 --> 00:05:03.209 position:66% size:66%
 A note here doesn't confirm a repair or
 dispatch a vendor.
 
-00:04:19.000 --> 00:04:20.417 position:66% size:66%
+00:05:04.458 --> 00:05:05.875 position:66% size:66%
 Choose Save site visit.
 
-00:04:20.657 --> 00:04:23.519 position:66% size:66%
+00:05:06.115 --> 00:05:08.978 position:66% size:66%
 Look for confirmation before you leave
 this page.
 
-00:04:24.792 --> 00:04:27.664 position:66% size:66%
+00:05:10.250 --> 00:05:13.122 position:66% size:66%
 Return to Visit list and search by store
 number.
 
-00:04:27.904 --> 00:04:31.104 position:66% size:66%
+00:05:13.362 --> 00:05:16.562 position:66% size:66%
 Check the date and recorded findings
 against your notes.
 
-00:04:32.375 --> 00:04:35.496 position:66% size:66%
+00:05:17.833 --> 00:05:20.955 position:66% size:66%
 Download the filtered history as a CSV
 file.
 
-00:04:35.736 --> 00:04:40.082 position:66% size:66%
+00:05:21.195 --> 00:05:25.540 position:66% size:66%
 Under Original files you can also choose
 Excel or PDF.
 
-00:04:40.322 --> 00:04:43.628 position:66% size:66%
+00:05:25.780 --> 00:05:29.087 position:66% size:66%
 Send the action to the responsible
 person and check back.

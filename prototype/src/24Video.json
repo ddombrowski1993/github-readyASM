@@ -1,36 +1,40 @@
 {
   "id": "24",
   "title": "Field Planner — Site Visits",
-  "description": "Build a route on the map, review a workbook, download an itinerary, check off stops and record a walk-in. Review annual coverage, reschedule an appointment and document an audit.",
-  "duration": 284.167,
+  "description": "Plan a personal route, compare alternatives with Rethink Route, download a map and record visits. Review annual coverage, reschedule an appointment and document an audit.",
+  "duration": 329.625,
   "chapters": [
     {
       "title": "Plan my route",
       "start": 0.0
     },
     {
+      "title": "Rethink a route",
+      "start": 89.917
+    },
+    {
       "title": "Map and downloads",
-      "start": 89.583
+      "start": 121.0
     },
     {
       "title": "Visit and adjust stops",
-      "start": 110.333
+      "start": 141.75
     },
     {
       "title": "Quick Record Visit",
-      "start": 145.833
+      "start": 191.292
     },
     {
       "title": "Review visit history",
-      "start": 162.125
+      "start": 207.583
     },
     {
       "title": "Annual planning and appointments",
-      "start": 181.667
+      "start": 227.125
     },
     {
       "title": "Record the visit",
-      "start": 223.0
+      "start": 268.458
     }
   ]
 }

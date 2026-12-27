@@ -4,13 +4,13 @@
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**45 videos** · 25 standard · 20 advanced · 2 h 0 min 53 s total · 333.06 MB of MP4 files · 183 chapters · 2,266 captions.
+**45 videos** · 25 standard · 20 advanced · 2 h 1 min 39 s total · 335.70 MB of MP4 files · 184 chapters · 2,282 captions.
 
 ## Site Visits update on 26 December
 
-[Lesson 24](../prototype/public/training/24.mp4) starts with Plan Visits and opens Plan My Route in the Lake District demo. The recording shows selection on the street map, individual and bulk entry, a workbook with a duplicate and a mismatch, a temporary hotel, route order, downloads, check-ins, remaining stops, history and annual documentation. The workbook, PDF and standalone map agreed on stops 4102, 4103 and 4101 in order and 3.7 straight-line miles. See the [written guide](personal-site-visits.md).
+[Lesson 24](../prototype/public/training/24.mp4) opens Plan My Route in the Lake District demo. It shows store selection, workbook checks, a temporary hotel and the new preview. Rethink Route compares a Furthest First trip with a shorter order. The recording switches maps, accepts the improvement and shows where to restore the original. The Excel, PDF and HTML downloads agreed on stores 4103, 4102 and 4101 followed by the hotel, 3.4 straight-line miles and six estimated minutes. The lesson continues with check-ins, locks, a changed starting point option, skipped stops, history and annual documentation. See the [written guide](personal-site-visits.md).
 
-The recording runs 284.167 seconds. Review covered all seven chapters, 2,769 decoded frames, 86 caption intervals, speech samples and a frame from every demonstration. The minimum audio correlation across caption intervals exceeded 0.9966. The Help player passed desktop and emulated touch playback, chapter seeking and the Plan My Route tutorial link. The desktop test also played the full lesson at accelerated speed.
+The 329.625-second recording has eight chapters, 3,282 decoded frames and 102 caption intervals. Review covered each demonstration, speech samples, matching narration and captions, and audio alignment with a minimum correlation above 0.9968. The Help player passed desktop and emulated touch playback, chapter seeking and the Plan My Route tutorial link. Desktop playback also ran the full lesson at accelerated speed.
 
 ## Review on 23 December
 
@@ -27,7 +27,7 @@ Times below use the player’s minutes and seconds. The CSV contains measured du
 | Lesson | Before | Now | Action | Browser evidence and decision |
 | --- | ---: | ---: | --- | --- |
 | [01 · Getting Started with Field Planner](../prototype/public/training/setup.mp4) | 3:32 | 3:36 | Recreated | The recording kept returning to setup and showed a different role in the PMT guide. Followed Next from import to employee, verified the suggested PMT role, saved five eligible assignments and reopened the published cycle. |
-| [24 · Site Visits](../prototype/public/training/24.mp4) | 1:55 | 4:44 | Recreated | Demonstrated the inventory map, import review, route exports, check-ins, history, annual planning and audits. Verified the new walkthrough on 26 December. |
+| [24 · Site Visits](../prototype/public/training/24.mp4) | 1:55 | 5:29 | Recreated | Demonstrated personal route previews, Rethink Route, downloads, visit tracking, annual planning and audits. Verified the new walkthrough on 26 December. |
 
 ## Minor Update Required (9)
 

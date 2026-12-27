@@ -1,5 +1,5 @@
 Site Visits
-Build a route on the map, review a workbook, download an itinerary, check off stops and record a walk-in. Review annual coverage, reschedule an appointment and document an audit.
+Plan a personal route, compare alternatives with Rethink Route, download a map and record visits. Review annual coverage, reschedule an appointment and document an audit.
 # Plan my route
 intro|Three stores today, a hotel tonight, and a possible extra stop. Let's plan the drive and keep an accurate record of our visits.
 open|Under Additional Tools, open Site Visits. Plan Visits opens first for annual planning. For today's drive, choose Plan My Route.|reveal|~500|+b:Additional Tools|+b:Site Visits|?l:Visits per day|+b:Plan My Route
@@ -8,15 +8,20 @@ stores|For a single store, enter its number or street address and choose Add. Fo
 upload|For a longer list, upload an Excel or CSV file. Check the detected columns and review each result before adding stores.|+t:Upload Excel or CSV|@l:Route workbook=>Visit-Route.csv|?r:Detected
 review|The first store is already on our route. The last number and address disagree. Only the matched store will be added. The master inventory stays unchanged.|?r:Duplicate · 1|?r:Number / address mismatch · 1|+b:Add 1 matched store|+t:Upload Excel or CSV|?r:3 upcoming stops
 hotel|Enter a Starting Address and confirm the Census match, or use known coordinates. We'll use a temporary hotel for this trip. This leaves your profile unchanged.|?l:Starting Address|>l:Start=>Hotel|+t:Enter coordinates privately|#l:Starting coordinates=>41.5, -81.7|+b:Use coordinates
-order|Leave the ending address set to the start, enter another address, or finish at the last stop. Closest to Furthest takes you outward. We'll choose Furthest First to do the longest outbound leg early.|?l:Ending Address|>l:Route preference=>Closest to Furthest|>l:Route preference=>Furthest First
-route|Give the route a name and check the date. Generate and save it. The estimate uses straight lines and a planning speed.|+r:Route name, date|#l:Route name=>Lake morning|?l:Planned date|+b:Generate & save route|?h:Lake morning|?r:Straight-line estimates
+order|Recommended Route minimizes total miles, including the return to our hotel. For a different finish, enter another address or finish at the last stop. Let's try Furthest First.|?l:Ending Address|?l:Route preference|>l:Route preference=>Furthest First
+route|Give the trip a name, check the date and generate a preview. These estimates use straight lines and a planning speed. The arrows show the order of visits.|+r:Route name, date|#l:Route name=>Lake morning|?l:Planned date|+b:Generate Route|?h:Lake morning|?r:Straight-line estimates|map
+# Rethink a route
+saveplan|Choose Save Route to keep this order. If you spot backtracking, try Rethink Route. It compares the full journey and keeps locked positions.|+b:Save Route|?r:Next · Store 4102|+b:Rethink Route|?r:Shorter route found
+compare|Compare the miles, minutes and savings. Switch between the current and proposed maps. Keep Current Route dismisses the preview without saving a change.|?c:.visit-costs|+b:Show Current Route|map|+b:Preview Proposal|map|?b:Keep Current Route
+improve|Use Improved Route saves the shorter sequence. Notice the new first stop. Restore Original Route brings back the previous order before your next visit or edit.|+b:Use Improved Route|?r:Updated route saved|?c:.visit-stop.is-next|?b:Restore Original Route
 # Map and downloads
 exports|Download the itinerary as an Excel workbook or PDF. The HTML map opens in a browser. Keep these files private because they include your start and finish.|$a:Excel route|$a:PDF route|$b:HTML map
 map|Follow the numbered stops. The purple marker is our hotel. Use Navigate at the next stop for actual driving directions.|map|?c:.visit-stop.is-next a
 # Visit and adjust stops
-done|After your visit, check the box beside the store. For details or an existing appointment, open Notes and Time before checking in. Technician work stays unchanged.|?c:.visit-stop.is-next|+l:Visit Store 4102|?r:1 visited
-edit|Choose Edit route to change the rest of the day. Reverse the remaining stops or move them individually. Your completed visit stays in place.|+b:Edit route|?r:completed stops locked|+b:Reverse|+b:Save remaining route|?r:1 visited
-skip|If you can't make a stop, skip it. Recalculate the remaining drive from the last completed stop.|+c:.is-next [aria-label^="Skip Store"]|?r:1 skipped|+b:Recalculate remaining|?r:Remaining route recalculated
+done|After your visit, check the box beside the store. For details or an existing appointment, open Notes and Time before checking in. Technician work stays unchanged.|?c:.visit-stop.is-next|+c:.visit-stop.is-next input|?r:1 visited
+edit|Edit the remaining route to add or reorder stops. Use Lock to hold a position during optimization. We'll unlock it and reverse the remaining stops. Our completed visit stays in place.|+b:Edit route|?r:completed stops locked|+c:.visit-actions [aria-label^="Lock Store"]|+c:.visit-actions [aria-label^="Unlock Store"]|+b:Reverse|+b:Save remaining route|?r:1 visited
+resumehere|Rethink starts at your last completed stop. To resume elsewhere, select your current location or confirm a new address. We'll keep our last stop as the starting point.|+l:Rethink from a different location|?l:Resume from|?l:Resume Address|+l:Rethink from a different location
+skip|Skip a stop you can't make. If no shorter order is found, your route stays unchanged.|+c:.is-next [aria-label^="Skip Store"]|?r:1 skipped|+b:Rethink Route|?r:The current order is the best found|+b:Keep Current Route
 resume|Use Saved Routes to resume a trip. Choose Duplicate route to start a fresh copy for another day.|+b:Saved Routes|+b:Resume route|?b:Duplicate route
 # Quick Record Visit
 quick|Suppose we stop at store 4104 without planning it. Choose Quick Record Visit, search by number and confirm the address.|+b:Quick Record Visit|#l:Search stores=>4104|?c:.personal-visits .visit-label|+b:Choose 4104
