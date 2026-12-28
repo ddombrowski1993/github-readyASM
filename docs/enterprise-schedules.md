@@ -1,6 +1,6 @@
 # Schedule, weather and staffing evidence
 
-A replacement PMT can now take over a partly finished territory in the tested March scenario. Managers still need to review the current release before judging the amount of unfinished work. In January 2029 the Ohio projection showed 12 active assigned PMT stores without any completion on a current schedule. Those same schedules still contained **340 unfinished visits** across several releases, plus **two unscheduled responsibilities**. An earlier completion can cover a store in the projection while later work at that store remains open.
+A replacement PMT can now take over a partly finished territory in the tested March scenario. Managers still need to review the current release before judging the amount of unfinished work. In January 2029 the Ohio projection showed 12 active assigned PMT stores without any completion on a current schedule. Those same schedules still contained **340 unfinished visits** across several releases, plus a record of **two previously unscheduled responsibilities**. An earlier completion can cover a store in the projection while later work at that store remains open.
 
 ## Reproduce the separate Ohio controls
 
