@@ -106,8 +106,16 @@ def staffing(engine,day,cfg):
             return dict(returned=person.employee_number)
         if day==date(2028,6,1):
             team = db.query(Employee).filter_by(role="Brand Enhancement",active=True).order_by(Employee.id).first().team_id
-            staff.save_profile(db,None,dict(first_name="Sam",last_name="North",employee_number="NEW-B",
-                               role="Brand Enhancement",team_id=team,hire_date=str(day)),"asm04")
+            hire=staff.save_profile(db,None,dict(first_name="Sam",last_name="North",employee_number="NEW-B",
+                               role="Brand Enhancement",hire_date=str(day)),"asm04")
+            catalog=staff.list_teams(db)
+            row=next(r for r in catalog["rows"] if r["id"]==team)
+            assert len(row["members"])==1
+            saved=dict(team_name=row["team_name"],team_type=row["team_type"],members=row["members"]+[hire["id"]],
+                       version=row["updated_at"].isoformat(),roster_version=catalog["roster_version"])
+            staff.save_team(db,team,saved,"asm04")
+            db.flush()
+            assert [p.id for p in db.query(Employee).filter_by(team_id=team,active=True).order_by(Employee.id)]==saved["members"]
             return dict(hired="NEW-B",team=team)
     if day==date(2027,12,1):
         with lab.session(engine,"asm03") as db:
@@ -131,13 +139,20 @@ def attendance(engine,day,cfg):
         with lab.session(engine,name(i)) as db:
             for k in range(cfg["absences"]):
                 uid=3+(day.month+i+k*3)%14
+                if not db.scalar(text("select active from employees where id=:id"),dict(id=uid)):
+                    uid=db.scalar(text("select id from employees where active order by id desc limit 1"))
                 start=day+timedelta(days=(day.month*7+i*5+k*9)%23)
                 if start.weekday()>4:
                     start+=timedelta(days=7-start.weekday())
                 kind="Call Off" if (i+day.month+k)%3 else "PTO"
                 end=start+timedelta(days=(i%5 if kind=="PTO" else i%2))
                 entry=dict(employee_id=uid,event_type=kind,event_date=str(start),end_date=str(end),status="Approved")
-                react_attendance.save(db,entry,name(i))
+                previous = db.scalar(text("""select count(*) from calloff_pto
+                    where employee_id=:employee_id and event_type=:event_type and event_date=:event_date
+                      and end_date=:end_date and status=:status"""),entry)
+                assert previous in (0,1)
+                if not previous:
+                    react_attendance.save(db,entry,name(i))
                 events.append(dict(entry,area=i))
     return events
 

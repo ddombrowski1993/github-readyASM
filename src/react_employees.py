@@ -24,6 +24,18 @@ DIRECTORY_IDS = """
     join employees e on e.team_id=t.id and e.active
     where t.active group by t.id having count(*) >= 2
 """
+# A staffed crew may temporarily fall below the pairing threshold. Keep it
+# editable when its stores still need coverage, without making it available
+# for ordinary profile assignments or exposing legacy assignment destinations.
+EDITABLE_TEAMS = DIRECTORY_IDS + """
+    union
+    select t.id from teams t
+    join public.app_metadata m on m.metadata_key='hybrid.employee-team.'||current_schema()||'.'||t.id
+        and m.metadata_value=t.created_at::text
+    where t.active and t.team_type='Brand Enhancement' and exists (
+        select 1 from stores s where s.active and s.assigned_brand_team_id=t.id
+    )
+"""
 FIELDS = ("first_name", "last_name", "employee_number", "phone", "email", "truck_number",
           "home_address", "home_city", "home_state", "home_zip", "notes", "inactive_reason")
 BET_TEAM = or_(Team.team_type == "Brand Enhancement",
@@ -394,7 +406,7 @@ def roster_version(people):
 
 
 def list_teams(session, calibration=False):
-    scope = Team.team_type == "Calibration" if calibration else Team.id.in_(text(DIRECTORY_IDS))
+    scope = Team.team_type == "Calibration" if calibration else Team.id.in_(text(EDITABLE_TEAMS))
     rows = session.scalars(select(Team).where(scope).order_by(Team.team_name, Team.id))
     fields = ("id", "team_name", "team_type", "city", "state", "notes", "active", "updated_at")
     result = {"rows": [{field: getattr(row, field) for field in fields} for row in rows], "types": TEAM_TYPES}
@@ -437,7 +449,7 @@ def save_team(session, identifier, payload, actor):
             raise ValueError("Choose only active employees in this workspace.")
         if payload.get("roster_version") != roster_version(people):
             raise TerritoryConflict("Employee membership changed. Refresh Teams and review your selection.")
-        directory = set(session.scalars(text(DIRECTORY_IDS)))
+        directory = set(session.scalars(text(EDITABLE_TEAMS)))
         if team and team.id not in directory:
             raise TerritoryConflict("Open a current employee team before editing.")
         if any(p.id in members and p.team_id in directory and p.team_id != identifier for p in people):

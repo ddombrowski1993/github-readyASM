@@ -51,8 +51,10 @@ export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, 
       {error || !data ? <Pending error={error} /> : <div className="table-wrap"><table>
         <thead><tr>{['Name',...calibration?[]:['Members'], 'Type', 'City', 'State', 'Status', 'Notes', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}>
-          <td><b>{row.team_name}</b></td>{!calibration && <td>{row.members.map(id=>names.get(id)).join(', ')}</td>}<td>{row.team_type || '—'}</td><td>{row.city || '—'}</td><td>{row.state || '—'}</td>
-          <td><span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span></td>
+          <td><b>{row.team_name}</b></td>{!calibration && <td>{row.members.map(id=>names.get(id)).join(', ') || 'No active members'}</td>}<td>{row.team_type || '—'}</td><td>{row.city || '—'}</td><td>{row.state || '—'}</td>
+          <td>{!calibration && row.members.length < 2
+            ? <span className="badge">Needs a partner</span>
+            : <span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span>}</td>
           <td>{row.notes || '—'}</td><td><Button disabled={saving} onClick={()=>open(row)}>Edit team</Button></td>
         </tr>)}</tbody>
       </table>{!visible.length && <p className="empty">{!data.rows.length && !calibration ? 'No teams yet. Choose Add team to get started.' : 'No matching teams.'}</p>}</div>}

@@ -71,3 +71,7 @@ In **All Schedules**, choose one service and open **Year-end projection**. The u
 ## Reuse scheduling options
 
 PMT, BET and Calibration each keep their existing advanced settings. **Remember options** stores selected settings on this device. Choose **Apply remembered options** before creating a draft and check the summary. PMT keeps direction, mode and daily limit. BET and Calibration keep direction, daily capacity and workdays. People, territories, dates, travel locations and assignments stay out of these saved preferences. Each service keeps its own settings. **Forget options** removes the saved choice.
+
+## Replace a member of a Brand Enhancement crew
+
+When a paired crew still owns active stores and drops below two active members, **Teams** shows **Needs a partner**. Add the replacement as a new employee with a unique number. Leave the team blank on the employee form. Open **Edit team** for the existing crew, select the remaining members and the replacement, and save at least two active members. Keeping the same team preserves the store assignments. Review published visits separately before distributing an updated schedule.
