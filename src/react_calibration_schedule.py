@@ -220,7 +220,9 @@ def prepare(session, data, *, actor=None):
     selected = technicians[technicians["id"].eq(employee)]
     if selected.empty:
         raise ValueError("Choose an active Calibration technician.")
-    tech = selected.iloc[0]
+    # Pandas represents a missing city in a mixed roster as NaN. Treat
+    # absent fields as missing, while keeping the technician's saved point.
+    tech = selected.iloc[0].dropna()
     _, geocode = workspace_geocoder(session, query)
     lat, lon, label, warning = calibration_schedule.resolve_start_location(
         basis, tech, city or tech.get("base_city") or tech.get("home_city"),

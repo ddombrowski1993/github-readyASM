@@ -88,7 +88,7 @@ def replay(app,root,database,folder,cfg):
                 load.guard(engine)
                 return dict(leadership=events.leadership(clients,ids,day,cfg),
                             staffing=events.staffing(engine,day,cfg),closure=events.closures(engine,day,cfg),
-                            move=events.move(clients,ids,day,cfg))
+                            move=events.move(clients,ids,day,cfg,moves))
             previous=step("operations",operations) if day.year<2029 else {}
             if previous.get("move",{}).get("state")=="accepted":
                 moves.append(previous["move"])

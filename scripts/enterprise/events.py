@@ -157,7 +157,7 @@ def closures(engine,day,cfg):
         return dict(number=s.store_number,active=active)
 
 
-def move(clients,ids,day,cfg):
+def move(clients,ids,day,cfg,moves):
     if cfg["areas"]<2 or day.month not in cfg["transfers"]:
         return {}
     i = (day.month+day.year-2027)%cfg["areas"]
@@ -170,7 +170,9 @@ def move(clients,ids,day,cfg):
         return lab.checked(clients[user].post(url,json=dict(body,review=review["review"],confirm=True)))
     n=1 if day.year==2027 else 3
     rows=directory.roster(i,**cfg["directory"])[2]
-    chosen=[r["store_number"] for r in rows[-n:]]
+    released = {key for prior in moves if prior["from"]==src for key in prior["numbers"]}
+    chosen=[r["store_number"] for r in rows if r["store_number"] not in released][-n:]
+    assert len(chosen)==n
     request=apply(dst,"request",numbers=chosen,owner=ids[src])
     op={2:"reject",5:"cancel"}.get(day.month,"approve")
     result=apply(dst if op=="cancel" else src,op,batch=request["batch"])
