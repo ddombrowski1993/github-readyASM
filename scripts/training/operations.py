@@ -41,6 +41,7 @@ def populate(conn, n, engine, monkeypatch):
             insert into fp_member.employees(full_name,employee_number,role,active,created_at,updated_at)
             values ('Maya Reed','LD24','PMT',true,now(),now());
         ''')
+        conn.exec_driver_sql(Path('database_migrations/asm_store_ownership.sql').read_text())
     if n == 39:
         conn.exec_driver_sql('''insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,
             work_type,status,team_id,rain_delay,created_at,updated_at)

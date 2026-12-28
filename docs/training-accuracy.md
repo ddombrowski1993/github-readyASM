@@ -1,10 +1,14 @@
 # Field Planner training accuracy review
 
-26 December 2026 · Development branch `field-planner-2.0` · No production deployment
+27 December 2026 · Development branch `field-planner-2.0` · No production deployment
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**46 videos** · 26 standard · 20 advanced · 2 h 5 min 50 s total · 346.47 MB of MP4 files · 190 chapters · 2,364 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 6 min 42 s total · 349.94 MB of MP4 files · 191 chapters · 2,385 captions.
+
+## ASM ownership update on 27 December
+
+[Lesson 41](../prototype/public/training/41.mp4) follows two practice ASMs through a direct offer, impact review, acceptance, transfer history and a separate request for five stores from a workbook. The final recording has 1,652 decoded frames, five chapters and 76 captions. Checks covered each demonstration, narration alignment, chapter navigation, desktop playback and an emulated touch phone. The [ASM guide](ASM_STORE_TERRITORIES.md) covers bulk decisions and the separate approval required for rollout.
 
 ## Snow plow watch and library review on 26 December
 
@@ -98,7 +102,7 @@ Times below use the player’s minutes and seconds. The CSV contains measured du
 | [38 · Workspace Settings and Backup Review](../prototype/public/training/38.mp4) | 2:22 | 2:22 | Retained | Exported backups, previewed a restore, checked a city anchor and reviewed restricted actions. The lesson stops before irreversible cleanup. |
 | [39 · Daily Dashboard, Search and Undo](../prototype/public/training/39.mp4) | 2:24 | 2:24 | Retained | Checked dashboard totals, searched for a record and reversed a reviewed change. Help on this page still opens the relevant instructions. |
 | [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | 2:58 | 2:58 | Retained | Added a warehouse and contacts, checked coverage and located the warehouse on the map. The same employee and support controls remain available. |
-| [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | 2:56 | 2:56 | Retained | Sent a transfer offer, reviewed it as the recipient and verified ownership. The warning about schedules and historical records remains correct. |
+| [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | 2:56 | 3:48 | Updated | Demonstrated sending, accepting, reviewing history and requesting a group of stores from a workbook. |
 | [42 · Move One Store on a Published PMT Schedule](../prototype/public/training/42.mp4) | 2:14 | 2:14 | Retained | Moved a single visit and checked all five saved dates and stop numbers directly in the disposable database. The other rows retained their values. |
 
 ## How the review was verified

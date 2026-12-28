@@ -52,7 +52,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 | [12 · Advanced Store Management](../prototype/public/training/12.mp4) | Advanced | 2:57 | 8.30 | [57](../prototype/public/training/12.vtt) | 0:00 Investigate a workbook · 1:00 Protect existing records · 1:41 Correct a location · 2:33 Filter and export |
-| [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 2:56 | 8.72 | [55](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:43 Review the receiving side · 2:22 Verify ownership |
+| [41 · Transferring Stores Between Workspaces](../prototype/public/training/41.mp4) | Advanced | 3:48 | 12.19 | [76](../prototype/public/training/41.vtt) | 0:00 Confirm authority and scope · 0:51 Send an offer · 1:46 Review the receiving side · 2:23 Verify ownership · 2:58 Request stores from a workbook |
 | [40 · Support Contacts and Warehouse Coverage](../prototype/public/training/40.mp4) | Advanced | 2:58 | 6.37 | [61](../prototype/public/training/40.vtt) | 0:00 Add a parts location · 1:03 Verify the saved warehouse · 1:22 Assign support coverage · 2:12 Verify coverage in the field |
 | [13 · Advanced Employee and Team Management](../prototype/public/training/13.mp4) | Advanced | 2:39 | 6.43 | [47](../prototype/public/training/13.vtt) | 0:00 Profile and roster tools · 1:24 Manage team membership · 1:52 Review a departure |
 | [14 · Advanced Maps and Territory Management](../prototype/public/training/14.mp4) | Advanced | 2:42 | 13.12 | [49](../prototype/public/training/14.vtt) | 0:00 Inspect the map · 0:46 Select precisely · 1:20 Rebuild and inspect boundaries · 2:19 Preview an assignment workbook |
@@ -85,6 +85,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**46 videos** · 26 standard · 20 advanced · 2 h 5 min 50 s total · 346.47 MB of MP4 files · 190 chapters · 2,364 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 6 min 42 s total · 349.94 MB of MP4 files · 191 chapters · 2,385 captions.
 
 [Accuracy audit and production status](training-accuracy.md) · [Media verification data](training-review/media.csv) · [Recording instructions](../scripts/training/README.md)

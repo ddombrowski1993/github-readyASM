@@ -1,8 +1,8 @@
 {
   "id": "41",
   "title": "Field Planner — Transferring Stores Between Workspaces",
-  "description": "Preview service effects, send and accept a transfer, then verify ownership and review the handoff history.",
-  "duration": 176.125,
+  "description": "Send a transfer, review assignments and open work, accept an offer and request stores from another ASM during workbook import.",
+  "duration": 228.333,
   "chapters": [
     {
       "title": "Confirm authority and scope",
@@ -10,15 +10,19 @@
     },
     {
       "title": "Send an offer",
-      "start": 51.583
+      "start": 51.708
     },
     {
       "title": "Review the receiving side",
-      "start": 103.75
+      "start": 106.333
     },
     {
       "title": "Verify ownership",
-      "start": 142.042
+      "start": 143.958
+    },
+    {
+      "title": "Request stores from a workbook",
+      "start": 178.042
     }
   ]
 }
