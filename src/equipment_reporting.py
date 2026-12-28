@@ -262,8 +262,8 @@ def prepared(frame, employee_roles=None, classification_overrides=None):
     assignee_class.loc[non_person & assigned.str.contains("help desk|service desk", regex=True)] = "Help Desk"
     assignee_class.loc[non_person & assigned.str.contains("vendor", regex=False)] = "Vendor"
     assignee_class.loc[non_person & assigned.isin({"", "unassigned", "no tech listed", "n/a"})] = "Unassigned"
-    management_role = role.str.contains("manager|supervisor|director|regional|area service|\brsm\b|\basm\b|admin|executive", regex=True)
-    field_role = role.str.contains("technician|mechanic|field|pmt tech|maintenance tech|\btech\b", regex=True)
+    management_role = role.str.contains(r"manager|supervisor|director|regional|area service|\brsm\b|\basm\b|admin|executive", regex=True)
+    field_role = role.str.contains(r"technician|mechanic|field|pmt tech|maintenance tech|\btech\b", regex=True)
     assignee_class.loc[result["is_person"] & management_role] = "Management-held"
     assignee_class.loc[result["is_person"] & ~management_role & field_role] = "Field Technician"
     override = assigned.map(classification_overrides)

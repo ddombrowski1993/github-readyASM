@@ -768,3 +768,25 @@ def test_original_work_order_analytics_upload_dashboard_and_export(postgres, mon
     assert legacy.query_snapshot_df()["work_order_id"].tolist() == ["WO-LEGACY-1"]
     assert any(tab.label == "Overview" for tab in app.tabs)
     assert any(button.proto.label == "Export Upload History" for button in app.get("download_button"))
+
+
+def test_abbreviated_roster_titles_do_not_inflate_technician_capacity():
+    frame = pd.DataFrame(parsed(
+        item(1, "a", tech="Jordan East", status=reporting.ACCEPTED),
+        item(2, "b", tech="Casey West", status=reporting.WIP),
+        item(3, "c", tech="Kelly North"),
+        item(4, "d", tech="Kelly North", status=reporting.ACCEPTED),
+        item(5, "e", tech="Robin South", status=reporting.CANCELLED),
+    ).rows)
+    roles = {"jordan east": "ASM - East", "casey west": "Acting RSM (West)",
+             "kelly north": "HVAC Tech", "robin south": "Technical Coordinator"}
+    data = reporting.prepared(frame, roles)
+    totals = reporting.totals(data)
+    assert (totals["total"], totals["open"], totals["completion"]) == (5, 3, .25)
+    # Four eligible orders. Only Kelly's two count toward default technician workload.
+    assert (totals["technicians"], totals["workload"], totals["open_per_tech"]) == (1, 2, 1)
+    assert data.assignee_class.tolist() == [
+        "Management-held", "Management-held", "Field Technician", "Field Technician", "Unverified Assignee",
+    ]
+    expanded = reporting.totals(reporting.assignee_population(data, "Include management-held assignments"))
+    assert expanded["technicians"] == 3 and expanded["completion"] == .25

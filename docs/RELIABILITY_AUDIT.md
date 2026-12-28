@@ -63,6 +63,12 @@ The workbook preview flagged invalid coordinates, but the apply path accepted la
 
 The ownership preview tracked four scheduled records and labeled three upcoming even though one was draft, one archived and one completed. It now consults the source or destination workspace's current schedule condition for upcoming work only. All four records still contribute to the historical total and existing request fingerprint. Publishing the draft raised the count to two and invalidated the stale confirmation.
 
+### R11 · High · Abbreviated management titles inflated technician capacity
+
+A fixture with five orders and titles including ASM - East, Acting RSM (West) and HVAC Tech counted three technicians. Python interpreted the intended word boundaries in two regular expressions as backspace characters. Exact ASM and RSM titles were already handled by roster normalization. The reporting expressions now recognize standalone abbreviations inside longer titles while respecting explicit classifications.
+
+The default calculation now reports one technician with two eligible orders and one open order. One of the four eligible orders is closed, giving 25% completion, with the cancelled order excluded. Opting into management-held work includes three people. The 12 related reporting checks passed, including hierarchy, aliases, current and historical rosters, trends, workbook downloads and the equipment browser workflow for all three roles.
+
 ## Additional release checks
 
 The API refused startup with an omitted API database URL even when a generic database URL was available. SQLite, another database identity and a non-local HTTP origin were also rejected. The health response exposed the expected 12-character build identifier with a test deployment variable. A second health check succeeded after deliberately terminating the idle test connection, and the pool had no checked out connections at shutdown.
