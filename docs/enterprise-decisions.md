@@ -1,6 +1,6 @@
 # How managers can interpret a shortfall
 
-**These examples use the first national replay** (`nationalyear2`). Case I was added on a separate disposable copy of that replay. Its results are excluded from national totals. The original simulation recorded some completions before applying approved absences. The later replay with revised timing needs its own comparison. All personnel, stores and activity are fictional. These are checks of the information available to a manager, with no independent human study.
+**These examples use the first national replay** (`nationalyear2`). Case I was added on a separate disposable copy of that replay. Its results are excluded from national totals. The original simulation recorded some completions before applying approved absences. The [closing assessment](enterprise-assessment.md) reports the separate replay with revised timing. All personnel, stores and activity are fictional. These are checks of the information available to a manager, with no independent human study.
 
 The main risk is judging a technician from a single percentage. The dashboard can identify unfinished scheduled stops. A manager still needs the release, applicable target, dates and source coverage before deciding whether to reschedule, provide help or investigate a discrepancy.
 
@@ -50,7 +50,7 @@ The first replay used the User role for ASMs and the Manager role at each leader
 
 ## Practical changes to prioritize
 
-1. **Show the reporting scope beside historical results.** High value, low effort and low risk. State that current descendants, current assignments and current backlog can differ from the original period.
+1. **Keep reporting scope visible beside historical results.** The PMT trend now identifies its current hierarchy. High value, low effort and low risk. State that current descendants, current assignments and current backlog can differ from the original period.
 2. **Add release context to the existing stop detail.** High value, moderate effort and moderate risk. Where an original release is identifiable, show scheduled and unscheduled store lists, including later dispositions. Leave ambiguous matches unresolved.
 3. **Flag evidence conflicts for review.** High value, moderate effort and higher privacy risk. Show authorized managers the affected stop IDs and data dates. Keep attendance reasons and private GPS details restricted. Require confirmation before changing a schedule.
 

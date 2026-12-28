@@ -136,3 +136,5 @@ Chromium with the December 27 operational date repeated the five journeys on the
 |Highest manager desktop|290|3,064|2,300|—|2,025|5,035|3,543|—|
 
 These are single observations. Both ASM layouts generated the same unsent one-stop technician sample and preserved the selected store. The phone page was 9,038 pixels tall and the first totals began around 919 pixels down in an 844-pixel viewport. Important information requires scrolling on a phone, even when search responds quickly.
+
+After the final denominator and carryover wording change, an additional 1440-pixel run repeated the RSM and highest Manager journeys against the second closing database. Both dashboards, marker counts and workbooks still matched. The RSM preview and Excel took 1.38 and 0.75 seconds. The national preview and Excel took 6.93 and 5.24 seconds, with 4.28 seconds to sign in and reach totals and 2.81 seconds for the map. This variation reinforces the need for repeated measurements under controlled load.
