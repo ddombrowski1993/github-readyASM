@@ -4,14 +4,14 @@ Started 27 December 2026 on `field-planner-2.0`. GitHub checkpoint `checkpoint/f
 
 ## Progress tracker
 
-| Area | Evidence planned | Status |
+| Area | Coverage | Status |
 | --- | --- | --- |
-| Reproducible build | Tracked files in clean directories, lockfile install, production Vite compilation | Baseline passed, identical entry asset from both builds |
-| Accounts and access | Registration, recovery, session expiry, roles, settings, managed workspaces, module visibility and navigation | In progress |
-| Inventory and staffing | Repeated workbooks, employees, assignments, ASM handoffs, maps, scenarios, concurrency | All 13 ASM checks passed, remaining directory cases in progress |
-| Scheduling and operations | PMT, BET, Calibration, route order, drafts, publishing, absences, history, calendar boundaries | In progress |
-| Field workflows | Site Visits, saved routes, Field Mode, tasks, deferred work, landscaping, weather, snow and GPS | In progress |
-| Reporting | Dashboard, leadership, equipment, orders, carryover, calculations, exported bytes | In progress |
+| Reproducible build | Tracked files in clean directories, lockfile install, production Vite compilation | Clean baseline builds matched |
+| Accounts and access | Registration, recovery, session expiry, roles, settings, managed workspaces, module visibility and navigation | Verified with member, manager and admin demonstrations |
+| Inventory and staffing | Repeated workbooks, employees, assignments, ASM handoffs, maps, scenarios, concurrency | 13 ASM cases and 12 focused import cases passed |
+| Scheduling and operations | PMT, BET, Calibration, route order, drafts, publishing, absences, history, calendar boundaries | Verified in PostgreSQL, the browser and reference calculations |
+| Field workflows | Site Visits, saved routes, Field Mode, tasks, deferred work, landscaping, weather, snow and GPS | Verified with demonstration data and the public city check |
+| Reporting | Dashboard, leadership, equipment, orders, carryover, calculations, exported bytes | Verified on synthetic files and saved records |
 | Compatibility | Existing and fresh schemas, repeated migrations, backup, release checks, API, legacy navigation | Restore, storage readiness, database guards and connection recovery passed |
 | Help and training | Contextual links, video controls, captions, desktop and touch | All 46 lessons passed both player layouts and catalog verification |
 
@@ -68,6 +68,12 @@ The ownership preview tracked four scheduled records and labeled three upcoming 
 A fixture with five orders and titles including ASM - East, Acting RSM (West) and HVAC Tech counted three technicians. Python interpreted the intended word boundaries in two regular expressions as backspace characters. Exact ASM and RSM titles were already handled by roster normalization. The reporting expressions now recognize standalone abbreviations inside longer titles while respecting explicit classifications.
 
 The default calculation now reports one technician with two eligible orders and one open order. One of the four eligible orders is closed, giving 25% completion, with the cancelled order excluded. Opting into management-held work includes three people. The 12 related reporting checks passed, including hierarchy, aliases, current and historical rosters, trends, workbook downloads and the equipment browser workflow for all three roles.
+
+### R12 · Low · Browser tests lost track of the controls and the data they verify
+
+The PMT import test counted contextual help as a third size control. It now verifies the geometry of each named control. PMT and territory tests open the existing Advanced tools disclosures, then address the actual button separately from its help icon. PMT's three-role round trip between React and the local compatibility gateway needed more than the original three minutes during the parallel run. Its outer limit is now nine minutes, consistent with the managed sections suite. Individual Playwright interaction deadlines stayed the same.
+
+The preference test treated BET's read-only capacity check as a save because it uses POST. It now distinguishes that exact check from a write, rejects other workspace mutations and compares the actual schedules, items, PMT runs, teams, employees, stores, undo snapshots and audit log before and after the workflow. All eight tables matched.
 
 ## Additional release checks
 

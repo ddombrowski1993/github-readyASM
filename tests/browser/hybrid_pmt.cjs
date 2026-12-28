@@ -18,6 +18,7 @@ async function exercise(browser, user) {
   await page.getByRole('button',{name:'Close schedule manager'}).click()
   await page.waitForURL(url => !url.searchParams.has('run'))
   await page.reload()
+  await require('./open_tools.cjs')(page,'Advanced tools ·')
   await page.getByRole('button',{name:'Manage published routes'}).click()
   await label('Published PMT plan').selectOption('1')
   await page.waitForURL(/run=1$/)

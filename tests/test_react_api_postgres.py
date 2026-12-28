@@ -6631,7 +6631,9 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
             values (1,'2027-02-10',1,1,2,2,'PMT','Scheduled',false,now(),now()),
                    (1,'2027-03-10',1,1,2,2,'PMT','Scheduled',false,now(),now())
         """)
-    run_hybrid_browser(tmp_path, "hybrid_pmt.cjs")
+    # Three roles each cross the gateway repeatedly. Keep the per-action
+    # deadline in Playwright and budget the outer process for all three.
+    run_hybrid_browser(tmp_path, "hybrid_pmt.cjs", timeout=540)
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -19382,4 +19384,14 @@ def test_remaining_ten_stops(api_environment):
 
 def test_daily_scheduler_preferences(api_environment, monkeypatch):
     seed_calibration_route(api_environment)
+
+    def saved_state():
+        with api_environment.connect() as db:
+            return {table: db.exec_driver_sql(
+                f"select * from fp_member.{table} order by id"
+            ).all() for table in ("schedules", "schedule_items", "pmt_schedule_runs", "stores",
+                                  "employees", "teams", "undo_snapshots", "audit_log")}
+
+    before = saved_state()
     run_browser_workflow(monkeypatch, "daily_scheduler.cjs")
+    assert saved_state() == before

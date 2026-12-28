@@ -16,7 +16,12 @@ const origin='http://127.0.0.1:'+Number(process.argv[2])
     await button('Sign in').click()
     await button('Account menu').waitFor()
     const writes=[]
-    page.on('request',r=>{if(r.method()==='POST' && r.url().includes('/workspaces/'))writes.push(r.url())})
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      // BET computes the visible capacity estimate via a read-only POST.
+      if (r.method()==='POST' && path==='/api/workspaces/3/bet-planning/check') return
+      if (!['GET','HEAD','OPTIONS'].includes(r.method()) && path.includes('/workspaces/')) writes.push(path)
+    })
     for(const [key,section] of [['PMT Monthly Scheduler','scheduling'],['BET Scheduler','BET'],['Calibration','Calibration']]){
       await page.goto(origin+'/?page='+encodeURIComponent(key)+'&workspace=3')
       const options='Advanced '+section+' options'

@@ -64,8 +64,9 @@ const assert=require('node:assert/strict')
  const checkPairs=async()=>{
    for(const name of ['Map zoom','Marker size']){
      const pair=p.getByRole('group',{name,exact:true})
-     const boxes=await pair.locator('button').evaluateAll(buttons=>buttons.map(el=>el.getBoundingClientRect().toJSON()))
-     assert.equal(boxes.length,2)
+     const controls=name==='Map zoom'?['Zoom out','Zoom in']:['Decrease marker size','Increase marker size']
+     const boxes=await Promise.all(controls.map(label=>pair.getByRole('button',{name:label,exact:true})
+       .evaluate(el=>el.getBoundingClientRect().toJSON())))
      assert.equal(boxes[0].top,boxes[1].top)
      assert(boxes[0].right<=boxes[1].left)
      assert(boxes[1].right<=p.viewportSize().width)
