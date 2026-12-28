@@ -40,16 +40,13 @@ function rank(a, b, order) {
   return (completion(b) - completion(a)) * (order === 'Lowest completion' ? -1 : 1)
 }
 
-function Comparison({ data, openArea }) {
+function Comparison({ data, openArea, filters, update }) {
   const enabled = useEnabled()
   const dashboard = enabled('dashboard')
   const RankRow = dashboard ? 'button' : 'div'
   const available = Object.keys(sections).filter(group=>sections[group].some(key=>key in data.rows[0]))
   const sortChoices = sorts.filter(item=>item==='Most active stores' ? enabled('Stores') : enabled('PMT Monthly Scheduler'))
-  const [section, setSection] = useState('Operations')
-  const [order, setOrder] = useState(sorts[0])
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
+  const { section, order, query, page } = filters
   const activeSection = available.includes(section) ? section : available[0]
   const activeOrder = sortChoices.includes(order) ? order : sortChoices[0]
   const matches = data.rows.filter(row => [row['Managed Area'], row['Roll-Up Manager']].some(
@@ -58,9 +55,9 @@ function Comparison({ data, openArea }) {
   const columns = ['Managed Area', 'Roll-Up Manager', ...(sections[activeSection] || []).filter(key => key in data.rows[0])]
   return <Panel id="managed-comparison" action={<ToolAction name="comparison" params={{q:query,order:activeOrder,columns}}/>} title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
     <div className="filterbar">
-      <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find area or manager…" />
-      {activeOrder && <Select label="Area ranking" value={activeOrder} options={sortChoices} onChange={value => { setOrder(value); setPage(1) }} />}
-      {activeSection && <Select label="Comparison columns" value={activeSection} options={available} onChange={setSection} />}
+      <SearchBox value={query} onChange={value => update({ ...filters, query:value, page:1 })} placeholder="Find area or manager…" />
+      {activeOrder && <Select label="Area ranking" value={activeOrder} options={sortChoices} onChange={value => update({ ...filters, order:value, page:1 })} />}
+      {activeSection && <Select label="Comparison columns" value={activeSection} options={available} onChange={value => update({ ...filters, section:value })} />}
     </div>
     {'PMT Scheduled This Month' in data.rows[0] && <div className="rankings">{rows.map(row =>
       <RankRow className="rank-row pmt-rank" key={row.id} onClick={dashboard ? () => openArea(row.id) : undefined}>
@@ -71,7 +68,7 @@ function Comparison({ data, openArea }) {
       </RankRow>)}</div>}
     <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name === 'Employees Off Today' ? 'Attendance events today' : name]))}
       action={dashboard && (row => <Button onClick={() => openArea(row.id)}>Open area</Button>)} />
-    <Pager page={page} setPage={setPage} total={matches.length} />
+    <Pager page={page} setPage={value => update({ ...filters, page:value })} total={matches.length} />
   </Panel>
 }
 
@@ -111,6 +108,8 @@ function StoreTrend({ manager, onExpired }) {
 function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const enabled = useEnabled()
   const { distinct, unnumbered, totals: t } = data
+  // This scope survives an in-page drill-down and resets for a new manager or workspace.
+  const [comparison, setComparison] = useState({ section:'Operations', order:sorts[0], query:'', page:1 })
   const [registerName, setDetail] = useState('')
   const [schedule, setSchedule] = useState(null)
   const [showMap, setShowMap] = useState(true)
@@ -209,7 +208,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
         </details>
       </Panel>
       {enabled('PMT Monthly Scheduler') && <StoreTrend manager={manager} onExpired={onExpired} />}
-      <Comparison data={data} openArea={openArea} />
+      <Comparison data={data} openArea={openArea} filters={comparison} update={setComparison} />
     </>}
   </>
 }
