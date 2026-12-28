@@ -53,7 +53,7 @@ def assignment_sheet(filename, payload, selected):
             raise ValueError("Choose a valid Excel workbook.") from None
     workbook = BytesIO(payload)
     workbook.name = "assignments" + suffix
-    scans = scan_workbook(workbook, "assignments")
+    scans = scan_workbook(workbook, "assignments", private_diagnostics=True)
     choices = {item["sheet"]: item for item in scans if not item["df"].empty}
     if not choices:
         raise ValueError("No usable assignment sheet found. Check the headers and visible rows.")

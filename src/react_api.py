@@ -5814,7 +5814,11 @@ async def lifespan(app):
         raise RuntimeError("Configure the exact API origin. HTTPS is required outside localhost.")
     if loopback and instance == "field-planner-production":
         raise RuntimeError("Use an isolated database for local API development.")
-    engine = create_engine(remove_startup_search_path_options(url), pool_pre_ping=True, hide_parameters=True)
+    # Configuration errors can include raw driver input, even with query parameters hidden.
+    try:
+        engine = create_engine(remove_startup_search_path_options(url), pool_pre_ping=True, hide_parameters=True)
+    except (SQLAlchemyError, ValueError, TypeError, ImportError, OverflowError):
+        raise RuntimeError("Field Planner API database setup could not be verified.") from None
     try:
         with engine.connect() as connection:
             actual = connection.scalar(text("""
