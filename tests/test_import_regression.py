@@ -101,3 +101,21 @@ def test_distinct_email_only_employee_imports_preserve_contacts():
             session.flush()
         rows = session.execute(select(Employee.email, Employee.phone).order_by(Employee.email)).all()
         assert rows == [("a@example.test", "111"), ("b@example.test", "222")]
+
+
+def test_us_store_reversed_coordinates_require_correction(directory):
+    engine, apply = directory
+    header = "Store Number,State,Latitude,Longitude\n"
+    rejected = apply("store",header+"45574,OH,-81.3,41.7\n")
+    assert rejected.status_code == 400 and "reversed" in rejected.text
+    with engine.connect() as db:
+        assert db.exec_driver_sql("select latitude,longitude from fp_member.stores where id=1").one()==(41,-81)
+    accepted = apply("store",header+"45574,OH,41.7,-81.3\n")
+    assert accepted.is_success,accepted.text
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin":ORIGIN}) as client:
+        login(client,"member")
+        path = "/api/workspaces/3/stores/1"
+        before = client.get(path).json()
+        response = client.patch(path,json=dict(version=before["updated_at"],latitude=-81.3,longitude=41.7))
+        assert response.status_code==400 and "reversed" in response.text
+        assert client.get(path).json()==before

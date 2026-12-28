@@ -58,3 +58,5 @@ The updated installer prints local mapping counts for employees and stores. Duri
 An older installer that prints no local counts only creates the tables. If it is already running on Render, preserve private backups first. Restore missing formats from those backups before any restart. If a file was lost before installation, recreate its mapping from a source workbook. Never share a global mapping directory across accounts.
 
 If the table is absent, the form explicitly warns that server files are temporary. On failure, retain the database tables and files, roll back the application release if necessary and review the failure. Do not drop tables or restore over the live database.
+
+For US stores, check the latitude and longitude column order. A pair like −81.3 latitude and 41.7 longitude can put an Ohio marker in the wrong hemisphere. Field Planner asks you to correct that reversal on import or manual edit. It never swaps the numbers automatically. Verify the source address and state before retrying. Other misplaced coordinates can still pass numeric checks.

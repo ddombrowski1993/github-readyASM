@@ -10,7 +10,7 @@ from src.city_anchors import city_center_for, normalize_city, normalize_state
 from src.react_undo import track_directory_changes
 from src import react_store_types as types
 from src.geocoding import geocode_address, local_coordinate_estimate
-from src.imports import clean_store_number, import_stores
+from src.imports import clean_store_number, import_stores, validate_store_axes
 from src.manager_rollup import unmappable_stores
 from src.models import AuditLog, Store
 from src.react_territories import TerritoryConflict
@@ -401,6 +401,8 @@ def save(session, data, actor, identifier=None):
     lat, lon = coordinates(data, required=identifier is None) if identifier is None or {"latitude", "longitude"} & data.keys() else (
         store.latitude, store.longitude,
     )
+    if identifier is None or {"latitude", "longitude", "state"} & data.keys():
+        validate_store_axes(values.get("state", store.state if store else None), lat, lon)
     created = store is None
     reactivated = not created and not store.active and (identifier is None or active)
     leaving_field_service = not created and service_type in NON_FIELD_SERVICE_TYPES and store.service_type != service_type

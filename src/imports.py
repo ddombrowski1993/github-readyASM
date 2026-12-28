@@ -317,6 +317,18 @@ def validate_import_location(latitude, longitude, row_number):
             raise ValueError(f"Row {row_number}: correct the {label}. It must be between {-limit} and {limit}.")
 
 
+def validate_store_axes(state, latitude, longitude, *, row_number=None):
+    # A reversed eastern US pair can pass both global coordinate bounds.
+    if latitude is None or longitude is None or not (-90 <= latitude <= -66 and 24 <= longitude <= 50):
+        return
+    from src.smart_import import US_STATES, normalize_state
+
+    if normalize_state(state) in US_STATES:
+        prefix = f"Row {row_number}. " if row_number is not None else ""
+        raise ValueError(prefix + "Latitude and longitude appear reversed for this US store. "
+                         "Check the state and enter latitude first, then longitude.")
+
+
 def to_int(value):
     try:
         return int(float(value)) if value not in ("", None) else None
@@ -567,6 +579,7 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 longitude = to_float(row.get("longitude", ""))
                 if workspace_session is not None:
                     validate_import_location(latitude, longitude, idx + 2)
+                    validate_store_axes(store.state, latitude, longitude, row_number=idx + 2)
                 if latitude is not None and longitude is not None:
                     if should_update(store.latitude, latitude, update_mode) or should_update(store.longitude, longitude, update_mode):
                         store.latitude = latitude
