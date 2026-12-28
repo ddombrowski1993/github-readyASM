@@ -6,7 +6,7 @@ Choose **24 hours** for the next shift, **48 hours** for tomorrow or any duratio
 
 ## Read the result
 
-The watch looks for new snow totaling at least two inches within a rolling 24 hours. It combines consecutive forecast periods across midnight. Times use the store’s local time zone.
+The watch looks for new snow totaling at least two inches within a rolling 24 hours. It combines consecutive forecast periods across midnight. Times use the store’s local time zone. During the spring clock change, a 24-hour check started late Saturday can reach early Monday. The selected-day coverage includes the portion of Monday inside that window.
 
 | Color | Peak forecast within 24 hours |
 | --- | --- |

@@ -30,3 +30,25 @@ def test_wrong_state_lookup_cannot_supply_team_forecast(monkeypatch):
         assert actual["label"] == "Columbus, Georgia"
     finally:
         weather.geocode_weather_city.clear()
+
+
+def test_spring_24_hours_can_include_three_local_dates():
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    from src.react_snow import outlook
+
+    zone = ZoneInfo("America/New_York")
+    for year, saturday in ((2027, 13), (2028, 11)):
+        local = datetime(year, 3, saturday, 23, 30, tzinfo=zone)
+        now = local.astimezone(timezone.utc)
+        dates = [str(local.date() + timedelta(days=i)) for i in range(3)]
+        layer = {"uom": "wmoUnit:in", "values": [
+            {"validTime": now.isoformat() + "/PT24H", "value": 3},
+        ]}
+        result = outlook(layer, now, zone, days=1)
+        assert result["complete"] and result["alerts"][0]["day"] == dates[-1]
+        assert result["covered_days"] == dates
+        # Removing the last half hour must remove the last local date again.
+        layer["values"][0]["validTime"] = now.isoformat() + "/PT23H30M"
+        partial = outlook(layer, now, zone, days=1)
+        assert partial["partial"] and partial["covered_days"] == dates[:2]

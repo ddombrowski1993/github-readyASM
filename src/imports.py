@@ -323,7 +323,8 @@ def validate_store_axes(state, latitude, longitude, *, row_number=None):
         return
     from src.smart_import import US_STATES, normalize_state
 
-    if normalize_state(state) in US_STATES:
+    code = normalize_state(state)
+    if code in US_STATES or code.casefold() in {"dc", "district of columbia"}:
         prefix = f"Row {row_number}. " if row_number is not None else ""
         raise ValueError(prefix + "Latitude and longitude appear reversed for this US store. "
                          "Check the state and enter latitude first, then longitude.")

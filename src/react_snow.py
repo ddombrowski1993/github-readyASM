@@ -161,7 +161,9 @@ def outlook(layer, now, zone, days=7, extend=None):
     # Require coverage of all hours inside the selected outlook for that day.
     midnight = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     covered_days = []
-    for i in range(days + 1):
+    # A 24-hour outlook can touch three local dates during spring forward.
+    last_date = (until - timedelta(microseconds=1)).astimezone(zone).date()
+    for i in range((last_date - midnight.date()).days + 1):
         day = midnight + i * DAY
         start = max(now, day.astimezone(timezone.utc))
         end = min(until, (day + DAY).astimezone(timezone.utc))
