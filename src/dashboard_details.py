@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 
 from src.dashboard_schedule import PMT_READINESS_ROWS, as_date, scheduled_on_allowed_workday
+from src.schedule_views import CURRENT_SCHEDULE
 from src.scheduler import is_company_holiday
 
 
@@ -22,7 +23,7 @@ def dashboard_card_rows(session, metric, today, search, page):
         **PMT_READINESS_ROWS,
         "scheduled_today": schedule + field_services + "si.schedule_date=:today and si.status in ('Scheduled','In Progress')",
         "completed_week": schedule + field_services + "si.schedule_date>=:start and si.schedule_date<:end and si.status='Completed'",
-        "needs_rescheduled": schedule + "si.status='Needs Rescheduled'",
+        "needs_rescheduled": schedule + "si.status='Needs Rescheduled'" + CURRENT_SCHEDULE,
         "active_off_today": """
             select e.id, e.full_name as employee, e.role, count(*) as events,
                    string_agg(distinct c.event_type, ', ' order by c.event_type) as attendance
@@ -96,13 +97,14 @@ def add_day_of_week(df, date_column):
 
 def dashboard_health(query, today):
     future_schedule_check = query(
-        """
+        f"""
         select si.id, si.schedule_date, coalesce(t.team_name, 'Unassigned') as team,
                s.store_number, s.city, si.status
         from schedule_items si
         left join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
         where si.schedule_date >= :today
+          {CURRENT_SCHEDULE}
           and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
         order by si.schedule_date, t.team_name, s.store_number
         """,
@@ -120,7 +122,7 @@ def dashboard_health(query, today):
         weekend_or_holiday = future_schedule_check
 
     duplicate_scheduled = query(
-        """
+        f"""
         select s.store_number, s.city, si.work_type, si.schedule_date,
                coalesce(e.full_name, t.team_name, 'Unassigned') as assigned_to,
                count(*) as open_schedule_count,
@@ -131,18 +133,20 @@ def dashboard_health(query, today):
         left join teams t on t.id = si.team_id
         where si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
           and si.work_type != 'Deferred Work Order'
+          {CURRENT_SCHEDULE}
         group by s.id, s.store_number, s.city, si.work_type, si.schedule_date, si.employee_id, si.team_id, e.full_name, t.team_name
         having count(*) > 1
         order by open_schedule_count desc, si.schedule_date, si.work_type, s.store_number
         """
     )
     inactive_scheduled = query(
-        """
+        f"""
         select si.schedule_date, coalesce(t.team_name, 'Unassigned') as team, s.store_number, s.city, si.status
         from schedule_items si
         join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
         where s.active = false
+          {CURRENT_SCHEDULE}
           and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
         order by si.schedule_date, s.store_number
         """
@@ -194,7 +198,7 @@ def dashboard_today(query, today):
     week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=7)
     today_schedule = query(
-        """
+        f"""
         select si.id, si.schedule_date as date, si.sequence_number as stop, t.team_name as team, e.full_name as technician,
                s.store_number,
                trim(coalesce(s.address,'') || ', ' || coalesce(s.city,'') || ', ' || coalesce(s.state,''), ', ') as address,
@@ -204,6 +208,7 @@ def dashboard_today(query, today):
         left join employees e on e.id = si.employee_id
         left join teams t on t.id = si.team_id
         where si.schedule_date = :today
+          {CURRENT_SCHEDULE}
         order by si.sequence_number
         """,
         {"today": today},
@@ -211,7 +216,7 @@ def dashboard_today(query, today):
     today_schedule = add_day_of_week(today_schedule, "date")
 
     week_schedule = query(
-        """
+        f"""
         select si.schedule_date, t.team_name, e.full_name, s.store_number, s.city, si.work_type, si.status,
                coalesce(sc.notes, '') as schedule_notes
         from schedule_items si
@@ -221,6 +226,7 @@ def dashboard_today(query, today):
         left join teams t on t.id = si.team_id
         where si.schedule_date >= :week_start
           and si.schedule_date < :week_end
+          {CURRENT_SCHEDULE}
         order by si.schedule_date, si.sequence_number
         """,
         {"week_start": week_start, "week_end": week_end},
@@ -233,7 +239,7 @@ def dashboard_today(query, today):
     week_schedule = add_day_of_week(week_schedule, "schedule_date")
 
     deferred_week_schedule = query(
-        """
+        f"""
         select si.schedule_date, si.sequence_number as stop, d.work_order_number,
                s.store_number, s.city, d.title, d.priority, si.status,
                coalesce(si.completion_notes, d.notes, '') as notes,
@@ -246,6 +252,7 @@ def dashboard_today(query, today):
           and si.schedule_date >= :week_start
           and si.schedule_date < :week_end
           and si.status not in ('Cancelled','Skipped')
+          {CURRENT_SCHEDULE}
         order by si.schedule_date, si.sequence_number, d.work_order_number
         """,
         {"week_start": week_start, "week_end": week_end},
@@ -300,13 +307,14 @@ def dashboard_followups(query, today, *, limit=25):
     )
 
     needs_rescheduled = query(
-        """
+        f"""
         select si.schedule_date, t.team_name, e.full_name, s.store_number, s.city, si.weather_notes
         from schedule_items si
         left join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
         left join employees e on e.id = si.employee_id
         where si.status = 'Needs Rescheduled'
+          {CURRENT_SCHEDULE}
         order by si.schedule_date
         """
     )
@@ -326,10 +334,11 @@ def dashboard_progress(query, today, *, limit=25):
         """, {"row_limit": limit}
     )
     progress = query(
-        """
+        f"""
         select coalesce(t.team_name,'Unassigned') as team, si.status, count(*) as count
         from schedule_items si
         left join teams t on t.id = si.team_id
+        where true {CURRENT_SCHEDULE}
         group by coalesce(t.team_name,'Unassigned'), si.status
         """
     )

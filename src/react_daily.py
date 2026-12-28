@@ -10,7 +10,7 @@ from src.schedule_views import CURRENT_SCHEDULE
 # Include shared team work separately. A teammate's own route is not a direct assignment.
 EMPLOYEE_WORK = """(si.employee_id=:id or
     (si.employee_id is null and si.team_id=(select team_id from employees where id=:id)))"""
-UPCOMING = """si.status in ('Scheduled','In Progress','Needs Rescheduled','Delayed')"""
+UPCOMING = """si.status in ('Scheduled','Rescheduled','In Progress','Needs Rescheduled','Delayed')"""
 
 
 def impact(session, employee, start, end):

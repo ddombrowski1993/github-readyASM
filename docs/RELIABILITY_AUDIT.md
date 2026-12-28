@@ -38,3 +38,11 @@ When loading March 1 failed, Today's Visits displayed February 29's check-in und
 ### R4 · Low · Stale API coverage test
 
 The registry check flagged account-specific module preferences and cross-module workspace search. These endpoints have distinct authorization checks. The former must remain reachable to restore hidden tools, and search filters each result type. The registry test now explicitly identifies these two routes and points to the functional checks. No application permissions changed. Signed-out access, hidden modules, a different workspace, the all-disabled screen, large search and search navigation passed.
+
+### R5 · High · Archived and draft stops inflated dashboard counts
+
+A published PMT stop and a Calibration stop appeared as seven items needing rescheduling once five non-current copies were added. The card, its records and the details section all counted those copies. In a second fixture, one live stop became three today, with a false duplicate and three contributions to team activity. The live dashboard queries now apply the shared current schedule condition. The fixtures returned two reschedule items and one current stop, with zero duplicates and all source records preserved. Historical views, draft management and the separate latest-run gap analysis retain their existing scope.
+
+### R6 · High · Rescheduled work missing from absence review
+
+Call-Off & PTO and staff and store summaries omitted live stops marked Rescheduled from their shared list of upcoming work. A mixed fixture returned zero for all three views. They now each show the one affected stop, excluding a draft, cancelled work, finished work and an unrelated technician on the following day. The other workspace remained inaccessible. The dashboard, detail, directory, section tools and affected schedule regression run passed 17 cases.

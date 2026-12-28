@@ -899,6 +899,7 @@ def stores_for_select():
 
 def dashboard_counts(*, engine=None, schema=None):
     from src.dashboard_schedule import schedule_activity
+    from src.schedule_views import CURRENT_SCHEDULE
     from src.territory_assignments import employee_role_matches
 
     today = date.today()
@@ -907,7 +908,7 @@ def dashboard_counts(*, engine=None, schema=None):
         _apply_workspace_search_path(conn, schema)
         row = conn.execute(
             text(
-                """
+                f"""
                 select
                     (select count(*) from employees where active = true) as active_employees,
                     count(*) as active_stores,
@@ -919,7 +920,8 @@ def dashboard_counts(*, engine=None, schema=None):
                     (select count(*) from followups where status not in ('Completed','Cancelled') and coalesce(due_date,next_followup_date) < :today) as overdue_followups,
                     (select count(*) from calloff_pto where event_date <= :today and coalesce(end_date,event_date) >= :today and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')) as off_today,
                     (select count(*) from deferred_work_orders where status = 'Available') as deferred_available,
-                    (select count(*) from schedule_items where status = 'Needs Rescheduled') as needs_rescheduled
+                    (select count(*) from schedule_items si where si.status = 'Needs Rescheduled'
+                        {CURRENT_SCHEDULE}) as needs_rescheduled
                 from stores where active = true
                 """
             ),
