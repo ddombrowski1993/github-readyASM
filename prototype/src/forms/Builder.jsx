@@ -6,7 +6,8 @@ import {Rules,Toggle,explain} from './BuilderRules'
 import {Fields,Value,ImagePicker} from './BuilderFields'
 import './builder.css'
 
-function Settings({doc,patch}){
+const Lesson=React.lazy(()=>import('./Lesson'))
+function Settings({doc,patch,role}){
   const val=(k,label,opts={})=><Value item={doc} k={k} label={label} patch={patch} {...opts}/>
   const select=(k,label,opts)=><label>{label}<select value={doc[k]||Object.keys(opts)[0]} onChange={e=>patch({[k]:e.target.value})}>{Object.entries(opts).map(([v,name])=><option key={v} value={v}>{name}</option>)}</select></label>
   return <div className="fb-grid">
@@ -19,7 +20,8 @@ function Settings({doc,patch}){
       {val('minutes','Estimated minutes',{number:true})}
     </div>
     {val('instructions','Instructions',{area:true})}
-    <ImagePicker label="Cover image" value={doc.cover} change={cover=>patch({cover})}/>
+    {role&&role!=='Portal'&&<React.Suspense fallback={null}><Lesson role={role} value={doc.lesson} change={lesson=>patch({lesson})}/></React.Suspense>}
+    <ImagePicker label="Cover image"  value={doc.cover} change={cover=>patch({cover})}/>
     <div className="fb-cols">
       {val('passing','Passing score (%)',{number:true})}
       {val('maxAttempts','Maximum attempts',{number:true})}
@@ -34,7 +36,7 @@ function moved(items,from,to){
   copy.splice(to,0,...copy.splice(from,1))
   return copy
 }
-export default function Builder({doc,onChange}){
+export default function Builder({doc,onChange,role}){
   const {sections}=doc, list=sections.flatMap(s=>s.questions)
   const [current,set]=useState(list[0]?.id||null)
   const [tree,show]=useState(false),[settings,tune]=useState(false)
@@ -198,7 +200,7 @@ export default function Builder({doc,onChange}){
       <div className="fb-row"><small>{doc.category} · {list.length} questions</small>
         <button aria-expanded={settings} onClick={()=>tune(!settings)}><Settings2 size={16}/>Design & settings</button>
       </div>
-      {settings&&<Settings doc={doc} patch={change}/>}
+      {settings&&<Settings role={role} doc={doc} patch={change}/>}
     </div>
     <div className="fb-work" style={{zoom:tree?zoom:1}}>
       {sections.map((s,i)=>{

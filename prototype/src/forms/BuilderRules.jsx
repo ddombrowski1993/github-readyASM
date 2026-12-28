@@ -2,7 +2,7 @@ import React from 'react'
 import {X,Plus} from 'lucide-react'
 import {selectable,numeric,info,tests} from './builderModel'
 
-const names={when:'Show',hideWhen:'Hide',requireWhen:'Make required',flagWhen:'Flag for review',endWhen:'Finish form',jump:'Go to section'}
+const names={when:'Show',hideWhen:'Hide',requireWhen:'Make required',noteWhen:'Require a note',flagWhen:'Flag for review',endWhen:'Finish form',jump:'Go to section'}
 const ops={answered:'is answered',blank:'is blank',eq:'equals',ne:'does not equal',contains:'contains',notContains:'does not contain',gt:'is greater than',gte:'is at least',lt:'is less than',lte:'is at most',between:'is between',includes:'includes',any:'includes any',all:'includes all'}
 const test=(id,op='answered')=>({id,op})
 const group=rule=>rule.rules?rule:{mode:'and',rules:[rule]}
@@ -12,7 +12,7 @@ export function Picks({options,values=[],change}){
 }
 function Condition({item,questions,change}){
   const q=questions.find(x=>x.id===item.id), choice=q && selectable(q)
-  const more=!q?[]:q.type==='multi'?['includes','any','all']:choice?['eq','ne']:numeric(q)?['eq','ne','gt','gte','lt','lte','between']:['eq','ne','contains','notContains']
+  const more=!q||['photo','file','matrix','ranking','repeat','measurement'].includes(q.type)?[]:q.type==='multi'?['includes','any','all']:choice?['eq','ne']:(numeric(q)||q.type==='calculated')?['eq','ne','gt','gte','lt','lte','between']:['eq','ne','contains','notContains']
   const many=['any','all'].includes(item.op)
   return <>
     <select aria-label="Source question" value={item.id} onChange={e=>change(test(e.target.value))}>
@@ -56,7 +56,7 @@ export function Rules({q,prior,later,patch}){
   const section=!!q.questions
   const input=x=>!info(x)
   return <div className="fb-grid">{Object.entries(names).map(([key,name])=>{
-    const self=['flagWhen','endWhen','jump'].includes(key)
+    const self=['noteWhen','flagWhen','endWhen','jump'].includes(key)
     const sources=(self?[...prior,q]:prior).filter(input)
     if((section||info(q))&&(self||key==='requireWhen') || key==='jump'&&!later?.length || !sources.length&&!q[key]) return null
     const navigate=key==='jump', rule=navigate?q.jump?.when:q[key]

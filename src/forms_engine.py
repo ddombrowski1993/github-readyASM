@@ -48,26 +48,24 @@ def rule(r, prior, label, depth=0):
         check(r.get("mode") in ("and", "or") and sequence(r["rules"], 1, 50), error)
         for child in r["rules"]:
             rule(child, prior, label, depth+1)
-        if r['mode'] == 'and':
-            expected = {}
-            for child in r["rules"]:
-                if child.get("op") == "eq" and prior[child["id"]]["type"] != "multi":
-                    check(expected.setdefault(child["id"], child["value"]) == child["value"],
-                          f'{label} — this condition cannot match two different answers at once.')
         return
     i, op, v = r.get("id"), r.get("op"), r.get("value")
     check(key(i) and i in prior and op in OPS, error)
     q = prior[i]
     if op in ("answered", "blank"):
         return
-    if op in ("gt", "gte", "lt", "lte", "between"):
+    if q["type"] in FILES | {"ranking", "repeat", "matrix", "measurement"}:
+        raise ValueError(f'{label} — use “is answered” or “is blank” for this response type.')
+    if op in ("gt", "gte", "lt", "lte", "between") or q["type"] in NUMBER:
         try:
-            check(q["type"] in NUMBER and number(float(v)), error)
+            check(q["type"] in NUMBER and op in ("gt", "gte", "lt", "lte", "between", "eq", "ne")
+                  and not isinstance(v, bool) and number(float(v)), error)
             if op == "between":
                 check(number(float(r["value2"])) and float(v) <= float(r["value2"]), error)
         except ValueError as e:
             raise ValueError(error) from e
     elif q["type"] in CHOICE:
+        check(op in (("includes", "any", "all", "eq", "ne") if q["type"] == "multi" else ("eq", "ne")), error)
         values = v if op in ("any", "all") else [v]
         check(sequence(values, 1, 100) and all(x in [o["id"] for o in q["options"]] for x in values),
               f'{label} — reconnect the rule to an existing choice.')
@@ -94,7 +92,15 @@ def validate_question(q, ids, prior, nested=False):
           f'{label} — shorten the description or check the supporting image.')
     check(type(q.get("required", False)) is bool and text(q.get("feedback", ""), 2000),
           f'{label} — check required and feedback settings.')
+    check(text(q.get("recommendation", ""), 2000), f'{label} — shorten the suggested action.')
+    for setting in ("partial", "manual"):
+        check(type(q.get(setting, False)) is bool, f'{label} — check grading settings.')
     lo, hi = bounds(q)
+    if t == "quantity":
+        check(type(lo) is int and lo >= 0 and (hi == 1e12 or type(hi) is int),
+              f'{label} — quantities need non-negative whole numbers.')
+    if t == "percent":
+        check(lo >= 0 and hi <= 100, f'{label} — percentages range from zero to 100.')
     check(number(lo) and number(hi) and hi >= lo, f'{label} — check the minimum and maximum.')
     if t in SCALE | FILES | {"repeat"}:
         check(type(lo) is int and type(hi) is int and 1 <= hi <= (10 if t in FILES else 50)
@@ -110,7 +116,8 @@ def validate_question(q, ids, prior, nested=False):
         for o in opts:
             check(key(o["id"]) and o["id"] not in keys and text(o["label"], 500)
                   and o["label"].strip() and o["label"].casefold() not in labels, f'{label} — use distinct choices.')
-            check(number(o.get("points", 0)) and 0 <= o.get('points', 0) <= 10000,
+            check(type(o.get("exclude", False)) is bool and type(o.get("flag", False)) is bool and
+                  number(o.get("points", 0)) and 0 <= o.get('points', 0) <= 10000,
                   f'{label} — check choice points.')
             keys.add(o["id"])
             labels.add(o["label"].casefold())
@@ -126,9 +133,12 @@ def validate_question(q, ids, prior, nested=False):
     check(number(pts) and 0 <= pts <= 10000 and (not pts or q.get("manual") or t in SCALE
           or (t in CHOICE and (q.get("correct") or any(o.get("points") for o in q["options"])))),
           f'{label} — choose a correct answer or turn on manual grading.')
+    if t in CHOICE and pts and not q.get("manual") and not q.get("correct"):
+        check(all(o.get("points", 0) <= pts for o in q["options"]),
+              f'{label} — a choice cannot award more points than the question is worth.')
     if nested:
         check(t not in INFO | {"repeat", "calculated"} and not pts and
-              not any(q.get(k) for k in ("when", "hideWhen", "requireWhen", "jump", "endWhen", "flagWhen")),
+              not any(q.get(k) for k in ("when", "hideWhen", "requireWhen", "jump", "endWhen", "flagWhen", "noteWhen")),
               f'{label} — use a simple ungraded field inside this group.')
     if q.get("countFrom"):
         check(t == 'repeat', f'{label} — only repeating groups can have a count source.')
@@ -137,6 +147,9 @@ def validate_question(q, ids, prior, nested=False):
         if q.get("countFrom"):
             check(prior.get(q['countFrom'], {}).get("type") == "quantity",
                   f'{label} — select an earlier quantity for the number of items.')
+            source_min, source_max = bounds(prior[q['countFrom']])
+            check(max(lo, source_min) <= min(hi, source_max),
+                  f'{label} — match the limits to the earlier quantity.')
         fields = set()
         for child in q["fields"]:
             validate_question(child, fields, {}, True)
@@ -149,7 +162,7 @@ def validate_question(q, ids, prior, nested=False):
             rule(q[k], prior, label)
     if t not in INFO:
         prior[i] = q
-    for k in ("endWhen", "flagWhen"):
+    for k in ("endWhen", "flagWhen", "noteWhen"):
         if q.get(k):
             rule(q[k], prior, label)
     if q.get("when"):
@@ -157,6 +170,53 @@ def validate_question(q, ids, prior, nested=False):
     if q.get("jump"):
         check(not q.get("endWhen"), f'{label} — choose either a jump or an early finish.')
         rule(q["jump"]["when"], prior, label)
+
+
+def _mandatory_tests(r):
+    """An OR group has alternatives, so no single alternative is mandatory."""
+    if not r:
+        return
+    if "rules" not in r:
+        yield r
+    elif r["mode"] == "and" or len(r["rules"]) == 1:
+        for test in r["rules"]:
+            yield from _mandatory_tests(test)
+
+
+def _check_paths(sections, questions):
+    """Reject provably unreachable branches without enumerating possible responses."""
+    def redirects(condition, source, answer):
+        return (condition.get("id") == source and condition.get("op") == "eq"
+                and condition.get("value") == answer)
+
+    paths = {}
+    destinations = {s['id']: index for index, s in enumerate(sections)}
+    for index, section in enumerate(sections):
+        for q in section['questions']:
+            forced = {}
+            label = q.get("text", "")[:80] or section["title"][:80]
+            error = f'{label} — these conditions cannot all hold. Check the parent answers.'
+            for condition in (section.get("when"), q.get("when")):
+                for test in _mandatory_tests(condition):
+                    i = test["id"]
+                    # Any successful test, even “blank”, requires an applicable source.
+                    for name, choice in paths[i].items():
+                        check(forced.setdefault(name, choice) == choice, error)
+                    if test["op"] == "eq" and questions[i]['type'] in CHOICE - {"multi"}:
+                        check(forced.setdefault(i, test["value"]) == test["value"], error)
+            for condition in (section.get("hideWhen"), q.get("hideWhen")):
+                if condition and condition.get("op") == "eq":
+                    check(forced.get(condition["id"]) != condition["value"], error)
+            for source, answer in forced.items():
+                parent = questions[source]
+                finish = parent.get("endWhen") or {}
+                jump = parent.get("jump") or {}
+                if not (finish or jump):
+                    continue
+                check(not redirects(finish, source, answer) and not (jump and destinations[jump['to']] > index and
+                      redirects(jump["when"], source, answer)),
+                      f'{label} — an earlier answer skips this branch. Check navigation.')
+            paths[q['id']] = forced
 
 
 def validate(doc):
@@ -194,7 +254,12 @@ def validate(doc):
                     check(q["jump"]["to"] in [x["id"] for x in sections[idx+1:]],
                           f'{q["text"][:80]} — jumps must lead to a later section.')
         check(len(ids) <= 500 and prior, "Include an answerable question and use up to 500 questions.")
+        _check_paths(sections, prior)
         check(not any(weights) or math.isclose(sum(weights), 100), "Section weights must total 100%.")
+        if any(weights):
+            for section, weight in zip(sections, weights):
+                check(bool(weight) == any(q.get('points') for q in section['questions']),
+                      f'{section["title"][:80]} — assign weights to every scored section and leave unscored sections unweighted.')
     except (TypeError, KeyError, AttributeError, OverflowError, RecursionError) as e:
         raise ValueError("Check question settings, choices and destinations.") from e
 
@@ -206,7 +271,7 @@ def public_doc(doc, directory=False):
 
     def question(q):
         out = pick(q, "id type text description required image min max units rows countFrom operation operands "
-                      "when hideWhen requireWhen jump endWhen")
+                      "when hideWhen requireWhen noteWhen jump endWhen")
         if q["type"] in CHOICE | {"ranking", "matrix"} or (directory and q["type"] in DIRECTORY and q.get("options")):
             out["options"] = [pick(o, "id label") for o in q["options"]]
         if q["type"] == "repeat":
@@ -394,16 +459,26 @@ def evaluate(doc, data, complete=False, grades=None):
             for q in section["questions"]:
                 if q['type'] in INFO or q.get("when") and not hit(q["when"]) or hit(q.get("hideWhen")):
                     continue
+                # A dependent group cannot be answered if the earlier quantity is
+                # absent. Never leave inaccessible fields blocking completion.
+                if q['type'] == 'repeat' and q.get('countFrom') and q['countFrom'] not in answers:
+                    continue
+                if q['type'] == 'calculated' and any(x not in active for x in q['operands']):
+                    continue
                 i = q["id"]
                 required = q.get("required") or hit(q.get("requireWhen"))
                 v = receive(q, data, result, complete, result['attachments'], required)
                 active.add(i)
                 result['applicable'].append(i)
+                if complete and hit(q.get("noteWhen")):
+                    check(i in result["notes"], f'{q["text"][:80]} — add a note explaining your answer.')
                 pts, cap = points(q, v, grades or {}, score, flags)
                 earned += pts
                 total += cap
                 if i not in flags and hit(q.get("flagWhen")):
                     flags.append(i)
+                if i in flags and q.get("recommendation", "").strip():
+                    result.setdefault("recommendations", {})[i] = q["recommendation"].strip()
                 if hit(q.get('endWhen')):
                     jump = True
                     break

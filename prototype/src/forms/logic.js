@@ -37,7 +37,7 @@ function calculate(q,answers){
 function issue(q,v,answers){
   if(q.type==='repeat'){
     const expected=q.countFrom?answers[q.countFrom]??0:null
-    if(expected!=null && (expected<(q.min??0)||expected>(q.max??10)))return 'Check the earlier quantity'
+    if(expected!=null && (expected<(q.min??0)||expected>(q.max??10)))return 'Enter a quantity from '+(q.min??0)+' to '+(q.max??10)
     if(expected===0 && answers[q.countFrom]===0)return ''
     if(v?.some(row=>q.fields.some(field=>issue(field,row.answers[field.id],row.answers))))return 'Complete the required fields'
   }
@@ -63,6 +63,8 @@ export function evaluate(doc,data){
     const questions=[]
     for(const source of s.questions){
       if(hidden(source))continue
+      if(source.type==='repeat'&&source.countFrom&&!filled(answers[source.countFrom]))continue
+      if(source.type==='calculated'&&source.operands.some(i=>!active.has(i)))continue
       const q={...source,required:source.required||hit(source.requireWhen)}
       questions.push(q)
       if(info(q))continue
@@ -77,17 +79,18 @@ export function evaluate(doc,data){
       }
       if(v!=null)answers[i]=v
       if(data.notes?.[i])notes[i]=data.notes[i]
-      const error=issue(q,v,answers)
-      if(error)issues[i]=error
-      if(q.required){total++;if(!error)done++}
       active.add(i)
+      q.noteRequired=hit(q.noteWhen)
+      const error=issue(q,v,answers)||(q.noteRequired&&!filled(notes[i])?'A note is required':'')
+      if(error)issues[i]=error
+      if(q.required||q.noteRequired){total++;if(!error)done++}
       applicable.push(i)
       if(hit(q.endWhen)){jump=true;break}
       if(hit(q.jump?.when)){jump=q.jump.to;break}
     }
     if(questions.length)sections.push({...s,questions})
   }
-  if(Object.entries({...data.answers,...data.notes}).some(([i,v])=>!active.has(i)&&filled(v)))lost=true
+  if([data.answers,data.notes].some(source=>Object.entries(source||{}).some(([i,v])=>!active.has(i)&&filled(v))))lost=true
   return {answers,notes,sections,issues,total,done,lost,applicable}
 }
 
@@ -105,7 +108,7 @@ export function ordered(doc,seed){
   }
   return {...doc,sections:doc.sections.map(s=>{
     let questions=s.questions
-    if(doc.shuffleQuestions&&!questions.some(q=>info(q)||q.when||q.hideWhen||q.requireWhen||q.endWhen||q.jump||q.countFrom||q.operands))questions=shuffled(questions)
+    if(doc.shuffleQuestions&&!questions.some(q=>info(q)||q.when||q.hideWhen||q.requireWhen||q.noteWhen||q.endWhen||q.jump||q.countFrom||q.operands))questions=shuffled(questions)
     if(doc.shuffleAnswers)questions=questions.map(q=>q.options?{...q,options:shuffled(q.options)}:q)
     return {...s,questions}
   })}

@@ -31,7 +31,7 @@ export function question(type='yesno',text='',extra={}) {
 export const section = (title='New section',...questions) => ({id:id(),title,questions})
 export const match = (q,i=0) => ({id:q.id,op:q.type==='multi'?'includes':'eq',value:q.options[i].id})
 export const tests = rule => rule?.rules ? rule.rules.flatMap(tests) : rule ? [rule] : []
-export const actions = ['when','hideWhen','requireWhen','flagWhen','endWhen']
+export const actions = ['when','hideWhen','requireWhen','noteWhen','flagWhen','endWhen']
 export const parentId = q => {
   const ids=tests(q.when).map(r=>r.id)
   return new Set(ids).size===1 ? ids[0] : null
@@ -81,7 +81,7 @@ export function dependencyError(sections) {
       if([...(q.operands||[]),q.countFrom].filter(Boolean).some(x=>!seen.has(x))) return name+' needs its source question earlier in the form.'
       for(const rule of [...actions.map(k=>q[k]),q.jump?.when]){
         for(const r of tests(rule)){
-          const src=seen.get(r.id) || ([q.flagWhen,q.endWhen,q.jump?.when].includes(rule) && q.id===r.id && q)
+          const src=seen.get(r.id) || ([q.noteWhen,q.flagWhen,q.endWhen,q.jump?.when].includes(rule) && q.id===r.id && q)
           if(!src) return name+' needs its condition earlier in the form. Move the source first or update the rule.'
           if(selectable(src) && !['answered','blank'].includes(r.op) && [r.value].flat().some(x=>!src.options.some(o=>o.id===x)))
             return name+' depends on this answer. Change its condition first.'

@@ -157,8 +157,8 @@ function Field(props){
       {(q.min!=null||q.max!=null)&&['quantity','number','percent','measurement'].includes(q.type)&&<small>{[q.min!=null?'Minimum '+q.min:'',q.max!=null?'Maximum '+q.max:''].filter(Boolean).join(' · ')}</small>}
       <Control {...props}/>
       {error&&<span role="alert">{error}</span>}
-      <button className="fr-note" aria-expanded={open} onClick={()=>toggle(!open)}><NotebookPen size={15}/>{open?'Close note':note?'View note':'Add note'}</button>
-      {open&&<textarea aria-label={'Note for '+q.text} placeholder="Add a detail" rows={2} value={note||''} maxLength={2000} onChange={e=>annotate(e.target.value)}/>}
+      {q.noteRequired?<b>Required note</b>:<button className="fr-note" aria-expanded={open} onClick={()=>toggle(!open)}><NotebookPen size={15}/>{open?'Close note':note?'View note':'Add note'}</button>}
+      {(open||q.noteRequired)&&<textarea aria-label={'Note for '+q.text} required={!!q.noteRequired} placeholder={q.noteRequired?'Explain your answer':'Add a detail'} rows={2} value={note||''} maxLength={2000} onChange={e=>annotate(e.target.value)}/>}
     </>}
   </div>
 }

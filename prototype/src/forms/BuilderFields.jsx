@@ -59,6 +59,7 @@ function Scoring({q,patch}) {
       {!q.manual&&!choicesByPoint&&<Toggle checked={q.correct?.includes(o.id)} onChange={v=>credit(o,v)}>Correct</Toggle>}
       {['flag','exclude'].map(k=><Toggle key={k} checked={o[k]} onChange={v=>patch({options:q.options.map(x=>x===o?{...x,[k]:v}:x)})}>{k==='flag'?'Flag for review':'Exclude from score'}</Toggle>)}
     </div>)}
+    {(q.flagWhen||q.options?.some(o=>o.flag))&&<Value item={q} k="recommendation" label="Suggested action for reviewers when flagged" area patch={patch}/>}
     <Value item={q} k="feedback" label="Feedback for an incorrect answer" area patch={patch}/>
   </>
 }
