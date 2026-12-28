@@ -9,7 +9,7 @@ Read the [decision and evidence](enterprise-assessment.md) and [replay instructi
 |1|Passed|Origin, baseline, deployment safeguards, workspace separation and recovery ref checked.|
 |2|Partially verified|818 fictional personnel. Manager tree models titles without extra privileges.|
 |3|Passed|15,000 distinct stores matched across three initial layers and 120 BET crews.|
-|4|Partially verified|48 contiguous states plus DC. Reversals retested. Rural and address-level accuracy limited.|
+|4|Partially verified|48 contiguous states plus DC. Reversals and 0,0 retested. Rural border check still accepted a misplaced valid point.|
 |5|Partially verified|24 continuous months and opening. Separate 731-day zone checks. No continuous user traffic clock.|
 |6|Partially verified|Independent directory and file expectations plus SQL and saved-plan comparisons. No complete stop-by-stop historical oracle.|
 |7|Partially verified|Registration, role assignment, full imports for one area and mapped services for the others.|
@@ -20,7 +20,7 @@ Read the [decision and evidence](enterprise-assessment.md) and [replay instructi
 |12|Partially verified|Eight transfers. Five former owners retained open Calibration visits. Return workflow limited.|
 |13|Partially verified|Ohio reference solutions and offline exchange comparison. No road data.|
 |14|Retested|720 approved events and independent conflict scan. Synthetic snow and team shortages.|
-|15|Partially verified|24 monthly reporting cohorts in one workspace. National analytical volumes remain untested.|
+|15|Partially verified|24 monthly cohorts in one workspace, larger two-area uploads and reference draft recovery. National analytical volumes remain untested.|
 |16|Partially verified|A–K decision guide, with a separate controlled store-access case.|
 |17|Retested|March scope, release and schedule denominators and weighted monthly management totals.|
 |18|Partially verified|Manager changes and session revocation tested. Full successor workflow unverified.|
@@ -36,7 +36,7 @@ Read the [decision and evidence](enterprise-assessment.md) and [replay instructi
 |28|Partially verified|Automated walkthroughs and screenshots. No independent human study.|
 |29|Retested|Targeted patches, added regression coverage, second national replay and focused reruns.|
 |30|Partially verified|Updated written guidance, reviewed related lesson paths. No complete video review.|
-|31|Retested|Quick and staged national runners, checkpoint, recovery and closing comparison.|
+|31|Retested|Quick, area, eight-area regional and staged national runners, checkpoint, recovery and closing comparison.|
 |32|Passed|This tracker, local month and area evidence, Git recovery points.|
 |33|Partially verified|Report and supporting evidence. Hosted deployment excluded.|
 |34|Partially verified|Conditional limited pilot recommendation. National adoption criteria remain open.|

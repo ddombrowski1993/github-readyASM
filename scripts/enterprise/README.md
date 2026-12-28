@@ -74,6 +74,16 @@ Stop each server using the matching path after inspection. A stopped lab can be 
 * The completion input is a deterministic base threshold adjusted by territory, with specific known-answer examples. Operational dates are explicit. Audit timestamps, session expiry, SQL timing and elapsed times remain real. The ledgers are expected ownership and assignment sets, source-file expectations, release and capacity checks and monthly results. They do not predict a unique optimal route or imply that maintenance actually occurred.
 * Workers range from one to six. Load accepts 1–50 sessions and 1–50 rounds. Each session signs in once. A worker pauses 0.10–0.64 seconds before each read. Never interpret a 429 as a success. Inspect errors, task count, peak active requests and resource samples before increasing the wave. Timing arrays give sample count, median, p95 and p99 where at least 100 samples exist. Values are milliseconds. Load stops dispatching on low available RAM, high worker RSS, excessive database sessions or disk pressure. An in-process blocked call may still run to completion.
 
+### Alternate regional replay
+
+The additional eight-area run used `python3 -m scripts.enterprise init --preset region --overrides region.json` with the following contents for `region.json`.
+
+```json
+{"start":"2028-12-01","months":2,"workers":2,"absences":2,"turnover":false,"completion":0.65,"openings":35,"directory":{"seed":20280229}}
+```
+
+Use the new private path for `ROOT`, then run `python3 -m scripts.enterprise cycle --root "$ROOT"`. The printed table focuses on the last two months. The ledger includes all 25 checkpoints. The independent follow-up used a lower completion rate, a different seed, two absence records per month per area and no technician replacements. It ended with 4,279 active stores and 208 technicians. Stop this cluster separately.
+
 ## Additional checks
 
 See the [assessment](../../docs/enterprise-assessment.md) for test boundaries. Separate reproductions cover [analytics](../../docs/enterprise-analytics.md), [scheduler and weather](../../docs/enterprise-schedules.md), [personal routing](../../docs/enterprise-field.md), [Chromium including email](../../docs/enterprise-ux.md), [manager decisions](../../docs/enterprise-decisions.md), [concurrent writes](../../docs/enterprise-peak.md), [geographic checks](../../docs/enterprise-geography.md) and [failure recovery](../../docs/enterprise-failures.md). Field visits require a separate pre-scheduling clone. Mixed activity and store-access tests use separate mature clones.

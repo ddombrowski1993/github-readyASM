@@ -41,11 +41,16 @@ unset FIELD_PLANNER_REACT_TEST_URL
 FIELD_PLANNER_DISPOSABLE_POSTGRES=1 FIELD_PLANNER_BROWSER_DIST="$PWD/prototype/dist" \
   python -m pytest -q tests/test_react_api_postgres.py
 node tests/assignment_colors.mjs
+node tests/store_point.mjs
 ```
 
 The opt-in fixture starts a PostgreSQL cluster inside a private temporary directory under /tmp with TCP disabled. It creates a separate database per case, drops that database during teardown and stops the cluster at session end. No existing database or connection string is needed. To run just one test against a manually prepared fresh database, omit the disposable flag and set FIELD_PLANNER_REACT_TEST_URL to that database on a local field-planner-react-test.* Unix socket. The two modes are mutually exclusive.
 
 Chromium needs its system libraries and local loopback access. Omit FIELD_PLANNER_BROWSER_DIST for backend-only testing. The public-city weather and Census check is skipped unless FIELD_PLANNER_PUBLIC_CITY_CHECK=1 is explicitly set. The separate source XLSM reconciliation checks in tests/test_equipment_reporting.py require the original workbook and its matching ASM.
+
+## National validation
+
+Read the [national pilot assessment](../docs/enterprise-assessment.md), [monthly tracker](../docs/enterprise-progress.md) and [socket-only replay instructions](../scripts/enterprise/README.md) before repeating the simulated lifecycle, load or recovery exercises. Keep generated data and reports outside the checkout.
 
 ## Release architecture
 
