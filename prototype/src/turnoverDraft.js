@@ -11,7 +11,7 @@ export function answered(q, a) {
   return Boolean(v?.trim())
 }
 export function progress(questions, answers) {
-  const active = questions.filter(q=>applies(q, answers))
+  const active = questions.filter(q=>q.required!==false && applies(q, answers))
   const done = active.filter(q=>answered(q, answers)).length
   return {done, total:active.length, left:active.length-done, active}
 }
@@ -26,18 +26,18 @@ export function payload(row) {
 
 // One writer per editor. An unconfirmed request retains the exact body and key
 // until acknowledged. Later edits are coalesced and sent against its receipt.
-export function useWriter(path, initial, onComplete) {
+export function useWriter(path, initial, onComplete, preview=false) {
   const [row,setRow] = useState(initial)
   const [state,show] = useState({label:initial.version?'Saved':'New draft'})
   const current = useRef({row, version:row.version, seq:0, ack:0, mounted:true, blocked:!row.version})
   const c = current.current
   const finish = useRef(onComplete)
   finish.current = onComplete
-  useDraftGuard(()=>c.seq!==c.ack || Boolean(c.pending || c.completing))
+  useDraftGuard(()=>!preview && (c.seq!==c.ack || Boolean(c.pending || c.completing)))
 
   const send = useCallback(async function flush() {
     clearTimeout(c.timer)
-    if (!c.mounted || c.inFlight || c.conflict || c.blocked || c.done) return
+    if (preview || !c.mounted || c.inFlight || c.conflict || c.unlink || c.blocked || c.done) return
     if (!c.pending && c.seq===c.ack && !c.completing) return
     if (!navigator.onLine) {
       show({label:'Waiting for connection',retry:true,locked:c.completing})
@@ -73,20 +73,23 @@ export function useWriter(path, initial, onComplete) {
         c.pending=null
         c.completing=false
         c.conflict=e.status===409
+        c.unlink=e.status===422 && c.row.store_id!=null
       }
-      show({label:navigator.onLine?'Unable to save':'Waiting for connection',
-        retry:!c.conflict, locked:c.completing, conflict:c.conflict,
+      show({label:rejected || navigator.onLine?'Unable to save':'Waiting for connection',
+        retry:!c.conflict && !c.unlink && (!rejected || c.ack!==c.seq),
+        locked:c.completing, conflict:c.conflict, unlink:c.unlink,
         message:c.conflict ? 'This survey changed elsewhere. Your edits are still here. Compare them before reloading.'
           : rejected ? e.message : 'Keep this page open. Retry to confirm your changes.'})
     } finally {
       clearTimeout(timeout)
       c.inFlight=false
     }
-  },[path,c])
+  },[path,c,preview])
   useEffect(()=>{
+    if (preview) return
     c.mounted=true
     const hide = ()=>{ if (document.hidden) send() }
-    const offline = ()=>{ if(c.ack!==c.seq) show({label:'Waiting for connection',retry:true,locked:c.completing}) }
+    const offline = ()=>{ if(!c.conflict && !c.unlink && c.ack!==c.seq) show({label:'Waiting for connection',retry:true,locked:c.completing}) }
     window.addEventListener('online',send)
     window.addEventListener('offline',offline)
     document.addEventListener('visibilitychange',hide)
@@ -97,21 +100,27 @@ export function useWriter(path, initial, onComplete) {
       window.removeEventListener('offline',offline)
       document.removeEventListener('visibilitychange',hide)
     }
-  },[send,c])
+  },[send,c,preview])
   const change = useCallback((patch,blocked)=>{
     if (c.completing || c.done) return
     c.row={...c.row,...(typeof patch==='function'?patch(c.row):patch)}
     c.seq++
     setRow(c.row)
+    if (preview) return
     if (blocked!==undefined) c.blocked=blocked
+    // A partial inspection can be saved even before the number is known.
+    // Hold metadata alone to avoid an empty draft while choosing a prior survey.
+    if (!c.version && (c.row.answers[1]||'').length<5 && (c.row.section>0 ||
+      Object.keys(c.row.notes).length || Object.keys(c.row.answers).some(id=>id!=='1'))) c.blocked=false
     clearTimeout(c.timer)
     if(c.conflict) return
+    c.unlink=false
     if(c.blocked) show({label:'Unsaved changes'})
     else {
       show({label:navigator.onLine?'Saving…':'Waiting for connection'})
       c.timer=setTimeout(send,550)
     }
-  },[c,send])
+  },[c,send,preview])
   function complete() {
     if(c.completing || c.done || c.blocked || c.conflict) return
     c.completing=true

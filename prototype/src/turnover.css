@@ -160,3 +160,16 @@
   .content:has(.ts-walk)>.legacy-toolbar{display:none}
   .ts-walk .ts-sticky{padding-block:8px}
 }
+.ts-question h3 small{font-weight:500;color:var(--muted)}
+.ts-question .ts-link+.ts-note{margin-left:14px}
+.ts-form .ts-toggle{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer}
+.ts-form .ts-toggle input{width:24px;min-height:24px;accent-color:var(--primary)}
+.ts-admin .ts-actions .ts-arrow{width:46px;margin-left:auto}
+.ts-admin .ts-actions .ts-arrow+.ts-arrow{margin-left:0}
+.ts-admin .ts-actions{gap:6px}
+.ts-admin .ts-question h3{display:block}
+.ts-form :is(button,select){white-space:normal}
+@media(max-width:760px){
+  .ts-extra label:has(select){grid-column:1/-1}
+  .ts-root .ts-admin .ts-actions .ts-arrow{width:44px}
+}

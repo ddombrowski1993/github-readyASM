@@ -101,14 +101,25 @@ PDF follows the walkthrough order, with the original IDs beside each question. T
 
 ## Revised questionnaires
 
-Publishing a change creates another template version. Existing inspections keep their own questions and response rules. An individual download uses the template saved with that inspection. The original Excel wording is preserved on unchanged baseline questions. Edited prompts use their published wording.
+Publishing an Admin change creates another template version. Existing inspections keep their own questions, answer types and response rules. An individual download uses the template saved with that inspection. The original Excel wording is preserved on unchanged baseline questions. Edited prompts use their published wording.
 
-The consolidated **Surveys** sheet identifies the template version and uses the most recent included wording for each question ID. Earlier IDs that have since been removed appear after the more recent questions. **Not in template** means the question was absent from that version. **Not applicable** means an answer to another question excluded it. **Unanswered** identifies a missing answer in a draft. Managed downloads contain completed inspections only.
+Moving a question in Admin changes the order on the phone and in the PDF. Excel keeps its separate submission order. A new question gets a new ID at the end of the submission list. Removing a question leaves it in earlier inspections.
+
+Only applicable required questions count toward completion. A note can be saved even when the ASM leaves an optional answer blank. Text responses can span multiple lines. PDF continues long responses and notes on the next page with the question ID.
+
+| Report label | Meaning |
+|---|---|
+| Unanswered | An applicable required response is missing from a draft. |
+| Optional — unanswered | The question applied and could be left blank. |
+| Not applicable | The answer that would make this follow-up applicable was absent. |
+| Not in template | This version did not contain that question ID. |
+
+The consolidated **Surveys** sheet identifies the template version and uses the most recent included wording for each question ID. Earlier IDs that have since been removed appear after the more recent questions. Managed downloads contain completed inspections only.
 
 Join the **Notes** sheet to **Surveys** by survey ID, which distinguishes repeated surveys of one location. A mixed-version export also includes a **Templates** sheet with the question text for each version and ID. Review that sheet when comparing results after a wording change.
 
 ## Verification
 
-The disposable API tests independently compare individual Excel cells, PDF content, consolidated answer columns and the separate notes sheet against stored survey data. The cases include 47 answered questions with a note on each, a corporate inspection with 34 answers and 13 omitted follow-ups, a leading-zero store number, a leap-day date, zero quantities, a filtered date range and a draft excluded from management downloads. Separate checks cover long notes, interrupted spreadsheet cleanup and an admin publishing a revised form with an addition, edit and removal.
+The disposable API tests independently compare individual Excel cells, PDF content, consolidated answer columns and the separate notes sheet against stored survey data. The cases include 47 answered questions with a note on each, a corporate inspection with 34 answers and 13 omitted follow-ups, a leading-zero store number, a leap-day date, zero quantities, a filtered date range and a draft excluded from management downloads. Separate checks cover long notes, interrupted spreadsheet cleanup, a 500-character multiline response, optional blanks, type changes, reordering and an admin publishing a revised form with an addition, edit and removal.
 
 A separate local renderer run used 15,000 fictional surveys across 30 ASM labels and three years. It produced 15,000 survey rows and 45,000 note rows in a 4,177,828-byte workbook. Generation took 16.764 seconds with 45 MiB peak process memory, rounded down. A separate reader confirmed the two sheet counts, store identifier and ASM label on each survey row. This single observation excludes database reads, network transfer and browser rendering.

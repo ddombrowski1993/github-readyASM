@@ -206,10 +206,11 @@ def _lookup(connection, schema, number, store_id=None):
             end, '0') = :key
         order by store_number = :number desc, id limit 2{lock}
     """), dict(number=number, key=number.lstrip("0"))).mappings().all()
-    if len(rows) > 1 and rows[0]["store_number"] != number:
+    ambiguous = len(rows) > 1 and rows[0]["store_number"] != number
+    if store_id is not None and (ambiguous or not rows or rows[0]["id"] != store_id):
+        raise ApiError(422, "The store match changed. Keep the entered address and link the store later.")
+    if ambiguous:
         raise ApiError(409, "More than one store matches this number. Review the directory before linking.")
-    if store_id is not None and (not rows or rows[0]["id"] != store_id):
-        raise ApiError(409, "The store changed. Check the number and select the store again.")
     return {k: v or "" for k, v in rows[0].items() if k != "store_number"} if rows else None
 
 

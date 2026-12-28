@@ -438,7 +438,7 @@
         {"text": "Start outside with landscaping, the canopy, exterior extinguishers and equipment. Check water systems on the way inside. On the original form, answer both potable well questions during the same check."},
         {"text": "Inside, check the restaurant and equipment separately. Count indoor extinguishers and exit signs. Use **0** for a confirmed zero. If you need to check a count later, leave it blank. Add a note to the question for anything worth explaining."},
         {"text": "Autosave starts after you enter the five digits and clear any history prompt. Wait for **Saved** before closing the page. If the connection drops, stay on the page. Saving resumes when you reconnect. Choose **Retry** if a save fails. Use **Save and exit** to pause. Find the store again and tap **Continue** to resume a confirmed draft."},
-        {"text": "Open **Review survey → Show unanswered only**. Tap a missing response to finish it, then check the address and notes. Choose **Complete Survey** and wait for confirmation."},
+        {"text": "Open **Review survey → Show unanswered only**. Tap a missing response to finish it. Optional questions can stay blank. Check the address and notes. Choose **Complete Survey** and wait for confirmation."},
         {"text": "Search by store number or location. Open **View** for the inspection date you need. Use **Export Excel** for the question form or **Export PDF** for a report to share. Use **Revise** to correct that inspection. Start another survey for a later visit."}
       ]
     },
@@ -525,7 +525,11 @@
       "requires": "New Site Turnover Survey",
       "title": "Update the turnover questionnaire",
       "items": [
-        {"text": "Administrators can open **Additional Tools → New Site Turnover Survey → Edit questions**. Select a section and use **Add question**, **Edit** or **Remove**. Choose **Apply question** after an addition or edit. Check the changes before confirming **Publish version**. New surveys use the published version. Existing drafts and completed inspections keep their original questions."}
+        {"text": "Open **Additional Tools → New Site Turnover Survey → Edit questions**. Select a section and choose **Add question** or **Edit**. The store number and address stay required and keep their original formats."},
+        {"text": "Set **Response format** to **Choice buttons**, **Whole number** or **Short text**. Enter each choice on its own line. Clear **Required answer** for an optional question."},
+        {"text": "Set **Show when** to **Always** or select an earlier choice question and its **Match answer**. For example, show pond location when the inspector answers **Yes** to the retention pond question. Choose **Apply question**."},
+        {"text": "Use **Move up** or **Move down** to reorder questions. Use **Edit → Move to section** to change sections, then apply the change. Keep follow-ups after their controlling question. **Remove** retires a question for future surveys."},
+        {"text": "Choose **Preview survey** to check the order, try different answers and verify optional and conditional questions without creating a record. Confirm **Publish version** when ready. New surveys in every workspace use that version. Existing drafts, completed answers and their Excel and PDF reports retain the original questionnaire."}
       ]
     },
     {

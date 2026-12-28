@@ -42,7 +42,9 @@ function Question({q,row,change,respond,children}) {
   const value=row.answers[q.id]
   const choose=v=>respond(q.id,v)
   return <section className="ts-question" data-q={q.id} tabIndex={-1}>
-    <h3>{q.text}</h3>
+    <h3>{q.text}{q.required===false && <small>Optional</small>}</h3>
+    {q.type==='text' && <textarea rows={2} aria-label={q.text} maxLength={500} placeholder="Your response"
+      value={value??''} onChange={e=>choose(e.target.value)}/>}
     {q.type==='choice' && <Choices title={q.text} value={value} options={q.options} choose={choose}/>}
     {q.type==='quantity' && <Quantity title={q.text} value={value} choose={choose}/>}
     {q.type==='store' && <input aria-label={q.text} placeholder="Five-digit number" inputMode="numeric" autoComplete="off"
@@ -57,6 +59,7 @@ function Question({q,row,change,respond,children}) {
       </div>
     </>}
     {children}
+    {q.required===false && q.type==='choice' && value && <button className="ts-link" onClick={()=>choose(null)}>Clear answer</button>}
     <button className={'ts-note'+(note?' filled':'')} aria-expanded={expanded} onClick={()=>expand(!expanded)}>
       {note?<NotebookPen size={Size}/>:<Plus size={Size}/>}{expanded?'Close notes':note?'View notes':'Add notes'}
     </button>
@@ -89,7 +92,7 @@ function Review({template,row,jump}) {
       return list.length>0 && <section key={i} className="ts-box">
         <h3>{title}</h3>
         {list.map(q=><button className="ts-line" key={q.id} onClick={()=>jump(i,q.id)}>
-          <span>{q.text}<b className={!answered(q,row.answers)?'ts-missing':''}>{answered(q,row.answers)?row.answers[q.id]:'Unanswered'}</b>
+          <span>{q.text}<b className={!answered(q,row.answers)?'ts-missing':''}>{answered(q,row.answers)?row.answers[q.id]:q.required===false?'Optional · no response':'Unanswered'}</b>
             {row.notes[q.id] && <small>{row.notes[q.id]}</small>}</span><Pencil size={16}/>
         </button>)}
       </section>
@@ -97,10 +100,10 @@ function Review({template,row,jump}) {
   </div>
 }
 
-function Editor({path,template,initial,exit,open,completed}) {
+function Editor({path,template,initial,exit,open,completed,preview=false}) {
   const enabled=useEnabled()
   const stores=enabled('Stores')
-  const {row,change,c,state,send,complete}=useWriter(path,initial,completed)
+  const {row,change,c,state,send,complete}=useWriter(path,initial,completed,preview)
   const [menu,setMenu]=useState(false)
   const [leaving,leave]=useState(false)
   const [check,setCheck]=useState(null)
@@ -111,6 +114,7 @@ function Editor({path,template,initial,exit,open,completed}) {
   const section=row.section
   const sections=template.sections
   const review=section===sections.length
+  const hasOptional=questions(template).some(q=>q.required===false)
   const stats=progress(questions(template),row.answers)
   const meta=!!(row.survey_type && row.survey_date)
   const allDone=stats.left===0 && meta
@@ -129,7 +133,7 @@ function Editor({path,template,initial,exit,open,completed}) {
   },[section,focus])
   // Do not create the new store's draft until its history has been shown.
   useEffect(()=>{
-    if (number.length!==5 || number===known) return
+    if (preview || number.length!==5 || number===known) return
     const controller=new AbortController()
     const get=query=>api(path+'?'+query,{signal:controller.signal})
     setCheck({loading:true})
@@ -149,10 +153,10 @@ function Editor({path,template,initial,exit,open,completed}) {
     const online=()=>tryAgain(r=>r+1)
     window.addEventListener('online',online)
     return ()=>{controller.abort(); window.removeEventListener('online',online)}
-  },[number,known,retry,initial.id,path,stores,change,c])
+  },[number,known,retry,initial.id,path,stores,change,c,preview])
   useEffect(()=>{
     if(leaving && state.label==='Saved') exit()
-    if(state.retry || state.conflict) leave(false)
+    if(state.message) leave(false)
   },[leaving,state,exit])
   function respond(id,value) {
     const answers={...row.answers,[id]:value}, notes={...row.notes}
@@ -176,18 +180,18 @@ function Editor({path,template,initial,exit,open,completed}) {
     send()
   }
   const store=check?.match?.store
-  const checkout=number.length===5 && number!==known
-  const waiting=checkout || c.blocked
+  const checkout=!preview && number.length===5 && number!==known
+  const waiting=!preview && (checkout || c.blocked)
   const label=sections[section]?.title||'Review survey'
   return <div className="ts-walk">
     <header className="ts-sticky">
       <div className="ts-between">
         <span className="ts-kicker">{number?'Store '+number:'New survey'} · {section+1} of 7</span>
-        <span className="ts-status" role="status">{state.label==='Saved' && <Check size={16}/>}{state.label}</span>
+        <span className="ts-status" role="status">{!preview && state.label==='Saved' && <Check size={16}/>}{preview?'Preview only':state.label}</span>
       </div>
       <button aria-expanded={menu} className="ts-jump" onClick={()=>setMenu(!menu)}>{label}<ChevronDown size={20}/></button>
       <progress max={stats.total} value={stats.done} aria-label="Survey progress"/>
-      <div className="ts-between"><span>{stats.done} of {stats.total} answered</span><span>{stats.left} remaining</span></div>
+      <div className="ts-between"><span>{stats.done} of {stats.total} {hasOptional?'required':'answered'}</span><span>{stats.left} remaining</span></div>
       {waiting && c.seq>0 && <p>{checkout ? (section===0?'Check store history before saving.':'Return to the store number to confirm its history.'):'Enter five digits to autosave, or use Save and exit.'}</p>}
       {state.label==='Waiting for connection' && <p>Keep this tab open. Saving resumes when you reconnect.</p>}
       {menu && <nav aria-label="Inspection sections">
@@ -199,8 +203,9 @@ function Editor({path,template,initial,exit,open,completed}) {
           </button>
         })}
       </nav>}
-      {(state.retry||state.conflict) && state.label!=='Waiting for connection' && <div className="ts-alert" role="alert">
+      {state.message && state.label!=='Waiting for connection' && <div className="ts-alert" role="alert">
         {state.message} {state.retry && <button className="ts-link" onClick={send}>Retry</button>}
+        {state.unlink && <button className="ts-link" onClick={()=>{setCheck(null);change({store_id:null})}}>Keep address without linking</button>}
         {state.conflict && <button className="ts-link" onClick={()=>{if(window.confirm('Discard local changes and reopen the saved survey?')) open(row)}}>Reload saved survey</button>}
       </div>}
     </header>
@@ -233,12 +238,13 @@ function Editor({path,template,initial,exit,open,completed}) {
       {!review && !sections[section].questions.length && <p className="ts-box">No questions in this section. Continue to the next section.</p>}
       {review && <>
         <Review template={template} row={row} jump={select}/>
-        {allDone && <p className="ts-linked"><Check size={18}/>All applicable questions answered</p>}
+        {allDone && <p className="ts-linked"><Check size={18}/>All {hasOptional?'required':'applicable'} questions answered</p>}
       </>}
     </fieldset>
     <footer className="ts-dock">
       <div>
-        <button className="ts-link" onClick={saveExit} disabled={state.locked||leaving||state.conflict}>Save and exit</button>
+        {preview ? <button className="ts-link" onClick={exit}>Exit preview</button> :
+          <button className="ts-link" onClick={saveExit} disabled={state.locked||leaving||state.conflict||state.unlink}>Save and exit</button>}
         {!review && <button className="ts-link" onClick={()=>select(6)} disabled={state.locked}>Review survey<ListChecks size={17}/></button>}
         {review && !allDone && <button className="ts-link" onClick={()=>{
           const q=stats.active.find(q=>!answered(q,row.answers))
@@ -248,11 +254,17 @@ function Editor({path,template,initial,exit,open,completed}) {
       </div>
       <div>
         <button className="ts-outline" disabled={!section||state.locked||leaving} onClick={()=>select(section-1)}><ChevronLeft size={18}/>Previous</button>
-        {review?<button className="ts-primary" disabled={!allDone||waiting||state.locked||leaving||state.conflict} onClick={complete}>Complete Survey</button>:
+        {review && preview?<button className="ts-primary" onClick={exit}>Back to editor</button>:
+          review?<button className="ts-primary" disabled={!allDone||waiting||state.locked||leaving||state.conflict||state.unlink} onClick={complete}>Complete Survey</button>:
           <button className="ts-primary" disabled={state.locked||leaving} onClick={()=>select(section+1)}>Next<ChevronRight size={18}/></button>}
       </div>
     </footer>
   </div>
+}
+
+function TemplatePreview({template,exit}){
+  const [sample]=useState(()=>blank('Sample ASM'))
+  return <Editor preview template={template} initial={sample} exit={exit}/>
 }
 
 function DownloadButton({path,format,onExpired,children}) {
@@ -327,7 +339,7 @@ function Details({path,scope,row,template,canEdit,open,act,exit,fresh,start,onEx
     {template.sections.map(s=><details className="ts-box" key={s.title} open={showAll}>
       <summary>{s.title}</summary>
       {s.questions.map(q=><div key={q.id} className="ts-line"><span>{q.text}
-        <b>{applies(q,row.answers)?row.answers[q.id]:'Not applicable'}</b>
+        <b>{applies(q,row.answers)?(row.answers[q.id]??'Optional · no response'):'Not applicable'}</b>
         {row.notes[q.id] && <small>{row.notes[q.id]}</small>}</span></div>)}
     </details>)}
     <details className="ts-box"><summary>Notes ({Object.keys(row.notes).length})</summary>
@@ -413,7 +425,7 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
   const action=useRef(null)
   const scope=managed?{manager:initial.manager,region:filter.region,asm:filter.asm}:{}
   const query=params({...filter,...scope})
-  const list=useResource(path+'?'+params({...filter,...scope,template:1,offset,limit,revision}),onExpired,true)
+  const list=useResource(path+'?'+params({...filter,...scope,offset,limit,revision}),onExpired,true)
   const data=list.data
   const canEdit=data?.editable && !managed
   const restricted=managed || !canEdit
@@ -424,9 +436,11 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
     refresh(r=>r+1);scrollTop()
   }
   function start(number=''){
-    action.current=null
-    show({...blank(actor.name,number),template_version:data.template.version,status:'draft'})
-    fail('');scrollTop()
+    // A list can stay open while an Admin publishes another version.
+    request(async()=>{
+      const {template}=await api(path+'?template=1&limit=1')
+      return {...blank(actor.name,number),template,template_version:template.version,status:'draft'}
+    })
   }
   async function request(fn,completed=false){
     if(lock.current) return
@@ -452,24 +466,26 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
     <strong>{value}</strong>{label}
   </button>
   const alert=error && <p role="alert" className="ts-alert">{error}</p>
-  if(admin) return <Suspense fallback={<p>Loading questions…</p>}><TemplateEditor exit={exit} onExpired={onExpired}/></Suspense>
+  if(admin) return <Suspense fallback={<p>Loading questions…</p>}><TemplateEditor Preview={TemplatePreview} exit={exit} onExpired={onExpired}/></Suspense>
   if(row) return <div className="ts-root" aria-label={title}>{alert}
     {row.status==='draft' ? <Editor key={row.id+':'+row.version} {...{path,initial:row,exit,open}}
-      template={row.template||data.template} completed={r=>{show(r);setFresh(true);scrollTop()}}/> :
-      <Details key={row.id+':'+row.version} {...{path,scope,row,canEdit,open,act,exit,fresh,start,onExpired,busy}} template={row.template||data.template}/>}
+      template={row.template} completed={r=>{show(r);setFresh(true);scrollTop()}}/> :
+      <Details key={row.id+':'+row.version} {...{path,scope,row,canEdit,open,act,exit,fresh,start,onExpired,busy}} template={row.template}/>}
   </div>
   return <div className="ts-root ts-landing">
     <div className="ts-heading">
       <div><div className="ts-kicker"><ClipboardCheck size={18}/>{managed?'Manager Tools':'Additional Tools'}</div>
         <h1>{managed?'New Site Turnover Surveys':title}</h1></div>
-      {canEdit && <button className="ts-primary" disabled={list.pending||!!list.error} onClick={()=>start(initial?.storeNumber && /^\d{1,5}$/.test(initial.storeNumber)?String(initial.storeNumber).padStart(5,'0'):'')}><Plus size={20}/>New Survey</button>}
+      {canEdit && <button className="ts-primary" disabled={busy || list.pending||!!list.error} onClick={()=>start(initial?.storeNumber && /^\d{1,5}$/.test(initial.storeNumber)?String(initial.storeNumber).padStart(5,'0'):'')}><Plus size={20}/>New Survey</button>}
     </div>
-    {((leadership && !managed) || actor.role==='Admin') && <div className="ts-actions">
+    {(leadership || actor.role==='Admin') && <div className="ts-actions">
+      {managed && <button className="ts-link" onClick={()=>navigate(title,'',{managed:false})}><ChevronLeft size={17}/>Workspace surveys</button>}
       {leadership && !managed && <button className="ts-link" onClick={()=>navigate(title,'',{managed:true})}>
         View managed surveys<ChevronRight size={17}/></button>}
       {actor.role==='Admin' && enabled('Admin controls') && <button className="ts-link" onClick={()=>edit(true)}><Pencil size={16}/>Edit questions</button>}
     </div>}
     {alert}
+    {busy && <p role="status">Opening survey…</p>}
     {counts && <div className="ts-stats">
       {!restricted && stat('All surveys',counts.completed+counts.draft,{status:''},!filter.status)}
       {stat('Completed',counts.completed,{status:'completed',type:''},filter.status==='completed' && !filter.type)}

@@ -68,6 +68,27 @@ def posted(client, data, path=AREA):
     return response.json()
 
 
+def test_turnover_store_match_changes_before_first_save(api_environment, clients):
+    c = clients("member")
+    store = c.get(AREA, params=dict(lookup="00101")).json()["store"]
+    draft = dict(complete(), action="save", store_id=store["id"])
+    with api_environment.begin() as db:
+        db.execute(text("update fp_member.stores set active=false where id=1"))
+    stale = c.post(AREA, json=draft)
+    assert stale.status_code == 422 and "Keep the entered address" in stale.json()["error"]
+    with api_environment.begin() as db:
+        db.execute(text("update fp_member.stores set active=true where id=1"))
+        db.execute(text("""insert into fp_member.stores(store_number,active,created_at,updated_at)
+                           values ('0101',true,now(),now())"""))
+    assert c.get(AREA, params=dict(lookup="00101")).status_code == 409
+    assert c.post(AREA, json=draft).status_code == 422
+    assert c.get(AREA).json()["total"] == 0
+    saved = posted(c, dict(draft, store_id=None, request_id=uid()))
+    assert saved["store_id"] is None and saved["address"] == store["address"]
+    assert saved["answers"] == draft["answers"] and saved["notes"] == draft["notes"]
+    assert c.get(AREA).json()["total"] == 1
+
+
 def test_turnover_manual_creation_revision_link_and_snapshot(api_environment, clients):
     c = clients("member")
     assert c.get(AREA, params=dict(lookup="00007")).json() == {"store": None}

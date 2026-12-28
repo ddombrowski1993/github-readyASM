@@ -649,7 +649,9 @@ function App() {
         {operations[page] && <OperationsRegister key={workspace + page + (context?.searchId||'')} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}
         {page === 'New Site Turnover Survey' && <Suspense fallback={<p role="status">Loading surveys…</p>}>
-          <Turnover key={workspace} workspace={workspace} actor={session.user} onExpired={expire}
+          <Turnover key={context?.managed
+              ? [workspace,'managed',context.manager,enabled('Manager tools'),...session.workspaces.map(w=>w.id)].join(':')
+              : [workspace,'area',context?.storeNumber].join(':')} workspace={workspace} actor={session.user} onExpired={expire}
             initial={context} navigate={navigate} />
         </Suspense>}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>

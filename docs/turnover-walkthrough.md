@@ -30,7 +30,7 @@ If you see **Waiting for connection** or **Unable to save**, keep the survey ope
 
 ## Finish and retrieve the report
 
-Choose **Review survey → Show unanswered only**. Select a missing answer to return to it. Check the store, date, type, responses and notes before choosing **Complete Survey**. Wait for completion confirmation.
+Choose **Review survey → Show unanswered only**. Select a missing answer to return to it. Finish the required questions. You can leave optional questions blank. Check the store, date, type, responses and notes before choosing **Complete Survey**. Wait for completion confirmation.
 
 Search by store number, address, city or state and check the date before opening a previous inspection. Use **Revise** for a correction to that inspection. For a new walk, create another survey.
 
@@ -46,6 +46,11 @@ The in-progress count covers all drafts in the authorized area, even when you fi
 
 ## Updating the questionnaire
 
-An administrator can open **Edit questions** from the survey list. Select a section and choose **Add question**, **Edit** or **Remove**. After an addition or edit, choose **Apply question**. Check your changes and confirm **Publish version** when they are ready for new surveys. Started drafts and historical inspections keep the version they used.
+Administrators can open **Edit questions** from the survey list. Select the walkthrough section to change. The store number and address always require an answer and keep their original formats.
 
-The template applies across the organization. Keep the store number and address. New questions can use choices or a whole-number count. For a choice, provide two to eight distinct options. Keep any option that triggers a follow-up unless you also remove the dependent question. A wording change should preserve the question’s meaning. For a different measurement, add a new question so historical answers stay distinguishable.
+1. Choose **Add question** or **Edit**. Set **Response format** to **Choice buttons**, **Whole number** or **Short text**. For choices, enter two to eight distinct options, one per line. Clear **Required answer** to make a response optional.
+2. For a follow-up, set **Show when** to an earlier choice question and select **Match answer**. For example, show the pond location only when the inspector answers **Yes** to the retention pond question. Choose **Always** to show a question on every inspection.
+3. Choose **Apply question**. Use **Move up** or **Move down** to adjust the walking order. To move a question elsewhere, choose **Edit → Move to section**, select the destination and apply the change. Keep each follow-up after the question that controls it.
+4. Use **Remove** to retire a question from future surveys. Before removing a question or changing an option that controls a follow-up, change the follow-up condition or retire the follow-up first. For a new measurement, add a question so historical answers remain easy to compare.
+5. Select **Preview survey**. Walk through the sections, try both answers to the pond example or another conditional question, and check which answers are optional. Preview creates no survey records.
+6. When ready, select **Publish version** and confirm. The new version applies to new surveys across all workspaces. Existing drafts and completed inspections keep their original questions and answers, including retired questions. Excel and PDF reports use the inspection’s version.
