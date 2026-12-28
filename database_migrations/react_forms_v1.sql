@@ -94,3 +94,53 @@ create table if not exists public.fa_membership_history (
  assignment_id text primary key, membership text references public.fa_membership,
  retired_at timestamptz not null default now(), snapshot jsonb not null
 );
+
+-- A published form is still private until its owner opts into the internal folder.
+-- Promotion pins the reviewed questionnaire. Editing a draft never changes either listing.
+alter table public.fa_forms
+ add column if not exists shared_version integer,
+ add column if not exists approved_version integer,
+ add column if not exists nominated boolean not null default false,
+ add column if not exists locked boolean not null default false,
+ add column if not exists admin_editors integer[] not null default '{}',
+ add column if not exists policy_revision integer not null default 0;
+-- Keep the published snapshot of previously administrator-approved templates.
+update public.fa_forms set approved_version=version
+ where approved and template and version>0 and approved_version is null;
+update public.fa_forms set approved=false where approved and approved_version is null;
+create index if not exists fa_folder on public.fa_forms(shared_version) where shared_version is not null;
+create index if not exists fa_official on public.fa_forms(approved_version) where approved_version is not null;
+create index if not exists fa_editors on public.fa_forms using gin(admin_editors);
+create table if not exists public.fa_catalog_events (
+ id bigint generated always as identity primary key, form_id text not null references public.fa_forms,
+ version integer, actor integer not null, operation text not null, happened_at timestamptz not null default now(),
+ details jsonb not null default '{}',
+ foreign key(form_id,version) references public.fa_versions(form_id,version)
+);
+create index if not exists fa_catalog_activity on public.fa_catalog_events(form_id,operation,version,actor);
+
+alter table public.fa_forms
+ add column if not exists creator_id integer,
+ add column if not exists creator_name text,
+ add column if not exists proposal jsonb not null default '{}',
+ add column if not exists sharing jsonb not null default '{}',
+ add column if not exists official jsonb not null default '{}',
+ add column if not exists rules jsonb not null default '{}',
+ add column if not exists allow_copy boolean not null default true;
+update public.fa_forms f set creator_id=owner,creator_name=coalesce(
+ (select nullif(trim(concat(first_name,' ',last_name)),'') from public.app_users where id=f.owner),
+ (select name from public.fa_members where id=f.owner),
+ (select author from public.fa_versions where form_id=f.id and version=1),'Former creator')
+ where creator_id is null;
+update public.fa_forms set official='{"scope":"organization","mode":"template"}'
+ where approved_version is not null and official='{}';
+create index if not exists fa_queue on public.fa_forms(owner) where nominated;
+create index if not exists fa_delegated on public.fa_forms using gin(rules);
+create table if not exists public.fa_favorites (
+ form_id text references public.fa_forms, actor integer, saved_at timestamptz not null default now(),
+ primary key(actor,form_id)
+);
+create unique index if not exists fa_live_adoption on public.fa_catalog_events(form_id,version,actor)
+ where operation='adopt';
+create index if not exists fa_needs_review on public.fa_responses(form_id)
+ where status='submitted' and (data->'flags'!='[]'::jsonb or data->'score'->'pending'!='[]'::jsonb);

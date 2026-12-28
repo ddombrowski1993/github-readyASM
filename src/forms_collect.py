@@ -216,6 +216,8 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
     if not user:
         require(len(secret) >= 32 and len(browser) >= 32 and not d.get("website"))
     participant = f"u{user_id}" if user else digest(link_id + browser)
+    if f.get("catalog_live"):
+        participant = f"c{f['version']}:{participant}"
     label = (
         user["name"]
         if user
@@ -331,7 +333,9 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
         return dict(
             id=r["id"],
             canRepeat=can_repeat,
-            doc=public_doc(doc, directory=bool(user and user_id > 0 and not link)),
+            doc=public_doc(
+                doc, directory=bool(user and user_id > 0 and not link and not f.get("catalog_live"))
+            ),
             revision=r["revision"],
             attempt=r["attempt"],
             deadline=deadline,

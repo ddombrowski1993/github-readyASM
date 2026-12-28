@@ -18,7 +18,6 @@ from src.react_turnover import _schema, _string
 from src.shared_web_session import COOKIE as WEBSITE_COOKIE, locked_session_user
 
 COOKIE = "fp_form_access"
-RIGHTS = {"edit", "assign", "respond", "review", "aggregate", "export", "copy"}
 
 
 def uid():

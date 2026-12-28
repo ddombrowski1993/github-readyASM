@@ -11,8 +11,10 @@ from starlette.routing import Route
 
 from src import hybrid_modules as modules
 from src import forms_access as access
+from src import forms_catalog as catalog
 from src import forms_collect as collection
-from src.forms_access import one, rows, require, uid, RIGHTS
+from src.forms_access import one, rows, require, uid
+from src import forms_policy as policy
 from src.forms_engine import evaluate, validate, public_doc
 from src.react_api import ApiError, require_origin, limit_auth_attempts, json_payload, safe_json
 from src.react_turnover import _string, _schema, _record, DETAIL, _download, _uuid
@@ -54,8 +56,12 @@ def turnover(db, a, d, action, directory):
         return dict(
             items=rows(
                 db,
-                f"""select id::text,store_number,survey_date from "{schema}".turnover_surveys
-            where workspace_id=:i and status='completed' order by completed_at desc limit 100""",
+                f"""with completed as (select id,store_number,survey_date,completed_at,
+               row_number() over(order by completed_at desc,id) recency from "{schema}".turnover_surveys
+               where workspace_id=:i and status='completed')
+               select id::text,store_number,survey_date from completed c
+               where recency<=100 or exists(select 1 from public.fa_turnover t where t.area_id=:i and t.survey=c.id)
+               order by recency""",
                 i=a["id"],
             ),
             grants=rows(
@@ -66,7 +72,7 @@ def turnover(db, a, d, action, directory):
     if action == "turnover-grant":
         require(a["id"] > 0)
         member = int(d["member"])
-        require(member < 0 and member in directory)
+        require(member < 0 and (member in directory or d.get("revoke") is True))
         schema = _schema({"account_slug": directory[a["id"]]["slug"]})
         one(
             db,
@@ -113,11 +119,23 @@ def turnover(db, a, d, action, directory):
 
 
 def scope(db, a, enabled, f):
-    if f["owner"] == a["id"]:
-        return RIGHTS, None
-    grants = rows(db, "select * from public.fa_grants where form_id=:f and user_id=:i", f=f["id"], i=a["id"])
-    rights = set(grants[0]["rights"]) if grants else set()
-    if f["approved"] and f["template"] and f["status"] == "published" and a["creator"]:
+    owned = f["owner"] == a["id"]
+    grants = (
+        []
+        if owned
+        else rows(db, "select * from public.fa_grants where form_id=:f and user_id=:i", f=f["id"], i=a["id"])
+    )
+    direct = grants[0]["rights"] if grants else []
+    rights = policy.permissions(f, a, direct)
+    f["explicit_copy"] = owned or "copy" in direct
+    if (
+        f["approved_version"]
+        and f["allow_copy"]
+        and f["official"].get("mode") == "template"
+        and catalog.audience_ok(
+            f, a, "main", catalog.regions(db, a, enabled) if f["official"].get("scope") == "regional" else []
+        )
+    ):
         rights.add("copy")
     areas = None
     if grants and grants[0]["regional"]:
@@ -140,12 +158,31 @@ def details(db, f, a, enabled, rights, areas, d):
         status=f["status"],
         template=f["template"],
         approved=f["approved"],
+        locked=f["locked"],
+        canDelegateCopy=f["explicit_copy"],
+        regional=areas is not None,
+        maps=enabled[modules.MAPS],
+        actor=a["id"],
+        shared_version=f["shared_version"] if f["owner"] == a["id"] else None,
+        approved_version=f["approved_version"],
+        nominated=f["nominated"] if f["owner"] == a["id"] else False,
         revision=f["revision"],
         dirty=f["dirty"],
         portal=a["id"] < 0,
     )
-    if "edit" in rights:
-        info["doc"] = f["draft"]
+    managing = bool(rights & {"share", "manage", "visibility", "publish"}) or info["owned"]
+    if managing:
+        info.update(
+            creator=f["creator_name"],
+            shared_version=f["shared_version"],
+            sharing=f["sharing"],
+            proposal=f["proposal"],
+            nominated=f["nominated"],
+            official=f["official"],
+            allowCopy=f["allow_copy"],
+        )
+    if rights & (policy.EDIT | {"view", "publish"}):
+        info["doc"] = policy.readable(f["draft"], rights)
         info["history"] = rows(
             db,
             """select v.version,author,summary,published_at,
@@ -153,25 +190,38 @@ def details(db, f, a, enabled, rights, areas, d):
               and status='submitted') as responses from public.fa_versions v where form_id=:f order by version desc""",
             f=fid,
         )
-        if not rights.intersection({"aggregate", "review"}):
+        if areas is not None or not rights.intersection({"aggregate", "review"}):
             for item in info["history"]:
                 item.pop("responses")
     elif "copy" in rights and f["version"]:
-        original = collection.version(db, fid, f["version"])
-        explicit_copy = db.scalar(
-            text("select 'copy'=any(rights) from public.fa_grants where form_id=:f and user_id=:i"),
-            dict(f=fid, i=a["id"]),
-        )
-        # Organization-wide discovery never distributes an answer key.
-        info["doc"] = original if explicit_copy else public_doc(original)
-    if "assign" in rights or info["owned"]:
+        if f["explicit_copy"]:
+            info["doc"] = collection.version(db, fid, f["version"])
+        else:
+            # An automatic copy grant is for the approved snapshot only.
+            original = collection.version(db, fid, f["approved_version"])
+            info["doc"] = public_doc(original)
+            if rights == {"copy"}:
+                info.update(
+                    version=f["approved_version"], title=original["title"], dirty=False, revision=None
+                )
+    if "assign" in rights or managing:
         info["people"] = audience(access.people(db, a, enabled), enabled)
+        if info["owned"]:
+            # An owner must know who can change the questionnaire, including
+            # cross-area editors, without receiving their employee information.
+            info["policyEditors"] = rows(
+                db,
+                """select id,trim(concat(first_name,' ',last_name)) name
+                 from public.app_users where id=any(:ids) and active=1
+                 union all select id,name from public.fa_members where id=any(:ids) and active""",
+                ids=f["admin_editors"],
+            )
         info["grants"] = (
             []
-            if not info["owned"]
+            if not managing
             else rows(db, "select user_id,rights,regional from public.fa_grants where form_id=:f", f=fid)
         )
-    if info["owned"]:
+    if "share" in rights:
         info["links"] = rows(
             db,
             """select l.id,audience,l.version,recipient,expires,active,settings,
@@ -179,13 +229,20 @@ def details(db, f, a, enabled, rights, areas, d):
             from public.fa_links l where form_id=:f order by created_at desc""",
             f=fid,
         )
+        if areas is not None or not rights & {"aggregate", "review"}:
+            for link in info["links"]:
+                link.pop("completed")
     return info
 
 
 def audience(directory, enabled):
     return [
         dict(
-            {k: v for k, v in p.items() if k not in ("slug", "employee")},
+            {
+                k: v
+                for k, v in p.items()
+                if k not in ("slug", "employee") and (enabled["Employees"] or k not in ("team", "service"))
+            },
             hasEmployees=bool(p.get("slug") and enabled["Employees"]),
             hasStores=bool(p.get("slug") and enabled["Stores"]),
         )
@@ -195,28 +252,91 @@ def audience(directory, enabled):
 
 def library(db, a, enabled, d, external):
     i = a["id"]
+    memberships = catalog.regions(db, a, enabled)
     items = rows(
         db,
         """select f.id, f.owner=:i owned,f.status,f.template,f.approved,f.version,f.dirty,
-        case when f.owner=:i or 'edit'=any(g.rights) then f.draft->>'title' else v.doc->>'title' end title,
-        case when f.owner=:i or 'edit'=any(g.rights) then f.draft->>'category' else v.doc->>'category' end category,
-        f.updated_at,g.rights,g.regional,
-        case when f.owner=:i or (not g.regional and g.rights && array['aggregate','review']) then
-        (select count(*) from public.fa_responses r where r.form_id=f.id and status='submitted') end responses,
-        case when f.owner=:i or (not g.regional and 'review'=any(g.rights)) then
-        (select count(*) from public.fa_responses r where r.form_id=f.id and status='submitted'
-         and (r.data->'flags'!='[]'::jsonb or r.data->'score'->'pending'!='[]'::jsonb)) end flagged
+        f.locked,f.admin_editors,f.rules,f.allow_copy,f.official, g.user_id is not null direct, f.approved_version,
+        case when f.owner=:i then f.shared_version end shared_version,
+        (f.owner=:i and f.nominated) nominated,
+        f.draft->>'title' draft_title, f.draft->>'category' draft_category,
+        v.doc->>'title' title,v.doc->>'category' category,
+        release.doc->>'title' official_title,release.doc->>'category' official_category,
+        release.published_at, f.updated_at,g.rights,g.regional
         from public.fa_forms f left join public.fa_grants g on f.id=g.form_id and g.user_id=:i
         left join public.fa_versions v on f.id=v.form_id and v.version=f.version
-        where f.owner=:i or g.user_id is not null or (:creator and f.approved and f.template and f.status='published')
+        left join public.fa_versions release on release.form_id=f.id and release.version=f.approved_version
+        where f.owner=:i or g.user_id is not null or f.admin_editors @> array[cast(:i as integer)]
+           or exists(select 1 from jsonb_each(f.rules) x where x.key<>'approve' and
+                     x.value @> jsonb_build_array(cast(:i as integer)))
+           or (:creator and f.approved_version is not null and f.status='published' and f.allow_copy
+              and f.official->>'mode'='template' and (f.official->>'scope'='organization'
+              or cast(f.official->>'region' as integer)=any(cast(:regions as integer[]))))
         order by f.updated_at desc""",
         i=i,
         creator=a["creator"],
+        regions=memberships,
     )
     if a["role"] not in ("Admin", "Manager") or not enabled[modules.MANAGER]:
         items = [item for item in items if not item["regional"]]
+    visible = []
     for item in items:
-        item["rights"] = sorted(RIGHTS) if item["owned"] else item["rights"] or ["copy"]
+        explicit = item["rights"] or []
+        rights = policy.permissions(item, a, explicit)
+        item["direct"] = bool(rights)
+        if (
+            a["creator"]
+            and item["approved_version"]
+            and item["allow_copy"]
+            and item["status"] == "published"
+            and item["official"].get("mode") == "template"
+            and catalog.audience_ok(item, a, "main", memberships)
+        ):
+            rights.add("copy")
+        for field in ("rules", "admin_editors", "official"):
+            item.pop(field)
+        if not rights:
+            continue
+        draft_title, draft_category = item.pop("draft_title"), item.pop("draft_category")
+        title, category, published = (
+            item.pop("official_title"),
+            item.pop("official_category"),
+            item.pop("published_at"),
+        )
+        if rights & (policy.EDIT | {"view", "publish"}) or item["owned"]:
+            item.update(title=draft_title, category=draft_category)
+        elif rights == {"copy"} and "copy" not in explicit:
+            item.update(
+                version=item["approved_version"],
+                title=title,
+                category=category,
+                updated_at=published,
+                dirty=False,
+            )
+        item["rights"] = sorted(rights)
+        visible.append(item)
+    # Fetch counts once for authorized forms. The partial review index avoids
+    # loading large answer documents just to render the landing page.
+    items = visible
+    for field, capabilities, extra in (
+        ("responses", {"review", "aggregate"}, ""),
+        ("flagged", {"review"}, "and (data->'flags'!='[]'::jsonb or data->'score'->'pending'!='[]'::jsonb)"),
+    ):
+        ids = [
+            item["id"] for item in items if not item["regional"] and capabilities.intersection(item["rights"])
+        ]
+        totals = {}
+        if ids:
+            totals = dict(
+                db.execute(
+                    text(f"""select form_id,count(*) from public.fa_responses
+                where status='submitted' and form_id=any(:ids) {extra} group by form_id"""),
+                    dict(ids=ids),
+                ).all()
+            )
+        allowed = set(ids)
+        for item in items:
+            item[field] = totals.get(item["id"], 0) if item["id"] in allowed else None
     skip = max(int(d.get("page", 1)) - 1, 0) * 25
     jobs = rows(
         db,
@@ -246,18 +366,35 @@ def library(db, a, enabled, d, external):
         )
     drafts = rows(
         db,
-        """select r.id,r.form_id,r.assignment_id,v.doc->>'title' title,r.updated_at
+        """select r.id,r.form_id,r.assignment_id,v.doc->>'title' title,r.updated_at,r.version,
+          case when left(participant,1)='c' then case when f.approved_version is not null and
+             (f.approved_version=r.version or f.shared_version is null) and
+             f.official->>'mode'='live' then 'main' else 'shared' end end listing,
+          case when left(participant,1)='c' then jsonb_build_object('owner',f.owner,'status',f.status,
+              'approved_version',f.approved_version,'shared_version',f.shared_version,'official',f.official,'sharing',f.sharing) end audience
         from public.fa_responses r join public.fa_versions v using(form_id,version)
         join public.fa_forms f on f.id=r.form_id where r.user_id=:i and r.status='draft' and not r.superseded and r.link_id is null
         and f.status='published' order by r.updated_at desc limit 100""",
         i=i,
     )
+    resumed = []
+    for draft in drafts:
+        channel = draft.pop("audience")
+        folder = draft["listing"]
+        if channel and (
+            not catalog.audience_ok(channel, a, folder, memberships)
+            or channel["sharing" if folder == "shared" else "official"].get("mode") != "live"
+        ):
+            continue
+        resumed.append(draft)
+    drafts = resumed
     return dict(
         items=items,
         jobs=jobs,
         drafts=drafts,
         user=a,
         external=external,
+        reviewer=catalog.administrator(a, enabled) or catalog.manager(a, enabled),
         admin=a["role"] == "Admin" and enabled["Admin controls"],
         turnover=enabled[modules.TURNOVER],
         handoffs=rows(db, "select area_id,survey::text,download from public.fa_turnover where member=:i", i=i)
@@ -319,6 +456,8 @@ def dispatch(req, db, d, action, file):
             from jobs""",
             i=a["id"],
         )
+    if action == "catalog":
+        return catalog.browse(db, a, enabled, d)
     if action == "library":
         return library(db, a, enabled, d, external)
     if action in ("directory", "people", "member", "disable", "external", "stores") or action.startswith(
@@ -383,8 +522,10 @@ def dispatch(req, db, d, action, file):
         require(a["creator"])
         fid = uid()
         db.execute(
-            text("insert into public.fa_forms(id,owner,draft) values(:id,:i,cast(:d as jsonb))"),
-            dict(id=fid, i=a["id"], d=json.dumps(d["doc"])),
+            text(
+                "insert into public.fa_forms(id,owner,creator_id,creator_name,draft) values(:id,:i,:i,:name,cast(:d as jsonb))"
+            ),
+            dict(id=fid, i=a["id"], name=a["name"], d=json.dumps(d["doc"])),
         )
         return dict(id=fid)
     if action in ("file", "portal-file"):
@@ -399,7 +540,20 @@ def dispatch(req, db, d, action, file):
     lock = (
         "for update"
         if action
-        in ("draft", "publish", "state", "assign", "transfer", "grant", "link", "revoke", "template")
+        in (
+            "draft",
+            "publish",
+            "state",
+            "assign",
+            "transfer",
+            "grant",
+            "link",
+            "revoke",
+            "template",
+            "listing",
+            "edit-policy",
+            "ownership",
+        )
         else "for share"
     )
     f = one(
@@ -412,9 +566,52 @@ def dispatch(req, db, d, action, file):
     # availability again under lock so collection and revocation serialize.
     if link:
         link = collection.link_for(db, d["token"])
+    if action in ("policy", "edit-policy", "ownership"):
+        return policy.policy(db, f, a, enabled, d, action)
+    if action in ("catalog-copy", "reuse", "favorite"):
+        result = catalog.item(db, f, a, enabled, d, action)
+        if action != "reuse":
+            return result
+        doc = result["doc"]
+        doc["title"] = doc["title"][:243] + " · Copy"
+        copy_id = uid()
+        db.execute(
+            text(
+                "insert into public.fa_forms(id,owner,creator_id,creator_name,draft) values(:id,:i,:i,:name,cast(:doc as jsonb))"
+            ),
+            dict(id=copy_id, i=a["id"], name=a["name"], doc=json.dumps(doc)),
+        )
+        catalog.event(db, f, a, "reuse", d["version"])
+        return dict(id=copy_id)
     rights, areas = scope(db, a, enabled, f) if a else (set(), None)
+    if action == "listing":
+        return catalog.change(db, f, a, enabled, d, rights)
     if action in ("start", "save", "submit", "upload"):
-        return collection.collect(db, f, a, rights, d, action, link, file)
+        if d.get("listing"):
+            require(a and not link and not d.get("assignment"))
+            section = d["listing"]
+            # Promotion keeps the same participation channel for an eligible respondent.
+            if (
+                section == "shared"
+                and f["shared_version"] != d.get("version")
+                and (
+                    f["approved_version"] == d.get("version")
+                    or (d.get("id") and not f["shared_version"] and f["approved_version"])
+                )
+            ):
+                section = "main"
+            item = catalog.listing(db, f, a, enabled, d, section, collect=True)
+            require(item["mode"] == "live")
+            f = dict(f, version=d["version"], catalog_live=True)
+            rights.add("respond")
+        result = collection.collect(db, f, a, rights, d, action, link, file)
+        if action == "submit" and f.get("catalog_live"):
+            db.execute(
+                text("""insert into public.fa_catalog_events(form_id,version,actor,operation)
+                 values(:f,:v,:i,'adopt') on conflict do nothing"""),
+                dict(f=fid, v=f["version"], i=a["id"]),
+            )
+        return result
     if action in ("file", "portal-file"):
         require(
             info["user_id"] == a["id"]
@@ -434,7 +631,7 @@ def dispatch(req, db, d, action, file):
         )
     owned = f["owner"] == a["id"]
     if action == "open":
-        if "edit" not in rights and f["version"]:
+        if not rights & (policy.EDIT | {"publish", "view"}) and f["version"]:
             f["title"] = collection.version(db, fid, f["version"])["title"]
         return details(db, f, a, enabled, rights, areas, d)
     if action == "followup":
@@ -448,6 +645,7 @@ def dispatch(req, db, d, action, file):
             from src.forms_reports import report
 
             require(not d.get("export") or "export" in rights)
+            require(not d.get("map") or enabled[modules.MAPS])
             return report(db, fid, d, "review" in rights, areas)
         require("review" in rights)
         r = one(
@@ -511,29 +709,11 @@ def dispatch(req, db, d, action, file):
             return {"ok": True}
         return access.assignments(db, f, directory, d, enabled, action == "assign", actor=a)
     if action == "grant":
-        require(owned)
-        directory = access.people(db, a, enabled)
-        allowed = set(d["rights"])
-        regional = d.get("regional") is True
-        require(allowed <= RIGHTS and (not regional or allowed <= {"aggregate", "review", "export"}))
-        for i in set(d["people"]):
-            require(
-                i != a["id"]
-                and (
-                    not allowed
-                    or i in directory
-                    and (not regional or directory[i]["role"] in ("Manager", "Admin"))
-                )
-            )
-            db.execute(text("delete from public.fa_grants where form_id=:f and user_id=:i"), dict(f=fid, i=i))
-            if allowed:
-                db.execute(
-                    text("insert into public.fa_grants values(:f,:i,:r,:regional)"),
-                    dict(f=fid, i=i, r=sorted(allowed), regional=regional),
-                )
-        return {"ok": True}
+        return catalog.grant(db, f, a, enabled, d, rights, areas)
     if action in ("link", "revoke", "qr"):
-        require(owned)
+        require("share" in rights)
+        if action != "qr":
+            catalog.event(db, f, a, action, f["version"] or None)
         if action == "revoke":
             db.execute(
                 text("update public.fa_links set active=false where id=:id and form_id=:f"),
@@ -548,16 +728,36 @@ def dispatch(req, db, d, action, file):
             external = db.scalar(text("select external from public.fa_settings for share"))
         return collection.issue_link(db, f, d, external, req.app.state.origin)
     if action == "template":
-        require(owned)
-        approved = d.get("approved") is True
-        require(not approved or a["role"] == "Admin" and enabled["Admin controls"])
+        require(owned and "share" in rights)
+        # Personal template status has no effect on publication or discovery.
+        # Support existing admin clients that explicitly approve their own form.
+        if "approved" in d:
+            require(catalog.administrator(a, enabled) and not f["locked"] and not f["nominated"])
+            approve = d["approved"] is True
+            require(
+                not approve or (f["status"] == "published" and d["template"] is True),
+                "Publish the template first.",
+                409,
+            )
+            v = f["version"] if approve else None
+            db.execute(
+                text("""update public.fa_forms set approved=:approve, approved_version=:v,
+                official=cast(:official as jsonb) where id=:id"""),
+                dict(
+                    id=fid,
+                    approve=approve,
+                    v=v,
+                    official=json.dumps(dict(mode="template", scope="organization") if approve else {}),
+                ),
+            )
+            catalog.event(db, f, a, "approve" if approve else "withdraw", f["version"] or None)
         db.execute(
-            text("update public.fa_forms set template=:t, approved=:a where id=:i"),
-            dict(i=fid, t=d["template"] is True, a=approved),
+            text("update public.fa_forms set template=:t where id=:i"), dict(t=d["template"] is True, i=fid)
         )
         return {"ok": True}
     if action == "state":
-        require(owned)
+        require(("retire" if d["state"] in ("archive", "restore") else "share") in rights)
+        catalog.event(db, f, a, d["state"], f["version"] or None)
         choices = {
             "archived": ["restore"],
             "closed": ["archive", "reopen"],
@@ -576,9 +776,14 @@ def dispatch(req, db, d, action, file):
             dict(i=fid, s=status),
         )
         return {"ok": True}
-    require("edit" in rights)
+    if action == "publish":
+        require("publish" in rights)
+    elif action == "draft":
+        d["doc"] = policy.check_draft(f["draft"], d["doc"], rights)
+    else:
+        require(rights & (policy.EDIT | {"view", "publish"}))
     if action == "history":
-        return collection.version(db, fid, int(d["version"]))
+        return policy.readable(collection.version(db, fid, int(d["version"])), rights)
     if action == "preview":
         from src.forms_reports import preview_report, _details, _questions
 
@@ -607,7 +812,6 @@ def dispatch(req, db, d, action, file):
             dict(i=fid, d=json.dumps(d["doc"]), save=_string(d.get("requestId", ""), 100)),
         )
     elif action == "publish":
-        require(owned)
         validate(f["draft"])
         require(f["dirty"], "This version is already published.", 409)
         db.execute(
@@ -620,6 +824,7 @@ def dispatch(req, db, d, action, file):
              status='published',updated_at=now() where id=:i"""),
             dict(i=fid),
         )
+        catalog.event(db, f, a, "publish", f["version"] + 1)
     else:
         raise ApiError(404, "Choose an available action.")
     return dict(revision=f["revision"] + 1)
