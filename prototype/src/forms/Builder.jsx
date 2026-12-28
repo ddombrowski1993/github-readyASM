@@ -36,6 +36,11 @@ function moved(items,from,to){
   copy.splice(to,0,...copy.splice(from,1))
   return copy
 }
+// Long forms keep every card in the DOM for keyboard navigation and search.
+// Let the browser defer layout below the viewport and reuse measured heights.
+const deferredCard = {contentVisibility:'auto',containIntrinsicBlockSize:'auto 54px'}
+const deferredConditional = {...deferredCard,containIntrinsicBlockSize:'auto 96px'}
+
 export default function Builder({doc,onChange,role}){
   const {sections}=doc, list=sections.flatMap(s=>s.questions)
   const [current,set]=useState(list[0]?.id||null)
@@ -141,6 +146,7 @@ export default function Builder({doc,onChange,role}){
     const explanation=explain(q,map)
     return <div key={q.id} style={{'--branch':Math.min(indent,tree?12:4)}} className={'fb-branch'+(indent?' fb-linked':'')+(active?' fb-active':'')}>
       <article id={'fb-'+q.id} className={'fb-card'+(edit?' fb-edit':'')}
+        style={edit||list.length<50?undefined:explanation?deferredConditional:deferredCard}
         onDragOver={e=>{if(drag)e.preventDefault()}} onDrop={e=>{if(drag){e.preventDefault();move(drag,s,i);grab(null)}}}>
         <div className="fb-row fb-head">
           <span draggable onDragStart={e=>{e.dataTransfer.setData('text/plain',q.id);grab(q)}} onDragEnd={()=>grab(null)} title="Drag to another question"><GripVertical size={18}/></span>

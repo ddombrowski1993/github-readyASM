@@ -51,7 +51,7 @@
 .fa .fb-tree .fb-active .fb-card{border-color:var(--fa-accent)}
 .fa .fb-crumb button,.fa .fb small.fb-when{background:var(--fa-soft);color:var(--fa-accent);border-radius:8px;padding:7px 9px;display:flex;gap:6px;overflow-wrap:anywhere}
 .fa .fb-logic{display:grid;gap:10px;border-left:2px solid var(--fa-line);padding-left:9px}
-.fa .fb-add{display:flex;width:100%;margin-block:16px;min-height:46px;border:1px dashed color-mix(in srgb,var(--fa-accent) 48%,var(--fa-line));color:var(--fa-accent)}
+.fa .fb-add{appearance:none;background:var(--fa-card);display:flex;width:100%;margin-block:16px;min-height:46px;border:1px dashed color-mix(in srgb,var(--fa-accent) 48%,var(--fa-line));color:var(--fa-accent)}
 @container (max-width:520px){
   .fa .fb .fb-card{padding:12px 10px;border-radius:12px}
   .fa .fb .fb-branch{margin-left:0}
