@@ -171,7 +171,7 @@ def _download(client, base, section, filters, count, tokens):
 
 
 def month(client, workspace, when, *, manager=None, equipment_stores=12, work_orders=12,
-          gps_trips=8, exports=False):
+          gps_trips=8, exports=False, gps_source=_gps):
     """Run after schedule publication. Pass a Manager authorized for this workspace for GPS."""
     engine = _engine(client)
     manager = manager or client
@@ -184,7 +184,7 @@ def month(client, workspace, when, *, manager=None, equipment_stores=12, work_or
     assert equipment_stores <= len(directory)
     cycle, eq, expected = _equipment(workspace, names, directory[:equipment_stores], last)
     orders, statuses = _orders(workspace, directory, last, work_orders)
-    gps, visits = _gps(directory, first, last, gps_trips)
+    gps, visits = gps_source(directory, first, last, gps_trips)
     base = f"/api/workspaces/{workspace}/"
     headers = {"Content-Type": "application/octet-stream"}
     times = {}

@@ -73,6 +73,46 @@ The comparison scans the same generated Excel data in one process, alternating t
 
 The underlying match scores and recommendations were identical on both sheets before applying the separate React identity and team guard. Working with a 500-store workbook still warrants an explicit in-progress state. A saved and reviewed format can reduce the manager's manual selections.
 
+## Larger January 2029 files on the national closing state
+
+A separate [volume control](../scripts/enterprise/volume.py) replayed a heavier month in a fresh copy of the national database. The first attempt stopped after import when the test timer tried to measure a JSON request as a binary attachment. The corrected run began again on a second clean copy. Only the second run is reported here. Keep these counts separate from both the monthly national ledger and the mixed peak trial.
+
+ASM 30 began with 24 monthly equipment snapshots, 1,154 tracked work orders and 2,880 GPS events. Its January equipment file sampled 500 of 530 stores. Of 1,000 distinct equipment orders, 429 were closed, 285 were open and 286 were excluded. The application identified the duplicate source row and returned the original receipt on repeat confirmation. All 1,061 new work orders and all 1,154 previously tracked IDs now absent from the file matched their expected statuses across ten register pages. The repeated ticket confirmation returned 400. The prior statuses were compared to a read of the database taken before upload.
+
+The GPS CSV used 13 assigned technicians with separate vehicles. Each made two stops per working day for 20 weekdays. There were 416 distinct stores, 104 return visits, 416 visits meeting the ten-minute rule and 104 short visits. The overview matched all 520 visits, 19,448 minutes at stores, 31,200 travel minutes and 10,920 fictional miles. The application retained 1,040 events, identified one duplicate and one invalid coordinate, and recognized the repeated file. Times use Eastern source clocks. The miles are synthetic inputs. The visit counts do not establish service completion.
+
+**The regional summary correctly weighted the two available sources.** A second ASM provided a smaller, higher-completion sample for the same date. The RSM saw five areas missing, two sources, no conflicts and no duplicate orders. A simple mean of the two percentages would have overstated completion by roughly 10.65 percentage points.
+
+| January 31, 2029 | Closed | Eligible | Outstanding | Completion |
+|---|---:|---:|---:|---:|
+| ASM 30 | 429 | 714 | 285 | 60.08% |
+| ASM 29 | 108 | 120 | 12 | 90.00% |
+| RSM 04 reporting areas only | 537 | 834 | 297 | 64.39% |
+
+### Single-worker timings
+
+The following are individual elapsed seconds, rounded to three decimals, measured around the in-process HTTP call. File construction and later decoding are excluded from each cell.
+
+| Primary file | Input bytes | Preview | Confirm | Repeat check | Excel export | PDF export |
+|---|---:|---:|---:|---:|---:|---:|
+| Equipment | 43,220 | 0.724 | 1.142 | 0.638 | 2.050 | 5.002 |
+| Work orders | 46,106 | 3.007 | 5.954 | 2.025 | 6.847 | 13.185 |
+| GPS | 57,703 | 0.604 | 0.772 | 0.376 | 2.590 | 11.001 |
+
+The six exports plus decoding and checks took 62.28 seconds together. Checks covered Excel row counts, identifiers in equipment and work-order files, GPS response counts and a representative GPS store in both formats. The regional equipment API returned in 0.154 seconds. The ticket register pages took 0.170–0.360 seconds each. Larger ticket and GPS documents warrant visible progress while generating.
+
+One worker used three authenticated sessions in sequence. The 33 measured requests included 32 successes and the expected stale ticket rejection. Sampled process resident memory peaked at 291 MiB and host memory available stayed at or above 3,024 MiB. Database size increased from 162 to 165 MiB. At most two connections were sampled including the monitor, with no observed lock waiters. These are single observations on a shared desktop with small compressed files. They provide no estimate of the maximum upload size or capacity under simultaneous load.
+
+### Repeat this larger month
+
+Use a clean shell and the private lab directory in `ROOT` with the default, quiescent full national closing database copied to `nationalmature`. As in the [mixed trial](enterprise-peak.md), each run needs an unused clone name. The workload samples resources every quarter second and before each request. It stops further calls when available memory falls below 2,304 MiB or a shared lab resource limit is reached. The runner clears external configuration and requires a private socket, a test instance and normal assertions.
+
+```sh
+python3 -c 'from scripts.enterprise import lab; import sys; lab.configure(sys.argv[1], "nationalmature")' "$ROOT" &&
+createdb -h "$ROOT" -p 5432 -T nationalmature nationalvolume2 &&
+python3 -m scripts.enterprise.volume "$ROOT" --database nationalvolume2
+```
+
 ## Regression coverage
 
 Across these incremental checks, **110 distinct tests passed** and two private GPS cases were skipped. The analytics, GPS and work-order selection passed 91 cases including the synthetic scale run and the two-part Excel check of 125,001 IDs. The other 19 distinct cases were six new controls, five import safety regressions and eight directory checks. Repeated cases are counted once. These totals may overlap other project suites.
