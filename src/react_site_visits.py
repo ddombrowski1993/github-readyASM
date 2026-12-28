@@ -69,9 +69,10 @@ def annual_metrics(session, today):
     metrics = dict(session.execute(text("""
         select
             (select count(*) from stores where active is true) as active_stores,
-            (select count(distinct store_id) from site_visits where status = 'Completed'
-                and visit_date between :year_start and :year_end) as visited,
-            (select count(*) from site_visits where status = 'Planned' and scheduled_date >= :today) as planned_future
+            count(distinct sv.store_id) filter (where sv.status = 'Completed'
+                and sv.visit_date between :year_start and :year_end) as visited,
+            count(*) filter (where sv.status = 'Planned' and sv.scheduled_date >= :today) as planned_future
+        from site_visits sv join stores s on s.id=sv.store_id and s.active is true
     """), bounds).mappings().one())
     metrics["remaining"] = max(metrics["active_stores"] - metrics["visited"], 0)
     metrics["needed_per_week"] = f"{visits_needed_per_week(metrics['remaining'], today, bounds['year_end']):.1f}"

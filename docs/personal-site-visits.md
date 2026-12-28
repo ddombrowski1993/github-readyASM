@@ -4,6 +4,8 @@ Open **Additional Tools → Site Visits** in the workspace that owns the stores.
 
 **Plan Visits** opens first for annual planning. **Plan My Route** is the second option. **Annual tools** contains Year plan, Complete visit, Visit list and Managed areas for authorized users.
 
+**Year plan** measures coverage of the active stores in this workspace. Two completed visits to one active store this year count once toward coverage. If that store closes or transfers out, its visits remain in the original workspace’s history and no longer reduce the number of active stores left to visit. **Planned future** counts upcoming appointments at active stores. Use **Visit list** to review earlier records.
+
 For group selection, unfinished store lists, personal route defaults and quick check-ins from the dashboard, see [Using Field Planner each day](everyday-field-planner.md) and [video 46](../prototype/public/training/46.mp4).
 
 ## Plan a route

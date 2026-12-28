@@ -43,6 +43,36 @@ def login(client, user):
     assert client.post("/api/login", json=dict(identifier=user, password="test-password")).is_success
 
 
+def test_annual_coverage_follows_active_stores_without_erasing_history(personal, monkeypatch):
+    from datetime import date
+
+    class LeapDay(date):
+        @classmethod
+        def today(cls):
+            return date(2028, 2, 29)
+
+    monkeypatch.setattr("src.react_api.date", LeapDay)
+    with personal.begin() as db:
+        db.exec_driver_sql("""
+            insert into fp_member.site_visits
+                (store_id,status,visit_date,scheduled_date,visit_type,created_at,updated_at)
+            values (5,'Completed','2028-02-29','2028-02-29','Site Visit',now(),now()),
+                   (5,'Planned',null,'2028-03-01','Site Visit',now(),now())
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client, "member")
+        for active in (False, True):
+            with personal.begin() as db:
+                db.execute(text("update fp_member.stores set active=:active where id=5"), {"active":active})
+            metrics = client.get(BASE + "year").json()["metrics"]
+            assert metrics["remaining"] == client.get(BASE + "plan").json()["total"] == 5
+            assert metrics["visited"] == metrics["planned_future"] == int(active)
+            assert metrics["active_stores"] == 5 + int(active)
+            archive = client.get(BASE + "history", params={"scope":"workspace", "store":"505",
+                                                          "from":LeapDay.today(), "to":LeapDay.today()})
+            assert archive.json()["metrics"]["total"] == 1
+
+
 def test_personal_route(personal, monkeypatch):
     with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         login(client, "member")
