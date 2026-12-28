@@ -78,7 +78,7 @@ function Studio({initial,library,api,back,duplicate,entry}){
             const names=form.grants.filter(g=>g.rights.includes(k)).map(g=>(form.people.find(p=>p.id===g.user_id)?.name||'Previous recipient')+(g.regional?' (region)':''))
             return names.length?<p key={k}>{label} · {names.join(', ')}</p>:null
           })}
-          {form.approved&&<p>All users can copy the template, including scoring keys.</p>}
+          {form.approved&&<p>Form creators can copy these published questions. Grading keys require separate permission.</p>}
           <input aria-label="Version notes" placeholder="What changed? (optional)" maxLength={500} value={summary} onChange={e=>note(e.target.value)}/>
           <div className="fa-row"><button onClick={()=>confirm(false)}>Cancel</button><button disabled={busy} className="primary" onClick={()=>action('publish',{summary},'Assign & Share')}>Publish version {form.version+1}</button></div>
         </div>}
@@ -88,7 +88,7 @@ function Studio({initial,library,api,back,duplicate,entry}){
           <div className="fa-row">
             <button onClick={()=>run(()=>duplicate(doc))}>Duplicate</button>
             <button onClick={()=>action('template',{template:!form.template})}>{form.template?'Remove from templates':'Save as template'}</button>
-            {form.template&&library.admin&&<button onClick={()=>{if(form.approved||window.confirm('Allow everyone to copy this version and its answer keys?'))action('template',{template:true,approved:!form.approved})}}>{form.approved?'Withdraw approval':'Approve for organization'}</button>}
+            {form.template&&library.admin&&<button onClick={()=>{if(form.approved||window.confirm('Allow all form creators to copy the published questions without grading keys?'))action('template',{template:true,approved:!form.approved})}}>{form.approved?'Withdraw approval':'Approve for organization'}</button>}
             {!!form.version&&<button onClick={()=>action('state',{state:published?'close':'reopen'})}>{published?'Close submissions':'Reopen'}</button>}
             <button onClick={()=>{if(window.confirm('Archive this form and stop submissions?'))action('state',{state:'archive'})}}>Archive</button>
           </div></details>}

@@ -445,7 +445,8 @@ def evaluate(doc, data, complete=False, grades=None):
     score = dict(earned=0, available=0, percent=None, passed=None, pending=[], feedback={})
     result = dict(answers=answers, notes={}, applicable=[], flags=flags, score=score, attachments=[])
     weighted, weights, jump = 0, 0, None
-    hit = lambda r: bool(r) and matches(r, answers, active)
+    def hit(r):
+        return bool(r) and matches(r, answers, active)
     try:
         check(type(data) is dict and type(data.get("answers", {})) is dict and
               type(data.get("notes", {})) is dict, "Check your answers.")

@@ -135,3 +135,31 @@ def test_transfer_cannot_duplicate_responsibility(clients):
     task = next(row for row in jobs if 'member' in row['respondent'])
     call(manager,'transfer',409,form=f,id=task['id'],user_id=2)
     assert call(manager,'responsibilities',form=f)['total']==2
+
+
+def test_private_technician_team_survey(clients):
+    owner, admin, peer, manager = (clients(u) for u in ('member','admin','outside','manager'))
+    add_person(admin,1,'first')
+    add_person(admin,2,'second')
+    f=create(owner)
+    plan=issue(owner,f,dict(mode='person',people=[-1,-2]))
+    assert plan['expected']==plan['added']==2
+    for label in ('first','second'):
+        c=clients()
+        c.headers['x-forms-portal']='1'
+        call(c,'portal',login=label,password='personal-fiction-test')
+        task,=call(c,'library')['jobs']
+        session=call(c,'start',form=f,assignment=task['id'])
+        assert len(session['doc']['sections'][0]['questions'])==5
+        receipt=call(c,'submit',form=f,assignment=task['id'],id=session['id'],
+                     revision=0,requestId='done',data=ANS)
+        call(c,'results',403,form=f)
+        assert not call(c,'library')['jobs']
+        assert call(c,'library',completed=True)['jobs'][0]['id']==task['id']
+    assert call(owner,'results',form=f)['totals']['completed']==2
+    for viewer in (manager,peer,admin):
+        call(viewer,'results',403,form=f)
+    call(owner,'grant',form=f,people=[2],rights=['review'])
+    assert call(manager,'results',form=f,id=receipt['id'])['id']==receipt['id']
+    call(manager,'results',403,form=f,export='xlsx')
+    call(peer,'results',403,form=f,id=receipt['id'])

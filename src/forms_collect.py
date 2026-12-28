@@ -54,21 +54,21 @@ def issue_link(db, f, d, external, origin):
     return dict(token=token,id=key,url=origin+'/#collect='+token)
 
 
-def link_for(db, token):
+def link_for(db, token, lock=True):
     return one(db, """select l.* from public.fa_links l cross join public.fa_settings s
         where digest=:d and active and (expires is null or expires>now()) and
-        (audience!='anyone' or s.external) for share of l,s""", d=digest(_string(token,100)))
+        (audience!='anyone' or s.external)""" + (" for share of l,s" if lock else ""), d=digest(_string(token,100)))
 
 
 def version(db, form, v):
     return one(db,'select doc from public.fa_versions where form_id=:f and version=:v',f=form,v=v)['doc']
 
 
-def evidence(db, r, file, name):
+def evidence(db, r, file, name, *, documents):
     require(len(file) and len(file)<=5*1024**2,'Choose a file up to 5 MB.',413)
     n = db.scalar(text('select count(*) from public.fa_files where response_id=:id'),dict(id=r['id']))
     require(n<60,'This response has reached its attachment limit.',422)
-    if file.startswith(b'%PDF-') and b'%%EOF' in file[-1024:]:
+    if documents and file.startswith(b'%PDF-') and b'%%EOF' in file[-1024:]:
         mime = 'application/pdf'
         suffix = '.pdf'
     else:
@@ -220,7 +220,10 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
             data={k:r['data'].get(k,{}) for k in ('answers','notes')},identity=r['identity'],settings=dict(opts,edit=bool(opts.get('edit') and not doc.get('maxAttempts') and not doc.get('timeLimit'))),
             lesson=doc.get('lesson') if user and user_id>0 and not link else None, guest=not user, tracking=bool(link and link['recipient']),edit=submitted,store=job and job['store'])
     if action=='upload':
-        return evidence(db,r,file,d['name'])
+        kinds={field['type'] for s in doc['sections'] for q in s['questions']
+               for field in (q['fields'] if q['type']=='repeat' else [q])}
+        require(kinds.intersection({'photo','file'}),'This form does not accept uploads.',422)
+        return evidence(db,r,file,d['name'],documents='file' in kinds)
     require(d.get('revision')==r['revision'],'This response changed elsewhere. Reopen before continuing.',409)
     request_id = _string(d['requestId'],100)
     require(request_id and action in ('save','submit'))

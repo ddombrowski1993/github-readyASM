@@ -12,7 +12,7 @@ from src import hybrid_modules as modules
 from src import forms_access as access
 from src import forms_collect as collection
 from src.forms_access import one, rows, require, uid, RIGHTS
-from src.forms_engine import evaluate, validate
+from src.forms_engine import evaluate, validate, public_doc
 from src.react_api import ApiError, require_origin, limit_auth_attempts, json_payload, safe_json
 from src.react_turnover import _string, _schema, _record, DETAIL, _download, _uuid
 from src.turnover_templates import get_template
@@ -76,7 +76,7 @@ def scope(db, a, enabled, f):
         return RIGHTS,None
     grants=rows(db,'select * from public.fa_grants where form_id=:f and user_id=:i',f=f['id'],i=a['id'])
     rights=set(grants[0]['rights']) if grants else set()
-    if f['approved'] and f['template'] and f['status']=='published':
+    if f['approved'] and f['template'] and f['status']=='published' and a['creator']:
         rights.add('copy')
     areas=None
     if grants and grants[0]['regional']:
@@ -101,10 +101,14 @@ def details(db,f,a,enabled,rights,areas,d):
             for item in info['history']:
                 item.pop('responses')
     elif 'copy' in rights and f['version']:
-        info['doc']=collection.version(db,fid,f['version'])
+        original=collection.version(db,fid,f['version'])
+        explicit_copy=db.scalar(text("select 'copy'=any(rights) from public.fa_grants where form_id=:f and user_id=:i"),
+                                dict(f=fid,i=a['id']))
+        # Organization-wide discovery never distributes an answer key.
+        info['doc']=original if explicit_copy else public_doc(original)
     if 'assign' in rights or info['owned']:
         info['people']=audience(access.people(db,a,enabled),enabled)
-        info['grants']=rows(db,"select user_id,rights,regional from public.fa_grants where form_id=:f",f=fid)
+        info['grants']=[] if not info['owned'] else rows(db,"select user_id,rights,regional from public.fa_grants where form_id=:f",f=fid)
     if info['owned']:
         info['links']=rows(db,"""select l.id,audience,l.version,recipient,expires,active,settings,
             (select count(*) from public.fa_responses r where r.link_id=l.id and status='submitted') as completed
@@ -130,8 +134,8 @@ def library(db,a,enabled,d,external):
          and (r.data->'flags'!='[]'::jsonb or r.data->'score'->'pending'!='[]'::jsonb)) end flagged
         from public.fa_forms f left join public.fa_grants g on f.id=g.form_id and g.user_id=:i
         left join public.fa_versions v on f.id=v.form_id and v.version=f.version
-        where f.owner=:i or g.user_id is not null or (f.approved and f.template and f.status='published')
-        order by f.updated_at desc""",i=i)
+        where f.owner=:i or g.user_id is not null or (:creator and f.approved and f.template and f.status='published')
+        order by f.updated_at desc""",i=i,creator=a['creator'])
     if a['role'] not in ('Admin','Manager') or not enabled[modules.MANAGER]:
         items=[item for item in items if not item['regional']]
     for item in items:
@@ -176,7 +180,7 @@ def dispatch(req,db,d,action,file):
         db.execute(text('delete from public.fa_sessions where digest=:d'),
                    dict(d=access.digest(req.cookies.get(access.COOKIE,''))))
         return {'ok':True}
-    link=collection.link_for(db,d['token']) if d.get('token') and action in ('start','save','submit','upload') else None
+    link=collection.link_for(db,d['token'],lock=False) if d.get('token') and action in ('start','save','submit','upload') else None
     guest=link and link['audience']=='anyone'
     a=None if guest else access.actor(req,db)
     if a:
@@ -249,6 +253,10 @@ def dispatch(req,db,d,action,file):
     f=one(db,f"""select *,draft->>'title' title from public.fa_forms where id=:id {lock}""",
           id=link['form_id'] if link else d['form'])
     fid=f['id']
+    # Lock the form before the link, as revocation does. Check expiry and
+    # availability again under lock so collection and revocation serialize.
+    if link:
+        link=collection.link_for(db,d['token'])
     rights,areas=scope(db,a,enabled,f) if a else (set(),None)
     if action in ('start','save','submit','upload'):
         return collection.collect(db,f,a,rights,d,action,link,file)
@@ -289,19 +297,22 @@ def dispatch(req,db,d,action,file):
     if action in ('plan','assign','responsibilities','transfer'):
         require('assign' in rights and f['status']=='published')
         directory=access.people(db,a,enabled)
+        # Assignment managers work only with their authorized roster. The
+        # owner can also resolve old assignments after a reporting change.
+        permitted=list(directory)
         if action=='responsibilities':
             tasks=rows(db,"""select id,respondent,store,period,due,status,count(*) over() total from public.fa_assignments
-                where form_id=:f and (store ilike :s or respondent ilike :s) order by status desc,period,store,id
-                limit 25 offset :offset""",f=fid,s='%'+_string(d.get('search',''),120)+'%',offset=max(0,int(d.get('page',1))-1)*25)
+                where form_id=:f and (:owned or user_id=any(:permitted)) and (store ilike :s or respondent ilike :s) order by status desc,period,store,id
+                limit 25 offset :offset""",f=fid,owned=owned,permitted=permitted,s='%'+_string(d.get('search',''),120)+'%',offset=max(0,int(d.get('page',1))-1)*25)
             return dict(rows=tasks,total=tasks[0]['total'] if tasks else 0)
         if action=='transfer':
             p=directory[int(d['user_id'])]
             require(db.execute(text("""update public.fa_assignments set user_id=:u,respondent=:n,
                 responsibility=case when left(responsibility,1)='P' then concat('P',cast(:u as text),'/',store)
                 else responsibility end
-                where form_id=:f and id=:j and status='open' and not exists
+                where form_id=:f and id=:j and (:owned or user_id=any(:permitted)) and status='open' and not exists
                 (select 1 from public.fa_responses where assignment_id=:j)"""),
-                dict(f=fid,j=d['id'],u=p['id'],n=p['name'])).rowcount,'Only unstarted assignments can move.',409)
+                dict(f=fid,j=d['id'],u=p['id'],n=p['name'],owned=owned,permitted=permitted)).rowcount,'Only unstarted assignments can move.',409)
             return {'ok':True}
         return access.assignments(db,f,directory,d,enabled,action=='assign',actor=a)
     if action=='grant':
@@ -327,6 +338,8 @@ def dispatch(req,db,d,action,file):
         if action=='qr':
             require(collection.link_for(db,d['token'])['form_id']==fid)
             return collection.qr(req.app.state.origin+'/#collect='+d['token'])
+        if d.get('audience')=='anyone':
+            external=db.scalar(text('select external from public.fa_settings for share'))
         return collection.issue_link(db,f,d,external,req.app.state.origin)
     if action=='template':
         require(owned)
@@ -412,7 +425,7 @@ async def endpoint(req):
             file=bytes(file)
         else:
             data=await json_payload(req,limit=4*1024**2 if action in ('draft','create','preview') else 1024**2)
-        if action in ('start','submit','save') and data.get('token') or action=='portal':
+        if (action in ('start','submit','save') and data.get('token')) or action=='portal':
             cap={'submit':20,'portal':20,'start':40}.get(action,180)
             limit_auth_attempts(req.app.state,'collect-'+action,req.client.host if req.client else '',cap,cap*50)
     else:

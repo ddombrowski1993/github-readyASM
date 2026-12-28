@@ -190,3 +190,72 @@ def test_private_session_replacement_and_capped_timer(clients, api_environment):
     assert [d["id"] for d in call(owner, "library")["drafts"]] == [second["id"]]
     expire()
     call(owner, "start", 409, form=f, restart=True)
+
+
+def test_published_copy_is_independent_and_automatic_discovery_omits_keys(clients):
+    admin, manager, member, outside = (clients(person) for person in ("admin","manager","member","outside"))
+    source = deepcopy(DOC)
+    source['sections'][0]['questions'].append(dict(id='quiz',type='choice',text='Type',points=1,correct=['a'],
+        feedback='Private note',options=[dict(id='a',label='Select A'),dict(id='b',label='Select B')]))
+    fid = create(admin, source)
+    call(admin,'template', form=fid, template=True, approved=True)
+    assert any(item['approved'] and item['id']==fid for item in call(outside,'library')['items'])
+    template = call(outside,'open',form=fid)['doc']
+    assert 'correct' not in json.dumps(template) and 'Private note' not in json.dumps(template)
+    own = create(outside,dict(template,title='My own check'))
+    assert call(outside,'open',form=own)['title']=='My own check'
+    assert call(admin,'open',form=fid)['doc']==source
+    call(admin,'grant',form=fid,people=[3],rights=['copy'])
+    assert call(member,'open',form=fid)['doc']==source
+    call(admin,'grant',form=fid,people=[2],rights=['assign'])
+    plan = dict(form=fid,mode='person',people=[3,4])
+    call(admin,'assign',**plan,proof=call(admin,'plan',**plan)['proof'])
+    assert call(manager,'open',form=fid)['grants']==[]
+    assert call(manager,'responsibilities',form=fid)['total']==1
+    task=call(outside,'library')['jobs'][0]
+    call(manager,'transfer',409,form=fid,id=task['id'],user_id=2)
+    call(member,'start',404,form=fid,assignment=task['id'])
+    call(admin,'template', form=fid, template=True, approved=False)
+    call(outside,'open',403,form=fid)
+    assert call(outside,'open',form=own)['title']=='My own check'
+    ctx = dict(token=guest_link(admin, admin, fid)['token'],**GUEST)
+    guest=clients()
+    r=call(guest,'start',**ctx)
+    header={'X-Form-Data':quote(json.dumps(dict(ctx,id=r['id'],name='attachment.pdf')))}
+    assert guest.post(P+'upload',content=b'%PDF-\n%%EOF',headers=header).status_code==422
+
+
+def test_external_nested_quiz_and_repeating_equipment_through_results(clients):
+    from openpyxl import load_workbook
+    from test_forms_engine import form, question, when
+    owner, admin, guest = clients("member"), clients("admin"), clients()
+    document = form(question(0), *(question(i, when=when(i-1)) for i in range(1,6)),
+                    dict(id="count",type="quantity",text="Number of units",when=when(5),required=True),
+                    dict(id="items",type="repeat",countFrom="count",text="Unit",fields=[
+                        dict(id="serial",type="text",required=True,text="Serial number")]))
+    document.update(release=True, category="Quiz or Test")
+    fid = create(owner, document)
+    token = guest_link(owner,admin,fid,multiple=True)["token"]
+    ctx = dict(GUEST, token=token)
+    trial = call(guest,"start",**ctx)
+    assert "correct" not in json.dumps(trial)
+    answers = {str(i):"y" for i in range(6)}
+    answers.update(count=4,items=[dict(id=f"row{i}",answers={"serial":f"Unit-{i}"}) for i in range(4)])
+    call(guest,"submit",422,**ctx,id=trial["id"],requestId="missing-unit",revision=0,
+         data={"answers":dict(answers,items=answers["items"][:3])})
+    receipt=call(guest,"submit",**ctx,id=trial["id"],requestId="complete",revision=0,data={"answers":answers})
+    assert receipt["score"]["available"]==6 and receipt["score"]["percent"]==100
+    retry = call(guest,"start",**ctx)
+    assert retry["attempt"]==2
+    answers["0"]="n"
+    other=call(guest,"submit",**ctx,id=retry["id"],requestId="no",revision=0,data={"answers":answers})
+    assert other["score"]["available"]==1 and other["score"]["percent"]==0
+    records=call(owner,"results",form=fid)
+    assert records["totals"]["submissions"]==2 and records["totals"]["assigned"]==0
+    assert [chart["applicable"] for chart in records["charts"][:6]]==[2,1,1,1,1,1]
+    assert "Unit-3" not in json.dumps(call(owner,"results",form=fid,id=retry["id"]))
+    book=load_workbook(BytesIO(call(owner,"results",form=fid,export="xlsx")))
+    values = [value for page in book for row in page.values for value in row]
+    for i in range(4):
+        assert values.count(f"Unit-{i}")==1
+    assert call(owner,"results",form=fid,id=trial["id"],export="pdf").startswith(b"%PDF")
