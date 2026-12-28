@@ -14100,6 +14100,12 @@ def test_responsive_workspace_pages(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "react_navigation.cjs", timeout=720)
 
 
+@pytest.mark.skipif(not (os.getenv("FIELD_PLANNER_BROWSER_DIST") and os.getenv("FILM_CHROME")),
+                    reason="Requires the built frontend and a Chromium browser with H.264 playback")
+def test_public_showcase_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "public_showcase.cjs")
+
+
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_profile_security_browser(api_environment, monkeypatch):
     with api_environment.begin() as connection:

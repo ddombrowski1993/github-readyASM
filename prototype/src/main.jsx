@@ -13,6 +13,7 @@ import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { MapWorkspace, PreferenceOwner, remember } from './preferences'
 import './styles.css'
+import Showcase from './Showcase'
 
 // Keep specialist tools out of the login and dashboard bundle.
 function workflow(name) {
@@ -128,6 +129,7 @@ function Login({ enter, startupError }) {
     <section className="login-intro">
       <Brand />
       <h1>Plan the work.<br />See the progress.</h1>
+      <Showcase />
     </section>
     <section className="login-body">{mode !== 'sign-in' ? <Suspense fallback={<p role="status">Loading account form…</p>}>
       {mode === 'register' ? <RegisterAccount enter={enter} onBack={backToSignIn} /> : <RecoverAccount onBack={backToSignIn} />}
