@@ -9,11 +9,15 @@ COLUMNS = {
                               route_id="int4", previous="jsonb", request_id="uuid", visit_version="timestamp"),
 }
 
+# Writes omit these fields and rely on the workspace to populate them.
+GENERATED = {"personal_routes": {"id", "version", "updated_at"}, "personal_places": {"id"}}
+
 
 def ready(connection, schema):
     # Resolve only objects in the selected workspace, even if the search path has a fallback.
     rows = connection.execute(text("""
         select c.relname, jsonb_object_agg(a.attname, t.typname) as fields,
+               array_agg(a.attname) filter (where a.atthasdef or a.attidentity <> '') as generated,
                has_table_privilege(c.oid,'SELECT') and has_table_privilege(c.oid,'INSERT')
                and has_table_privilege(c.oid,'UPDATE') and has_table_privilege(c.oid,'DELETE') as writable,
                (select array_agg(pg_get_constraintdef(k.oid)) from pg_constraint k
@@ -29,6 +33,8 @@ def ready(connection, schema):
     for name, columns in COLUMNS.items():
         row = tables.get(name)
         if not row or not row.writable or not columns.items() <= row.fields.items():
+            return False
+        if not GENERATED.get(name, set()).issubset(row.generated or ()):
             return False
         keys = set(row.constraints or [])
         if name == "personal_checkins":
