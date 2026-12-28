@@ -1,0 +1,103 @@
+"""Rejected directory imports must not alter assignments or people."""
+import pytest
+from starlette.testclient import TestClient
+
+from test_react_api_postgres import api_environment, private_postgres, react_test_url
+from test_personal_visits import ORIGIN, login
+from src.react_api import create_app
+
+
+@pytest.fixture
+def directory(api_environment):
+    with api_environment.begin() as db:
+        db.exec_driver_sql("""
+            set local search_path=fp_member;
+            update stores set store_number='45574', latitude=41, longitude=-81 where id=1;
+            update employees set employee_number='T1', home_latitude=41.2, home_longitude=-80.5 where id=1;
+            insert into employees(full_name,employee_number,role,active,created_at,updated_at)
+            values ('Pat Jones','P1','PMT',true,now(),now()), ('Pat Jones','P2','PMT',true,now(),now()),
+                   ('Former Tech','T9','PMT',false,now(),now()),('Cal Tech','C1','Calibration',true,now(),now())
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin":ORIGIN}) as client:
+        login(client,'member')
+        def apply(kind, data):
+            url = f'/api/workspaces/3/{kind}-import/'
+            args = dict(headers={'Content-Type':'application/octet-stream'},content=data.encode())
+            response = client.post(url+'preview',params={'name':'directory.csv'},**args)
+            assert response.is_success, response.text
+            return client.post(url+'apply',params={'name':'directory.csv','mode':'overwrite',
+                                                    'fingerprint':response.json()['fingerprint']},**args)
+        yield api_environment, apply
+
+
+def test_import_store_assignment_requires_one_eligible_employee(directory):
+    engine, apply = directory
+    header = "Store Number,City,Assigned PMT\n"
+    results = [apply("store", header+"45575,Example,Field Technician\n45574,Town,"+name+"\n")
+               for name in ("Pat Jones","Former Tech","Cal Tech")]
+    with engine.connect() as db:
+        stores = db.exec_driver_sql("select store_number,assigned_pmt_employee_id from fp_member.stores order by id").all()
+    assert stores == [("45574",1)]
+    assert all(r.status_code in (400,409) and "PMT" in r.text for r in results)
+    assert apply("store",header+"45574,Town,Second PMT\n").is_success
+    with engine.connect() as db:
+        assert db.exec_driver_sql("select assigned_pmt_employee_id from fp_member.stores where id=1").scalar_one()==2
+
+
+def test_import_same_names_retain_distinct_numbers_and_history(directory):
+    engine, apply = directory
+    header = "Employee Name,Employee Number,Role,Phone\n"
+    result = apply("employee", header+"Sam Miller,S1,PMT,111\nSam Miller,S2,PMT,222\n")
+    assert result.is_success, result.text
+    with engine.connect() as db:
+        rows = db.exec_driver_sql("select employee_number,phone from fp_member.employees where full_name='Sam Miller' order by employee_number").all()
+    assert rows == [("S1","111"),("S2","222")]
+    assert apply("employee",header+"Sam Miller,S1,PMT,111\nSam Miller,S2,PMT,333\n").is_success
+    assert apply("employee",header+"Pat Jones,,PMT,444\n").status_code in (400,409)
+    with engine.connect() as db:
+        assert db.exec_driver_sql("select employee_number,phone from fp_member.employees where full_name='Sam Miller' order by employee_number").all()==[("S1","111"),("S2","333")]
+        assert db.exec_driver_sql("select count(phone) from fp_member.employees where full_name='Pat Jones'").scalar_one()==0
+
+
+def test_import_out_of_range_coordinate_does_not_overwrite(directory):
+    engine, apply = directory
+    store = apply("store", "Store Number,Latitude,Longitude\n45574,92,-81\n")
+    employee = apply("employee", "Employee Name,Employee Number,Home Latitude,Home Longitude\nField Technician,T1,42,193\n")
+    with engine.connect() as db:
+        gps = db.exec_driver_sql("select latitude,longitude from fp_member.stores where id=1").one()
+        home = db.exec_driver_sql("select home_latitude,home_longitude from fp_member.employees where id=1").one()
+    assert (gps,home)==((41,-81),(41.2,-80.5))
+    assert store.status_code==employee.status_code==400
+
+
+def test_conflicting_number_and_email_cannot_merge_existing_staff(directory):
+    engine, apply = directory
+    with engine.begin() as db:
+        db.exec_driver_sql("update fp_member.employees set email='tech@example.test' where id=1")
+    header = "Employee Name,Employee Number,Email,Phone\n"
+    for number in ("P2", "P3"):
+        result = apply("employee", header + f"Pat Jones,{number},TECH@example.test,444\n")
+        assert result.status_code == 400 and "email" in result.text
+    with engine.connect() as db:
+        assert db.exec_driver_sql("select employee_number,email from fp_member.employees where id=1").one() == (
+            "T1", "tech@example.test")
+        assert db.exec_driver_sql("select count(phone) from fp_member.employees where full_name='Pat Jones'").scalar_one() == 0
+
+
+def test_distinct_email_only_employee_imports_preserve_contacts():
+    import pandas as pd
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+    from src.imports import import_employees
+    from src.models import Employee
+
+    engine = create_engine("sqlite://")
+    Employee.__table__.create(engine)
+    data = pd.DataFrame([dict(full_name="Jo Smith", email=user+"@example.test", phone=phone)
+                         for user, phone in [("a", "111"), ("b", "222")]])
+    with Session(engine) as session:
+        for _ in range(2):
+            import_employees(data, update_mode="overwrite", workspace_session=session)
+            session.flush()
+        rows = session.execute(select(Employee.email, Employee.phone).order_by(Employee.email)).all()
+        assert rows == [("a@example.test", "111"), ("b@example.test", "222")]

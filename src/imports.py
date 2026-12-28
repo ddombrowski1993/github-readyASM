@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.database import log_action, session_scope
 from src.geocoding import geocode_address, reverse_geocode_coordinates
@@ -311,6 +311,12 @@ def to_float(value):
         return None
 
 
+def validate_import_location(latitude, longitude, row_number):
+    for value, limit, label in ((latitude, 90, "latitude"), (longitude, 180, "longitude")):
+        if value is not None and not -limit <= value <= limit:
+            raise ValueError(f"Row {row_number}: correct the {label}. It must be between {-limit} and {limit}.")
+
+
 def to_int(value):
     try:
         return int(float(value)) if value not in ("", None) else None
@@ -454,16 +460,17 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
             for team in session.scalars(select(Team)).all()
             if team.team_name
         }
-        employee_cache = {
-            employee.full_name.strip().lower(): employee
-            for employee in session.scalars(select(Employee)).all()
-            if employee.full_name
-        }
-        employee_key_cache = {
-            person_match_key(employee.full_name): employee
-            for employee in session.scalars(select(Employee)).all()
-            if employee.full_name and person_match_key(employee.full_name)
-        }
+        employee_cache, employee_key_cache = {}, {}
+
+        def cache_employee(employee):
+            if employee.full_name:
+                employee_cache.setdefault(employee.full_name.strip().lower(), []).append(employee)
+                key = person_match_key(employee.full_name)
+                if key:
+                    employee_key_cache.setdefault(key, []).append(employee)
+
+        for employee in session.scalars(select(Employee)):
+            cache_employee(employee)
 
         def get_team_cached(name, team_type):
             clean_name = str(name or "").strip()
@@ -483,15 +490,25 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
             team_cache[key] = team
             return team
 
-        def find_employee_cached(name):
-            clean_name = first_value({"name": name}, "name")
+        def find_employee_cached(clean_name, role):
             if not clean_name:
                 return None
-            return employee_cache.get(clean_name.lower()) or employee_key_cache.get(person_match_key(clean_name))
+            matches = employee_cache.get(clean_name.lower()) or employee_key_cache.get(person_match_key(clean_name))
+            if not matches:
+                return None
+            if workspace_session is None:
+                return matches[-1]
+            from src.territory_assignments import employee_role_matches
+
+            eligible = [item for item in matches if item.active and employee_role_matches(item.role, role)]
+            if len(eligible) != 1:
+                raise ValueError(f"Check {role} assignment for {clean_name}. "
+                                 f"Found {len(eligible)} active matches. Choose a unique, active {role} employee.")
+            return eligible[0]
 
         def find_or_create_employee_cached(name, role):
-            employee = find_employee_cached(name)
             clean_name = first_value({"name": name}, "name")
+            employee = find_employee_cached(clean_name, role)
             if (workspace_session is not None and clean_name and not employee
                     and not create_missing_assignment_employees and not review_unmatched_sample_names):
                 raise ValueError(f"No employee matches {clean_name}. Check the assignment or enable employee creation.")
@@ -504,8 +521,7 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 employee.last_name = " ".join(parts[1:]) if len(parts) > 1 else ""
             session.add(employee)
             session.flush()
-            employee_cache[employee.full_name.strip().lower()] = employee
-            employee_key_cache[person_match_key(employee.full_name)] = employee
+            cache_employee(employee)
             summary["review"].append(f"Created missing {role} employee from store assignment: {employee.full_name}")
             return employee
 
@@ -549,6 +565,8 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 assign_if_allowed(store, "zip", first_value(row, "zip"), update_mode)
                 latitude = to_float(row.get("latitude", ""))
                 longitude = to_float(row.get("longitude", ""))
+                if workspace_session is not None:
+                    validate_import_location(latitude, longitude, idx + 2)
                 if latitude is not None and longitude is not None:
                     if should_update(store.latitude, latitude, update_mode) or should_update(store.longitude, longitude, update_mode):
                         store.latitude = latitude
@@ -656,6 +674,31 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
     return summary
 
 
+def workspace_employee_match(session, number, email, full, row_number):
+    """Fall back to a name only if the supplied identifiers do not conflict."""
+    employee = session.scalar(select(Employee).where(Employee.employee_number == number)) if number else None
+    if email:
+        matches = session.scalars(select(Employee).where(func.lower(Employee.email) == email).limit(2)).all()
+        if matches:
+            match = matches[0]
+            if (len(matches) > 1 or (employee and employee is not match)
+                    or (number and match.employee_number and match.employee_number != number)):
+                raise ValueError(f"Row {row_number}: check the employee number and email for {full}. "
+                                 "They do not identify a single employee.")
+            employee = match
+    if employee:
+        return employee
+    query = select(Employee).where(func.lower(Employee.full_name) == full.lower())
+    if number:
+        query = query.where((Employee.employee_number.is_(None)) | (Employee.employee_number == ""))
+    if email:
+        query = query.where((Employee.email.is_(None)) | (Employee.email == ""))
+    candidates = session.scalars(query.limit(2)).all()
+    if len(candidates) > 1:
+        raise ValueError(f"Row {row_number}: multiple employees match {full}. Provide a unique employee number or email.")
+    return candidates[0] if candidates else None
+
+
 def import_employees(df, update_mode="fill_missing", geocode_missing=False, default_role="",
                      *, workspace_session=None, locate=None):
     locate = locate or geocode_address
@@ -728,24 +771,30 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
             number = first_value(row, "employee_number") or None
             email = first_value(row, "email_address", "email").lower()
             dedupe_key = number or email or full.lower()
+            if workspace_session is not None:
+                dedupe_key = ("number" if number else "email" if email else "name", dedupe_key)
             duplicate_row = dedupe_key in seen_keys
             if duplicate_row:
                 summary["duplicates"] += 1
                 summary["review"].append(f"Row {idx + 2}: duplicate employee {full}; merged with first matching row/imported employee")
             else:
                 seen_keys.add(dedupe_key)
-            employee = imported_employees.get(dedupe_key)
-            if number:
-                employee = employee or session.scalar(select(Employee).where(Employee.employee_number == number))
-            if employee is None and email:
-                employee = session.scalar(select(Employee).where(Employee.email == email))
-            if employee is None:
-                employee = session.scalar(select(Employee).where(Employee.full_name == full))
+            if workspace_session is not None:
+                employee = workspace_employee_match(session, number, email, full, idx + 2)
+            else:
+                employee = imported_employees.get(dedupe_key)
+                if number:
+                    employee = employee or session.scalar(select(Employee).where(Employee.employee_number == number))
+                if employee is None and email:
+                    employee = session.scalar(select(Employee).where(Employee.email == email))
+                if employee is None:
+                    employee = session.scalar(select(Employee).where(Employee.full_name == full))
             created = employee is None
             if created:
                 employee = Employee(full_name=full)
                 session.add(employee)
-            imported_employees[dedupe_key] = employee
+            if workspace_session is None:
+                imported_employees[dedupe_key] = employee
             team = get_or_create_team(session, first_value(row, "team", "team_name"), first_value(row, "team_type") or "Other")
             assign_if_allowed(employee, "first_name", first or full.split(" ")[0], update_mode)
             assign_if_allowed(employee, "last_name", last, update_mode)
@@ -782,6 +831,8 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
             assign_if_allowed(employee, "home_zip", first_value(row, "home_zip"), update_mode)
             home_latitude = to_float(row.get("home_latitude", ""))
             home_longitude = to_float(row.get("home_longitude", ""))
+            if workspace_session is not None:
+                validate_import_location(home_latitude, home_longitude, idx + 2)
             if home_latitude is not None and home_longitude is not None:
                 if should_update(employee.home_latitude, home_latitude, update_mode) or should_update(employee.home_longitude, home_longitude, update_mode):
                     employee.home_latitude = home_latitude

@@ -13,7 +13,7 @@ Started 27 December 2026 on `field-planner-2.0`. GitHub checkpoint `checkpoint/f
 | Field workflows | Site Visits, saved routes, Field Mode, tasks, deferred work, landscaping, weather, snow and GPS | In progress |
 | Reporting | Dashboard, leadership, equipment, orders, carryover, calculations, exported bytes | In progress |
 | Compatibility | Existing and fresh schemas, repeated migrations, backup, release checks, API, legacy navigation | Restore, storage readiness, database guards and connection recovery passed |
-| Help and training | Contextual links, video controls, captions, desktop and touch | In progress |
+| Help and training | Contextual links, video controls, captions, desktop and touch | All 46 lessons passed both player layouts and catalog verification |
 
 The baseline contains 737 collected cases. Each browser test uses a local React build. PostgreSQL tests use disposable socket-only instances with isolated fixture databases. Unit fixtures also use temporary SQLite and in-memory data. No production credentials or operational databases are needed. A passing build alone is insufficient evidence of working workflows.
 
@@ -47,6 +47,18 @@ A published PMT stop and a Calibration stop appeared as seven items needing resc
 
 Call-Off & PTO and staff and store summaries omitted live stops marked Rescheduled from their shared list of upcoming work. A mixed fixture returned zero for all three views. They now each show the one affected stop, excluding a draft, cancelled work, finished work and an unrelated technician on the following day. The other workspace remained inaccessible. The dashboard, detail, directory, section tools and affected schedule regression run passed 17 cases.
 
+### R7 · Critical · Employee records merged by shared names
+
+Two CSV rows for Sam Miller with numbers S1 and S2 left only S2 in the directory. After a number lookup missed, the importer fell back to the first matching name, even when it already had a different number. A name alone could also select the first of two existing employees. The workspace importer now respects distinct numbers, rejects ambiguous names and blocks conflicting number and email matches. Email-only files also merged distinct contacts under a shared name. The same fallback rule preserves both contacts on repeated imports. Reimporting by number updates the correct person. No attempt was made to infer or rewrite previous records.
+
+### R8 · High · Store workbook selected an ineligible technician
+
+The store importer indexed each name to a single employee and did not check role or active status. Two PMTs with the same name, an inactive technician and a Calibration technician could all be selected for a PMT store. A workspace assignment now requires one eligible match using existing role aliases. Database assertions verified rollback of an earlier valid row in each rejected file, retention of the prior assignment and successful assignment to a unique active PMT.
+
+### R9 · High · Invalid coordinates saved over valid locations
+
+The workbook preview flagged invalid coordinates, but the apply path accepted latitude 92 and longitude 193. Both the store and employee workspace imports now check supplied numeric ranges before saving. The original store and employee coordinates survived both rejected imports. Blank fields still follow the existing missing-value workflow.
+
 ### R10 · Medium · ASM handoff overstated upcoming work
 
 The ownership preview tracked four scheduled records and labeled three upcoming even though one was draft, one archived and one completed. It now consults the source or destination workspace's current schedule condition for upcoming work only. All four records still contribute to the historical total and existing request fingerprint. Publishing the draft raised the count to two and invalidated the stale confirmation.
@@ -55,4 +67,4 @@ The ownership preview tracked four scheduled records and labeled three upcoming 
 
 The API refused startup with an omitted API database URL even when a generic database URL was available. SQLite, another database identity and a non-local HTTP origin were also rejected. The health response exposed the expected 12-character build identifier with a test deployment variable. A second health check succeeded after deliberately terminating the idle test connection, and the pool had no checked out connections at shutdown.
 
-All 13 ASM regression cases passed. The live public geocoding and weather smoke test used only the Seattle library address and public city names. The 100,002-row XLSX round trip passed, including the final work order identifier.
+All 13 ASM regression cases passed. The live public geocoding and weather smoke test used only the public Seattle test address and public city names. The 100,002-row XLSX round trip passed, including the final work order identifier.
