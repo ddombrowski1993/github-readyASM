@@ -32,7 +32,8 @@ async function run(browser){
   await click('Sign in')
   await p.locator('.topbar').waitFor()
   await p.waitForLoadState('networkidle')
-  await p.goto(root+'/?page=Forms%20%26%20Assessments&workspace=3')
+  await label('Find a Page or Tool').fill('Forms & Assessments')
+  await click('Forms & Assessments')
   await button('Create New').waitFor()
   await shot('workspace')
   await button('Templates').focus()
@@ -141,9 +142,13 @@ async function run(browser){
   await p.locator('.far-row').first().click()
   await p.locator('.far-answer').first().waitFor()
   await shot('record')
-  await p.context().clearCookies()
+  p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
+  const requests=[]
+  p.on('request',r=>{if(r.url().includes('/api/')) requests.push(new URL(r.url()).pathname)})
   await p.goto(root+'/#collect='+process.env.FORMS_FIXTURE_LINK)
-  await p.reload()
+
   await button('Yes').waitFor()
   assert.equal(await p.locator('.sidebar,.topbar').count(),0)
   await click('Yes')
@@ -155,6 +160,7 @@ async function run(browser){
   await click('Submit')
   await p.getByText(/100%.*Passed/).waitFor()
   await shot('quiz')
+  assert.ok(requests.every(path=>['/api/forms/start','/api/forms/save','/api/forms/submit'].includes(path)))
   assert.deepEqual(errors,[])
 }
 ;(async()=>{

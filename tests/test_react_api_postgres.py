@@ -14528,7 +14528,7 @@ def test_disabled_module_http_routes(api_environment):
             continue
         path = re.sub(r"\{\w+:int\}", "1", route.path).replace("{workspace}", "3")
         for method in route.methods - {"HEAD"}:
-            fields = dict(metric="active_stores", view="report", section="today", kind="schedule" if "/related/" in path
+            fields = dict(identifier="fictional-file", metric="active_stores", view="report", section="today", kind="schedule" if "/related/" in path
                           else "categories", operation="preview" if "/reports/" in path else
                           "scenarios" if "/map/" in path else "draft", action="preview")
             if "/site-visits/" in path:
