@@ -36,6 +36,7 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [19 · Weather Dashboard](../prototype/public/training/19.mp4) | Standard | 3:24 | 9.41 | [66](../prototype/public/training/19.vtt) | 0:00 Set the forecast scope · 0:15 Check lots for snow · 1:43 Check team coverage · 2:14 Find the risk · 2:48 Check local conditions |
 | [24 · Site Visits](../prototype/public/training/24.mp4) | Standard | 5:29 | 15.54 | [102](../prototype/public/training/24.vtt) | 0:00 Plan my route · 1:29 Rethink a route · 2:01 Map and downloads · 2:21 Visit and adjust stops · 3:11 Quick Record Visit · 3:27 Review visit history · 3:47 Annual planning and appointments · 4:28 Record the visit |
 | [47 · New Site Turnover Survey](../prototype/public/training/47.mp4) | Standard | 2:56 | 6.53 | [54](../prototype/public/training/47.vtt) | 0:00 Start at the property · 0:39 Walk the grounds · 1:04 Check outside equipment · 1:27 Pause and resume · 1:41 Check water and interior · 2:17 Review and export |
+| [48 · Forms & Assessments](../prototype/public/training/48.mp4) | Standard | 1:18 | 2.44 | [21](../prototype/public/training/48.vtt) | 0:00 Start an inspection · 0:23 Add a follow-up · 0:44 Preview the answers |
 | [28 · Landscaping Management](../prototype/public/training/28.mp4) | Standard | 1:52 | 6.85 | [36](../prototype/public/training/28.vtt) | 0:00 Find vendor coverage · 0:45 Check the map · 1:08 Correct an assignment |
 | [35 · Follow-Ups](../prototype/public/training/35.mp4) | Standard | 1:45 | 3.58 | [34](../prototype/public/training/35.vtt) | 0:00 Log the issue · 0:56 Track open items · 1:24 Verify closure |
 | [36 · Deferred Work Orders](../prototype/public/training/36.mp4) | Standard | 1:59 | 4.03 | [37](../prototype/public/training/36.vtt) | 0:00 Register a postponement · 0:49 Schedule the work · 1:26 Record the outcome |
@@ -90,6 +91,6 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 |---|---|---:|---:|---:|---|
 | [29 · My Profile and Personal Preferences](../prototype/public/training/29.mp4) | Standard | 2:28 | 5.35 | [49](../prototype/public/training/29.vtt) | 0:00 Update your account · 0:49 Manage my modules · 1:18 Adjust your display · 1:53 Choose export preferences |
 
-**47 videos** · 27 standard · 20 advanced · 2 h 9 min 43 s total · 364.62 MB of MP4 files · 197 chapters · 2,439 captions.
+**48 videos** · 28 standard · 20 advanced · 2 h 11 min 2 s total · 367.06 MB of MP4 files · 200 chapters · 2,460 captions.
 
 [Accuracy audit and production status](training-accuracy.md) · [Media verification data](training-review/media.csv) · [Recording instructions](../scripts/training/README.md)

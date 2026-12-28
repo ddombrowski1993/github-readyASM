@@ -1,0 +1,20 @@
+{
+  "id": "48",
+  "title": "Field Planner — Forms & Assessments",
+  "description": "Build a short inspection, add a follow-up and test both branches before sharing.",
+  "duration": 78.125,
+  "chapters": [
+    {
+      "title": "Start an inspection",
+      "start": 0.0
+    },
+    {
+      "title": "Add a follow-up",
+      "start": 23.208
+    },
+    {
+      "title": "Preview the answers",
+      "start": 44.917
+    }
+  ]
+}

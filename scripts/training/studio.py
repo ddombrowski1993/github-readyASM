@@ -22,8 +22,10 @@ def test_studio(api_environment, monkeypatch, private_postgres):
         """)
         conn.exec_driver_sql("update public.app_users set first_name='Lake', last_name='District' where id=4")
         number = int(os.getenv("LESSON","1"))
-        if number == 47 or os.getenv('FILM_VERIFY'):
+        if number in (47, 48) or os.getenv('FILM_VERIFY'):
             conn.execute(text(Path("database_migrations/react_turnover_v1.sql").read_text()))
+        if number == 48 or os.getenv('FILM_VERIFY'):
+            conn.execute(text(Path("database_migrations/react_forms_v1.sql").read_text()))
         if os.getenv("FIELD_PLANNER_COURSES") == "1":
             number = {12:2,13:3,14:4,15:6,16:6,17:9,42:9,43:6,44:7,45:8}.get(number,number)
             if number == 1:

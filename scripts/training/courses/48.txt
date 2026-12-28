@@ -1,0 +1,18 @@
+Forms & Assessments
+Build a short inspection, add a follow-up and test both branches before sharing.
+# Start an inspection
+intro|Let's build a quick inspection for the Lake District team.
+menu|Open Additional Tools, then choose Forms and Assessments.|reveal|~400|+b:Additional Tools|+b:Forms & Assessments
+new|Choose Create New. Start with an inspection to get a ready-made set of answers.|+b:Create New|+u:Inspection
+title|Give the form a name your team can recognize.|#l:Form title=>Entrance check
+ask|In the first question, ask whether the entrance is clear.|#l:Question text=>Is the entrance clear?
+# Add a follow-up
+branch|Beside No, select Add Follow-Up. This new question appears only if someone reports a blocked entrance.|+b:Add Follow-Up to No
+follow|Ask whether the obstruction was removed. You can keep adding follow-ups to build a deeper inspection.|#l:Question text=>Was the obstruction removed?
+tree|Choose Tree to check which answer opens each branch. The same questions are available in both views.|+b:Tree|?c:.fb-linked
+# Preview the answers
+preview|Open Preview to try the inspection without creating a real submission.|+b:Preview
+clear|Choose Yes for a clear entrance. Only one answer is required.|+c:.fr-choices button:has-text("Yes")|?c:.fr-progress
+blocked|Now change your answer to No. The follow-up appears, and the progress count adjusts.|+c:.fr-choices button:has-text("No")|?r:Was the obstruction removed?
+review|Answer the follow-up, then review the responses together. You can tap either answer to go back.|+c:.fr-field:last-child button:has-text("Yes")|+b:Review answers|?c:.fr-review
+finish|Before publishing, check who can respond and who can review results. Keep sensitive inspections restricted to authorized accounts.
