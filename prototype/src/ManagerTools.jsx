@@ -11,6 +11,12 @@ import ManagedAccountSummary from './ManagedAccountSummary'
 
 const ManagedMap = React.lazy(() => import('./ManagedMap'))
 
+const comparisonLabels = {
+  'Employees Off Today': 'Attendance events today',
+  'PMT Carryover Stores': 'PMT carryover in schedule backlog',
+  'PMT Overdue Stores': 'PMT overdue in schedule backlog',
+}
+
 const sections = {
   'Managed area breakdown': ['Active Stores', 'Brand Scheduled Today', 'Brand Completed This Week',
     'Calibration Scheduled Today', 'Calibration Completed This Week', 'Brand Delayed', 'Calibration Delayed',
@@ -66,7 +72,7 @@ function Comparison({ data, openArea, filters, update }) {
         <small>{scheduled(row) ? done(row) + ' / ' + scheduled(row) : 'No stops'}</small>
         <small>{scheduled(row) - done(row)} without completion</small>{dashboard && <small>Open workspace</small>}
       </RankRow>)}</div>}
-    <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name === 'Employees Off Today' ? 'Attendance events today' : name]))}
+    <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, comparisonLabels[name] ?? name]))}
       action={dashboard && (row => <Button onClick={() => openArea(row.id)}>Open area</Button>)} />
     <Pager page={page} setPage={value => update({ ...filters, page:value })} total={matches.length} />
   </Panel>
@@ -94,7 +100,7 @@ function StoreTrend({ manager, onExpired }) {
       onChange={event => setMonth(event.target.value)} /></label>
     {!data ? <Pending error={error} /> : <>
       {!!data.unavailable.length && <p role="alert">Excluded unavailable areas · {data.unavailable.join(', ')}</p>}
-      <p>{data.areas} areas · Each store number counts once per month across current schedules. A recorded completion covers that store for the month. Unnumbered stores remain separate.</p>
+      <p>{data.areas} areas · Earlier months use the current reporting structure and current schedules. Each store number counts once per month. One recorded completion covers that store for the month. Unnumbered stores remain separate.</p>
       {selected ? <div className="import-counts">
         <span><b>{selected.completed} / {selected.scheduled}</b>Stores with completion</span>
         <span><b>{selected.visits}</b>Scheduled visits</span>
@@ -191,11 +197,18 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
               </div>
             </section>)}
           {enabled('PMT Monthly Scheduler') && <section className="weekly-service deferred"><h3>PMT this month</h3>
-            <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> completion</div>
+            <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> of scheduled stops completed</div>
             <p>{done(t)} completed of {scheduled(t)} scheduled · {t['PMT Scheduled']} open across all dates</p>
             <p>{t['PMT Remaining This Month']} remaining this month · {t['PMT Not Completed This Month']} missed or delayed</p>
-            {enabled('Carryover & Backlog') && <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>}
+            {enabled('Carryover & Backlog') && <p>Carryover in schedule backlog · {t['PMT Carryover Stores']}<br />
+              {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue in backlog</p>}
             {enabled('View Schedule') && <Button onClick={routes('PMT', 'month')}>View monthly PMT stops</Button>}
+            <details>
+              <summary>How to read PMT counts</summary>
+              <p>Completion counts stops marked Completed out of all stops scheduled this month. Unscheduled releases are excluded.</p>
+              {enabled('Carryover & Backlog') && <p>Carryover counts backlog entries marked Carryover, Not Completed or Skipped across all cycles.
+                Review cancelled PM orders separately in the area's Carryover &amp; Backlog.</p>}
+            </details>
           </section>}
         </div>
         <details><summary>Assignment and schedule readiness</summary>

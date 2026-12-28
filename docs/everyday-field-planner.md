@@ -24,6 +24,14 @@ Select a count to review the relevant work. Use **Attention filter** to focus on
 
 A reminder is for the category and count you reviewed. A changed count reopens it. A different set of records with the same count may remain quiet until the reminder expires or the day changes. Refresh the dashboard for current totals. Reviewing a reminder never closes work.
 
+## Read PMT totals in Manager Tools
+
+In **Field operations → PMT this month**, open **How to read PMT counts**. The percentage uses completed stops divided by all stops scheduled that month. Released stores still waiting for a place on the schedule are outside this percentage.
+
+**Carryover in schedule backlog** counts entries marked Carryover, Not Completed or Skipped across all cycles. This is the count labeled **PMT Carryover Stores** in roll-up reports. Even when it is zero, the area may have cancelled PM orders awaiting action. In the area's workspace, open **Carryover & Backlog** to review those orders and their original cycles.
+
+**Monthly PMT store coverage** counts each store number once for a month, even if it had several visits. Earlier months use current reporting relationships and current schedules. Check which areas report to you before comparing periods across a reorganization.
+
 ## Check a store or employee
 
 Search for the number or name and select the matching record. Review the overview above the usual editing form. Available actions depend on your access. Store check-ins belong to you. The last workspace visit may include another person's record. Equipment counts reflect the displayed validated snapshot. GPS visits open the existing report with a store or employee filter. Check the source and reporting window before drawing conclusions.
