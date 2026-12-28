@@ -485,3 +485,44 @@ def test_released_live_revision_resumes_only_a_preexisting_eligible_draft(client
     call(member, "submit", id=r["id"], revision=1, requestId="submit", data=ANS, **ctx)
     call(member, "submit", id=r["id"], revision=1, requestId="submit", data=ANS, **ctx)
     assert call(c, "results", form=f)["totals"]["submissions"] == 1
+
+
+def test_locking_a_live_form_never_implicitly_allows_a_copy_or_reopens_it(clients):
+    c, manager, peer, admin = (clients(n) for n in ("member", "manager", "outside", "admin"))
+    f = create(c)
+    share = dict(mode="live", audience="all", category="Safety")
+    listing(c, f, "share", sharing=share)
+    call(c, "draft", form=f, revision=2, doc=dict(DOC, title="Soon"))
+    call(c, "state", form=f, state="close")
+    call(admin, "edit-policy", form=f, policyRevision=0, locked=True, editors=[], rules={"publish": [2]})
+    assert not call(admin, "policy", form=f)["allowCopy"]
+    call(manager, "publish", form=f, revision=4)
+    assert call(manager, "open", form=f)["status"] == "closed"
+    call(manager, "state", 403, form=f, state="reopen")
+    call(admin, "edit-policy", form=f, policyRevision=1, locked=True, editors=[], rules={"share": [3]})
+    call(c, "state", form=f, state="reopen")
+    call(peer, "reuse", 403, form=f, version=1)
+    assert call(peer, "start", listing="shared", form=f, version=1)["doc"]["title"] == DOC["title"]
+
+
+def test_creator_promotion_and_transfer_do_not_expand_review_authority(clients, api_environment):
+    from sqlalchemy import text
+
+    owner, manager, peer, admin = (clients(n) for n in ("member", "manager", "outside", "admin"))
+    f = create(owner)
+    listing(owner, f, "share")
+    copy = call(peer, "reuse", form=f, version=1)["id"]
+    request = propose(owner, f, scope="regional")
+    with api_environment.begin() as db:
+        db.execute(text("update app_users set account_role='Manager', manager_user_id=null where id=3"))
+    promoted = clients("member")
+    assert call(promoted, "open", form=f)["owned"]
+    assert f not in {x["id"] for x in call(manager, "catalog", section="pending")["items"]}
+    listing(manager, f, "approve", 403, request=request)
+    listing(promoted, f, "approve", 403, request=request)
+    listing(admin, f, "approve", 403, request=request)
+    listing(promoted, f, "cancel", request=request)
+    req = propose(promoted, f)
+    listing(admin, f, "approve", request=req)
+    assert call(peer, "open", form=copy)["owned"]
+    call(peer, "results", 403, form=f)

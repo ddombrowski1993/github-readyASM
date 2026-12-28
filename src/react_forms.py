@@ -821,8 +821,8 @@ def dispatch(req, db, d, action, file):
         )
         db.execute(
             text("""update public.fa_forms set revision=revision+1,version=version+1,dirty=false,
-             status='published',updated_at=now() where id=:i"""),
-            dict(i=fid),
+             status=case when status='closed' and not :reopen then status else 'published' end,updated_at=now() where id=:i"""),
+            dict(i=fid, reopen="share" in rights),
         )
         catalog.event(db, f, a, "publish", f["version"] + 1)
     else:

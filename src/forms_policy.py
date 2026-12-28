@@ -125,7 +125,12 @@ def policy(db, form, actor, enabled, request, action):
     else:
         require(action == "edit-policy")
         locked = request.get("locked")
-        allow = request.get("allowCopy", form["allow_copy"])
+        # A lock must not silently turn a live collection into a template.
+        live = any(
+            x.get("mode") == "live" for x in (form["sharing"], form["official"], proposal if pending else {})
+        )
+        default_copy = form["allow_copy"] if form["locked"] else not live
+        allow = request.get("allowCopy", default_copy)
         raw = request.get("rules", form["rules"])
         require(type(locked) is bool and type(allow) is bool, "Check the locking and copying choices.", 422)
         allow = allow or not locked
