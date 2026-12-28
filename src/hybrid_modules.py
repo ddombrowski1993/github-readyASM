@@ -14,6 +14,7 @@ ATTENDANCE = "Call-Off & PTO"
 ORDERS = "Work Order Analytics"
 GPS = "GPS Activity & Store Visits"
 MANAGER = "Manager tools"
+TURNOVER = "New Site Turnover Survey"
 REPORTS = "Report generation"
 PUBLISHED = "Published schedules"
 RECONCILE = "Schedule reconciliation"
@@ -60,6 +61,7 @@ CATALOG = {
     },
     "Additional Tools": {
         "Site Visits": "Plan visits, record outcomes and review coverage.",
+        TURNOVER: "Inspect new and changeover sites, resume drafts and export completed surveys.",
         "Landscaping": "Vendor areas, corrections and exports.",
         FOLLOW: "Follow-up register, attachments and reports.",
         DEFERRED: "Deferred orders, scheduling, attachments and reports.",
@@ -82,6 +84,8 @@ REPORT_MODULES = {"Geographic Coverage Report": MAPS, "Workload / Store Assignme
                   "Schedule Completion": "View Schedule", "Follow-Up Report": FOLLOW, "Deferred Work Order Report": DEFERRED,
                   "Weather Impact": "Weather", "Manager Roll-Up": MANAGER}
 PATHS = {
+    "turnover": TURNOVER,
+    "turnover-template": TURNOVER,
     "setup": "Getting Started", "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",
     "employee-claims": MANAGER, "managed-dashboard": MANAGER,
     "support": "Employees",
@@ -113,6 +117,12 @@ def required(path, params):
     if root == "stores" and parts[1:] == ["coordinates"]:
         return set()  # Shared with employee home lookup.
     modules = {service, PARENTS.get(service)}
+    if root == "managed-turnover":
+        modules.add(MANAGER)
+    if root == "turnover-template":
+        modules.add("Admin controls")
+    if root == "turnover" and "lookup" in params:
+        modules.add("Stores")
     if root == "weather" and params.get("view") == "snow":
         modules.add("Stores")
     if root == "gps" and parts[-1] in {"addresses", "lookup", "approve", "chains"}:

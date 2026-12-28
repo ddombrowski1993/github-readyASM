@@ -5859,7 +5859,14 @@ def health(request):
 def create_app(frontend=None):
     from src.section_exports import section_export
     from src.gps_api import gps_request
+    from src.react_turnover import read_surveys, save_survey
+    from src.turnover_templates import current_template, publish_template
     routes = [
+        Route("/api/turnover-template", current_template),
+        Route("/api/turnover-template", publish_template, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/turnover", read_surveys),
+        Route("/api/workspaces/{workspace}/turnover", save_survey, methods=["POST"]),
+        Route("/api/managed-turnover", read_surveys),
         Route("/api/workspaces/{workspace}/section-export", section_export, methods=["POST"]),
         Route("/api/workspaces/{workspace}/gps/{operation}", gps_request, methods=["GET", "POST"]),
         Route("/api/health", health),
