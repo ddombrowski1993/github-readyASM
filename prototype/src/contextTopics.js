@@ -21,6 +21,7 @@ export const pages = {
   'GPS Activity & Store Visits': ['Choose an arrival count or a store to inspect the matched stops. Check coverage and driver matches before interpreting any gaps.', '22'],
   'Report generation': ['Choose a report and dates. Save reusable filters under My reports. Open More filters to narrow results by person, team, city, status or priority. Verify your selections under Report ready. Edit report settings returns to the form. Generate again after changes.', '23'],
   'Site Visits': ['Plan Visits opens the annual planner. Choose Plan My Route for a personal trip or Quick Record Visit for a walk-in. Use Find stores for this trip to add a group. Annual tools includes Year plan, Complete visit and Visit list.', '24'],
+  'New Site Turnover Survey': ['Choose New Survey or continue a draft. Check the five-digit store number and address, then walk the property. Wait for Saved before leaving. Review missing answers before completing the survey.', '47'],
   Landscaping: ['Review landscaping coverage by store and vendor. Start with the assignment list and check unmatched records after an import.', '28'],
   'Follow-Ups': ['Choose Open or Needs attention in the follow-up queue. Open More filters to narrow by owner, store, priority or overdue status. Check the latest notes before changing status.', '35'],
   'Deferred Work Orders': ['Find work that has been postponed. Check the selected count and date. Assign selected work publishes the orders even without an assigned technician or team.', '36'],

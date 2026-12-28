@@ -10,7 +10,8 @@
   ],
   "Daily Operations": [
     ["18","Call-Off & PTO","Standard"], ["19","Weather","Standard"],
-    ["24","Site Visits","Standard"], ["28","Landscaping","Standard"],
+    ["24","Site Visits","Standard"], ["47","New Site Turnover Survey","Standard"],
+    ["28","Landscaping","Standard"],
     ["35","Follow-Ups","Standard"], ["36","Deferred Work Orders","Standard"],
     ["37","Brand Enhancement","Standard"], ["39","dashboard","Standard","Undo last change"],
     ["46","dashboard","Standard"]

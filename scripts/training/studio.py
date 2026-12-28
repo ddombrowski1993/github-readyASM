@@ -22,6 +22,8 @@ def test_studio(api_environment, monkeypatch, private_postgres):
         """)
         conn.exec_driver_sql("update public.app_users set first_name='Lake', last_name='District' where id=4")
         number = int(os.getenv("LESSON","1"))
+        if number == 47 or os.getenv('FILM_VERIFY'):
+            conn.execute(text(Path("database_migrations/react_turnover_v1.sql").read_text()))
         if os.getenv("FIELD_PLANNER_COURSES") == "1":
             number = {12:2,13:3,14:4,15:6,16:6,17:9,42:9,43:6,44:7,45:8}.get(number,number)
             if number == 1:
@@ -34,6 +36,15 @@ def test_studio(api_environment, monkeypatch, private_postgres):
             prepare(conn, number)
     script = 'playback.cjs' if os.environ.get('FILM_VERIFY') else 'record.cjs'
     run_browser_workflow(monkeypatch, str(Path(__file__).with_name(script).resolve()), timeout=2400)
+    if number == 47 and not os.getenv("FILM_VERIFY"):
+        with api_environment.connect() as conn:
+            inspection = conn.exec_driver_sql("""
+                select store_number, survey_type, status, answered, applicable, answers, notes
+                from fp_outside.turnover_surveys
+            """).one()
+            assert inspection[:5] == ("20405", "New to Industry", "completed", 37, 37)
+            assert inspection.answers["13"] == 0 and inspection.answers["43"] == 3
+            assert inspection.notes["41"] == "One by each pump island."
     if os.getenv("LESSON") == "42" and not os.getenv("FILM_VERIFY"):
         with api_environment.connect() as conn:
             visits = conn.exec_driver_sql("""

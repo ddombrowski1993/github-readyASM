@@ -4,7 +4,13 @@
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**46 videos** · 26 standard · 20 advanced · 2 h 6 min 48 s total · 358.09 MB of MP4 files · 191 chapters · 2,385 captions.
+**47 videos** · 27 standard · 20 advanced · 2 h 9 min 43 s total · 364.62 MB of MP4 files · 197 chapters · 2,439 captions.
+
+## New Site Turnover Survey
+
+[Lesson 47](../prototype/public/training/47.mp4) shows a corporate New to Industry inspection at a fictional Lake District store. The phone view and magnified controls come from the same 390 × 780 Chromium session on the original questionnaire. The ASM pauses and resumes, returns to an unanswered exit sign count and downloads both reports. The isolated PostgreSQL fixture checked the single completed record, all 37 applicable answers counted, the explicit zero and the exterior extinguisher note.
+
+The new lesson has 894 decoded frames, 6 chapters and 54 captions. Checks covered the decoded audio against the original narration mix, chapter positions, caption text, the opening poster, desktop playback, emulated phone playback and lesson visibility. The [walkthrough](turnover-walkthrough.md) also covers responsibilities for management review and administrator updates to later versions.
 
 ## Analytics update on 28 December
 

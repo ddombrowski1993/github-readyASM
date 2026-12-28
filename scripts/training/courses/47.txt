@@ -1,0 +1,31 @@
+New Site Turnover Survey
+Walk a property on your phone, pause and resume a draft, check missing answers and export a completed survey.
+# Start at the property
+intro|Let's walk a new store and prepare a survey for the office.
+menu|On your phone, open the menu. Under Additional Tools, tap New Site Turnover Survey.|reveal|~360|+b:Open navigation|+b:Additional Tools|+b:New Site Turnover Survey
+create|Tap New Survey. Check the date. For this new location, choose New to Industry.|+b:New Survey|+b:New to Industry
+lookup|Enter all five digits, including a leading zero if there is one. Check the address before you continue.|#c:.ts-question[data-q="1"] input=>20405|~720|?c:.ts-question[data-q="2"]
+manual|If the store isn't listed yet, enter its address here. This leaves your store directory unchanged.|?l:Store address|?l:City|?l:State
+corporate|This is a corporate store. If you choose Franchise, you'll also confirm which services the store has joined.|+c:.ts-question[data-q="3"] button:has-text("Corporate")|+b:Next
+# Walk the grounds
+trees|Start with the trees. We counted six trees and no palms, so enter zero for palms. A blank means you still need to check.|#c:.ts-question[data-q="12"] input=>6|#c:.ts-question[data-q="13"] input=>0|+c:.ts-question[data-q="14"] button:has-text("No")
+pond|There's a retention pond. Tapping Yes reveals the location choices. This one's behind the store.|+c:.ts-question[data-q="15"] button:has-text("Yes")|+c:.ts-question[data-q="16"] button:has-text("Back")
+grounds|Finish the grounds before moving on. Here we have mulch, no side lot and no irrigation.|+c:.ts-question[data-q="17"] button:has-text("No")|+c:.ts-question[data-q="19"] button:has-text("Mulch")|+c:.ts-question[data-q="20"] button:has-text("No")|+b:Next
+# Check outside equipment
+tank|Our carbon dioxide tank is outside. Check the cage and provider, then look for the monitor.|+c:.ts-question[data-q="10"] button:has-text("Outside")|+c:.ts-question[data-q="46"] button:has-text("Yes")|+c:.ts-question[data-q="11"] button:has-text("Airgas")|+c:.ts-question[data-q="45"] button:has-text("Yes")
+roof|Count the heating and cooling units and record their location. Check canopy suppression while you're outside.|#c:.ts-question[data-q="29"] input=>3|+c:.ts-question[data-q="30"] button:has-text("Roof")|+c:.ts-question[data-q="38"] button:has-text("Yes")
+note|Count the outdoor extinguishers separately. Add a note to this question so the next person knows where to look.|#c:.ts-question[data-q="41"] input=>2|+c:.ts-question[data-q="41"] button:has-text("note")|#c:.ts-question[data-q="41"] textarea=>One by each pump island.
+# Pause and resume
+pause|Check for backflows. If you need to leave, wait for Saved, then tap Save and exit.|+c:.ts-question[data-q="50"] button:has-text("Yes")|~900|?t:Saved|+b:Save and exit
+resume|Find the store and tap Continue. If your connection drops, keep this page open until the save succeeds.|+u:Continue|+b:Next
+# Check water and interior
+water|We have no grease trap here. This version asks about potable wells twice. Answer both questions while you're here.|+c:.ts-question[data-q="7"] button:has-text("No")|+c:.ts-question[data-q="31"] button:has-text("No")|+c:.ts-question[data-q="48"] button:has-text("No")
+system|Check each water system separately. This site needs stormwater inspections. Record only what you can confirm.|+c:.ts-question[data-q="32"] button:has-text("Yes")|+c:.ts-question[data-q="33"] button:has-text("Inspection")|+c:.ts-question[data-q="34"] button:has-text("No")|+c:.ts-question[data-q="36"] button:has-text("No")|+c:.ts-question[data-q="49"] button:has-text("Yes")|+b:Next
+inside|Inside, there's no restaurant. Check the hood, suppression system and fryer independently.|+c:.ts-question[data-q="22"] button:has-text("No")|+c:.ts-question[data-q="24"] button:has-text("No")|+c:.ts-question[data-q="25"] button:has-text("No")|+c:.ts-question[data-q="26"] button:has-text("No")
+alarm|After checking the elevator and water filter, move to fire safety. Confirm the alarm and count the indoor extinguishers.|+c:.ts-question[data-q="28"] button:has-text("No")|+c:.ts-question[data-q="47"] button:has-text("Yes")|+b:Next|+c:.ts-question[data-q="27"] button:has-text("Yes")|#c:.ts-question[data-q="39"] input=>4
+# Review and export
+review|Let's see what's missing. Tap Review survey, then Show unanswered only. We still need to count the exit signs.|+b:Review survey|+b:Show unanswered only
+fix|Tap the missing question to go straight back. We've counted three signs. Enter three and return to the review.|+c:.ts-line:has-text("Number of emergency exit signs")|#c:.ts-question[data-q="43"] input=>3|+b:Review survey
+finish|Check the store, date, answers and notes. Tap Complete Survey and wait for confirmation.|?c:.ts-review h2|?c:.ts-line small|+b:Complete Survey
+reports|Export Excel for the original question order, or PDF for a report to share. You can download both again later.|$b:Export Excel|$b:Export PDF
+return|Return to surveys and search by store number. Check the inspection date before you open an earlier visit.|+b:Return to surveys|#l:Search surveys=>20405|~610|?c:.ts-card strong

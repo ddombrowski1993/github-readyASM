@@ -1,0 +1,32 @@
+{
+  "id": "47",
+  "title": "Field Planner — New Site Turnover Survey",
+  "description": "Walk a property on your phone, pause and resume a draft, check missing answers and export a completed survey.",
+  "duration": 176.25,
+  "chapters": [
+    {
+      "title": "Start at the property",
+      "start": 0.0
+    },
+    {
+      "title": "Walk the grounds",
+      "start": 39.292
+    },
+    {
+      "title": "Check outside equipment",
+      "start": 64.458
+    },
+    {
+      "title": "Pause and resume",
+      "start": 87.25
+    },
+    {
+      "title": "Check water and interior",
+      "start": 101.625
+    },
+    {
+      "title": "Review and export",
+      "start": 137.25
+    }
+  ]
+}

@@ -430,6 +430,19 @@
       "legacy": "Reports"
     },
     {
+      "module": "New Site Turnover Survey",
+      "title": "Walk a new site or changeover",
+      "items": [
+        {"text": "Open **Additional Tools → New Site Turnover Survey** in your own workspace. Tap **New Survey**. Check the date and choose New to Industry or Changeover."},
+        {"text": "Enter all five digits, including any leading zero. Check the matched address and any earlier inspections. Use **Start another survey** for a new visit. If the store is new, enter its address here. This leaves the store directory and scheduling assignments unchanged. Once there’s a match, open the completed survey and choose **Link store and keep surveyed address**."},
+        {"text": "Start outside with landscaping, the canopy, exterior extinguishers and equipment. Check water systems on the way inside. On the original form, answer both potable well questions during the same check."},
+        {"text": "Inside, check the restaurant and equipment separately. Count indoor extinguishers and exit signs. Use **0** for a confirmed zero. If you need to check a count later, leave it blank. Add a note to the question for anything worth explaining."},
+        {"text": "Autosave starts after you enter the five digits and clear any history prompt. Wait for **Saved** before closing the page. If the connection drops, stay on the page. Saving resumes when you reconnect. Choose **Retry** if a save fails. Use **Save and exit** to pause. Find the store again and tap **Continue** to resume a confirmed draft."},
+        {"text": "Open **Review survey → Show unanswered only**. Tap a missing response to finish it, then check the address and notes. Choose **Complete Survey** and wait for confirmation."},
+        {"text": "Search by store number or location. Open **View** for the inspection date you need. Use **Export Excel** for the question form or **Export PDF** for a report to share. Use **Revise** to correct that inspection. Start another survey for a later visit."}
+      ]
+    },
+    {
       "module": "Site Visits",
       "title": "Site Visits",
       "items": [
@@ -505,6 +518,23 @@
         {
           "text": "Review statuses, attachments and reports. Check displaced visits before confirming a schedule swap."
         }
+      ]
+    },
+    {
+      "module": "Admin controls",
+      "requires": "New Site Turnover Survey",
+      "title": "Update the turnover questionnaire",
+      "items": [
+        {"text": "Administrators can open **Additional Tools → New Site Turnover Survey → Edit questions**. Select a section and use **Add question**, **Edit** or **Remove**. Choose **Apply question** after an addition or edit. Check the changes before confirming **Publish version**. New surveys use the published version. Existing drafts and completed inspections keep their original questions."}
+      ]
+    },
+    {
+      "module": "Manager tools",
+      "requires": "New Site Turnover Survey",
+      "title": "Find completed turnover surveys across areas",
+      "items": [
+        {"text": "In **Manager Tools**, open **New Site Turnover Surveys**. Select a reporting branch or area and narrow the date range or survey type. Open a completed inspection to review the answers and notes. Choose **Export list** to compare the filtered surveys in Excel."},
+        {"text": "The in-progress total covers the entire selected area, even when filtering by date or type. Their answers stay private to the survey owner. A store without a survey has no implied deadline."}
       ]
     },
     {

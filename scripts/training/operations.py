@@ -32,6 +32,9 @@ def populate(conn, n, engine, monkeypatch):
         conn.exec_driver_sql("update stores set assigned_pmt_employee_id=4 where store_number='4104'")
         from sqlalchemy import text
         conn.execute(text(Path("database_migrations/gps.sql").read_text()))
+    if n == 47:
+        conn.exec_driver_sql("""update stores set store_number='20405',address='75 Sample Way'
+                                where store_number='4101'""")
     if n == 41:
         conn.exec_driver_sql(Path('database_migrations/asm_store_transfers.sql').read_text())
         conn.exec_driver_sql('''

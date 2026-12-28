@@ -49,11 +49,20 @@ async function record(p){
       host.append(focusRing,pointerTip,pulse)
     })
     document.addEventListener('mousedown',e=>{
+      // The dock can move between sections. Do not carry a highlight onto a different control.
+      if(lesson?.id==='47'){
+        focusRing.getAnimations().forEach(a=>a.cancel())
+        pointerTip.style.opacity=0
+        return
+      }
       Object.assign(pulse.style,{left:e.clientX-23+'px',top:e.clientY-23+'px'})
       pulse.animate([{opacity:1,transform:'scale(.35)'},{opacity:1,offset:.45},{opacity:0,transform:'scale(1.6)'}],480)
     },true)
   },lesson)
-  const cdp=await p.context().newCDPSession(p)
+  const mobile=lesson?.id==='47'
+  const phone=mobile && !process.env.FILM_REHEARSE ? await require('./phone.cjs')(p) : null
+  const frame=phone?.stage || p
+  const cdp=await frame.context().newCDPSession(frame)
   const frames=[], timeline=[]
   const folder=path.join(dir,'frames')
   fs.mkdirSync(folder,{recursive:true})
@@ -87,6 +96,7 @@ async function record(p){
     }
     console.log(key,frames.length)
     const start=Date.now()
+    if(phone && key!=='intro')await phone.reveal()
     for(const step of steps)await step()
     if(process.env.FILM_REHEARSE){
       await sleep(200)
@@ -101,6 +111,7 @@ async function record(p){
     if(fast)return
     await p.evaluate(({x,y})=>{
       focusRing.style.opacity=0
+      pointerTip.style.opacity=1
       pointerTip.style.transition='transform .48s cubic-bezier(.33,0,.24,1)'
       pointerTip.style.transform='translate('+x+'px,'+y+'px)'
     },{x,y})
@@ -117,22 +128,28 @@ async function record(p){
       }
       return
     }
-    await p.evaluate(()=>focusRing.style.opacity=0)
+    await p.evaluate(mobile=>{
+      focusRing.style.opacity=0
+      if(mobile)focusRing.getAnimations().forEach(a=>a.cancel())
+    },mobile)
     let rect=await locator.boundingBox()
-    if(center || rect.y<76 || rect.y+rect.height>580){
+    // Keep the target clear of the mobile progress header and bottom action bar.
+    const betweenBars=phone && await locator.evaluate(el=>!!el.closest('.ts-fields'))
+    if(center || rect.y<(betweenBars?168:76) || rect.y+rect.height>(betweenBars?645:mobile?780:580)){
       await locator.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'}))
       await sleep(870)
       rect=await locator.boundingBox()
     }
     const {x,y,width:w,height:h}=rect
-    const X=x+w*(w>360?.22:.63), Y=y+h*.65
-    assert(Y>0&&Y<640,locator.toString()+' outside frame '+Y)
+    const X=x+w*(phone && w>100?.82:w>360?.22:.63), Y=y+h*.65
+    assert(Y>0&&Y<p.viewportSize().height,locator.toString()+' outside frame '+Y)
+    if(phone)await phone.focus(Y-28)
     await move(X,Y)()
     await p.evaluate(({x,y,w,h})=>{
       Object.assign(focusRing.style,{left:x-5+'px',top:y-5+'px',width:w+10+'px',height:h+10+'px'})
       focusRing.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.78},{opacity:0}],1350)
     },{x,y,w,h})
-    await sleep(290)
+    await sleep(phone?470:290)
     if(action)await action(locator,X,Y)
   }
   const click=(el,center)=>aim(el,async el=>{await el.click();await sleep(fast?400:350)},center)
@@ -272,8 +289,11 @@ async function record(p){
   if(!fast)await cdp.send('Page.stopScreencast')
 }
 ;(async()=>{
-  const browser=await chromium.launch({args:['--force-device-scale-factor=1.5']})
-  const page=await browser.newPage({viewport:{width:1280,height:640},deviceScaleFactor:1.5})
+  const mobile=process.env.LESSON==='47'
+  const browser=await chromium.launch({args:['--force-device-scale-factor='+(mobile?3:1.5)]})
+  const page=await browser.newPage(mobile
+    ? {viewport:{width:390,height:780},deviceScaleFactor:3,isMobile:true,hasTouch:true}
+    : {viewport:{width:1280,height:640},deviceScaleFactor:1.5})
   // Native fullscreen changes the capture dimensions. Record the app's in-page expansion.
   if(process.env.LESSON==='14')await page.addInitScript(()=>Object.defineProperty(Element.prototype,'requestFullscreen',{value:undefined}))
   try {await record(page)}
