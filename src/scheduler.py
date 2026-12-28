@@ -322,7 +322,9 @@ def pause_schedule(schedule_id, pause_date, notes=""):
     return {"paused": True, "name": schedule_name}
 
 
-def resume_schedule_in_session(session, schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes=""):
+def resume_schedule_in_session(
+    session, schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes="", *, require_full_capacity=False,
+):
     if not weekdays:
         return {"resumed": False, "items": 0, "name": "", "end_date": None}
     schedule = session.get(Schedule, int(schedule_id))
@@ -341,6 +343,11 @@ def resume_schedule_in_session(session, schedule_id, pause_date, resume_date, st
         return {"resumed": True, "items": 0, "name": schedule.schedule_name, "end_date": schedule.end_date}
 
     dates = work_dates(resume_date, date(resume_date.year + 3, 12, 31), weekdays)
+    if require_full_capacity and len(items) > len(dates) * stores_per_day:
+        raise ValueError(
+            f"Only {len(dates) * stores_per_day} of {len(items)} stops fit through December {resume_date.year + 3}. "
+            "The schedule is still paused. Choose more workdays, increase daily capacity or resume earlier."
+        )
     current_index = 0
     seq = 1
     last_date = resume_date

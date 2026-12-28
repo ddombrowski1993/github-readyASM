@@ -92,7 +92,9 @@ def change_run_state(session, run, data, actor):
             ScheduleItem.schedule_id == run, ~ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")),
         ).limit(1)):
             raise TerritoryConflict("This schedule contains stops from another service.")
-        moved = scheduler.resume_schedule_in_session(session, run, affected, resume, capacity, weekdays, notes)
+        moved = scheduler.resume_schedule_in_session(
+            session, run, affected, resume, capacity, weekdays, notes, require_full_capacity=True,
+        )
         result = {"status": "Published", "items": moved["items"], "end_date": moved["end_date"].isoformat()}
     session.add(AuditLog(action_type="schedule paused" if action == "pause" else "schedule resumed",
                          table_name="schedules", record_id=run,

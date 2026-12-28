@@ -118,3 +118,42 @@ def test_projection_counts_union_and_excludes_other_assignments(api_environment,
         header, row = workbook.worksheets[1].values
         assert row[[h.lower() for h in header].index("unscheduled")] == 1, header
         workbook.close()
+
+
+
+def test_bet_resume_rejects_partial_placement_and_can_retry(api_environment):
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    with api_environment.begin() as db:
+        db.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedules set status='Paused',start_date='2027-01-01',end_date='2027-12-31',team_id=1 where id=1;
+            update schedule_items set status='Scheduled',work_type='Brand Enhancement',employee_id=null,
+                team_id=1,pmt_schedule_run_id=null;
+            insert into stores(store_number,active,assigned_brand_team_id,created_at,updated_at)
+            select (10000+i)::text,true,1,now(),now() from generate_series(1,199) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,team_id,
+                work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2027-01-11'::date + i,1,i+1,1,'Brand Enhancement','Scheduled',false,now(),now()
+            from generate_series(1,199) i;
+        """)
+        baseline = db.exec_driver_sql("select * from schedule_items order by id").all()
+    origin = "https://field-planner.example.test"
+    with TestClient(react_api.create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+        path = "/api/workspaces/3/bet-published/1/state"
+        args = dict(action="resume", affected="2027-01-01", resume="2027-12-30", capacity=1,
+                    weekdays=["Monday"], confirm=True)
+        failed = client.post(path, json=args)
+        assert failed.status_code == 400 and "still paused" in failed.json()["error"]
+        with api_environment.connect() as db:
+            assert db.exec_driver_sql("select status from fp_member.schedules where id=1").scalar() == "Paused"
+            assert db.exec_driver_sql("select * from fp_member.schedule_items order by id").all() == baseline
+        saved = client.post(path, json=dict(args, capacity=2))
+        assert saved.is_success and saved.json()["items"] == 200
+        with api_environment.connect() as db:
+            assert db.exec_driver_sql("""
+                select count(*),count(distinct schedule_date),count(distinct store_id)
+                from fp_member.schedule_items where schedule_date>='2027-12-30'
+            """).one() == (200, 100, 200)
