@@ -6,6 +6,8 @@ The three reporting pages now open with their scope, results and exceptions. Cho
 
 When preparing ticket files, supply a full creation date. A month alone such as “Feb 2028” or “02/2028” stays undated on import. Check **Other** for explicitly negated outcomes such as “Has not been completed.” For overnight Daily Reports, include the source time zone and measured durations so the importer can verify midnight rollover on clock-change dates. Review rejected rows even when the rest of the file is usable.
 
+On Equipment Reporting, open **Organization and schedule references** above the report upload form. Select the reference type and file, then choose **Validate reference**. Saving reporting settings leaves the validated file in place. Choose **Save reporting reference** to attach it to the cycle and check the saved row count. Save or clear the draft before switching snapshots or leaving the page.
+
 ## How to investigate a result
 
 | Starting point | Action | Result in the test district |

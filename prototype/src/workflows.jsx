@@ -1765,10 +1765,11 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
       {enabled('Published schedules') && enabled('Carryover & Backlog') && <Suspense fallback={<Pending />}>
         <FinalEquipmentReview navigate={navigate} key={'review-' + snapshot.id} workspace={workspace} onExpired={onExpired} snapshot={snapshot} />
       </Suspense>}
-      <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
-        importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
-        onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
         </EquipmentSnapshot>
+        {/* A settings refresh rebuilds the results. Keep the file input until the snapshot changes. */}
+        <EquipmentReferenceImport key={base + '/' + snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
+          importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
+          onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
       <p role="alert">The selected reporting snapshot is no longer available.</p>
@@ -3301,7 +3302,7 @@ function EquipmentReferenceImport({ busy, setBusy, setPending, importing, path, 
       })
       if (confirm) {
         clear()
-        setNotice({ text: `Saved ${result.count} reference rows.` })
+        setNotice({ text: `Saved ${result.count} reference ${result.count === 1 ? 'row' : 'rows'}.` })
         onSaved()
       } else {
         setPreview(result)
@@ -3332,7 +3333,7 @@ function EquipmentReferenceImport({ busy, setBusy, setPending, importing, path, 
       }}>Clear reference file</Button>}
     </div>
     {preview?.digest && <>
-      <p>{preview.count.toLocaleString()} valid rows in {preview.sheet}. Saving makes this the selected reference type’s latest file for the cycle.</p>
+      <p>{preview.count.toLocaleString()} valid {preview.count === 1 ? 'row' : 'rows'} in {preview.sheet}. Saving makes this the selected reference type’s latest file for the cycle.</p>
       <Grid id="row" rows={preview.sample} columns={kind === 'schedule' ? { store: 'Store', technician: 'Technician', month: 'Scheduled month' }
         : { store: 'Store', technician: 'Technician', asm: 'ASM', rsm: 'RSM', area: 'Area' }} />
       <Button variant="primary" disabled={busy} onClick={() => upload(true)}>Save reporting reference</Button>

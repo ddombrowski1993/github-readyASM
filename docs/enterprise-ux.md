@@ -2,6 +2,16 @@
 
 On the 15,000-store fixture, the ASM could find an exact store, reach the absence and hiring forms, and open schedule reconciliation. Managers could compare areas, inspect the map and download a report. The strongest limitation was the time to obtain management reports. The second was the need to combine separate screens to understand why work remains open. These are automated Chromium observations on a shared computer. No independent human test, native phone or Outlook study took place.
 
+## Keeping a validated file through a settings change
+
+On the 390-pixel phone layout an ASM validated a one-row schedule reference, then saved reporting settings. Previously the refreshed results replaced the entire reference form. The file selection disappeared before confirmation. Reopening the panel, selecting the reference type, choosing the file and validating again were avoidable steps.
+
+| Immediately after saving settings, before the correction | After the correction |
+|---|---|
+| ![Only the collapsed references heading remains](enterprise-ux/reference-before.png) | ![Schedule reference plan.csv still shows the row for store 101 and the confirmation button](enterprise-ux/reference-after.png) |
+
+The [Chromium regression](../tests/browser/reporting_drafts.cjs) now checks the open panel, selected type, file name, validation text, explicit confirmation and clearing of the saved file. The form lives just above the report upload form and remains specific to the selected workspace and snapshot. Reloading the entire browser page can still discard an unsaved draft.
+
 ## Returning to a comparison
 
 **Corrected, medium impact.** In Manager Tools, choose **Find an area**, enter Field ASM01, select **Most unfinished** and **PMT progress**, open **Map all stores**, then choose **Back to comparison**. The three choices used to disappear. A manager seeing all eight areas again could reasonably mistake the broader list for the prior selection.
