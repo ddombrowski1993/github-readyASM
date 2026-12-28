@@ -317,7 +317,7 @@ function Tasks({form,request,run,busy}){
       <button disabled={busy} onClick={()=>load(0)}>View assignments</button>
     </div>
     {data&&<>
-      <small>{count(data.total)} assignments</small>
+      <small>{count(data.total)} {data.total===1?"assignment":"assignments"}</small>
       {data.rows.map(r=><div className="fa-row" key={r.id}>
         <span className="fd-grow"><b>{[r.store,r.respondent].filter(Boolean).join(' · ')}</b>
           <small>{r.period} · {r.status}{r.due&&' · Due '+r.due}</small></span>

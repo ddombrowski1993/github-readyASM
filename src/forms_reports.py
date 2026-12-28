@@ -263,6 +263,7 @@ def report(connection, form_id, params, individual, areas=None):
         doc = versions[row.version]
         record = _record(row, _questions(doc))
         record["title"] = doc["title"]
+        record["inspection"] = doc.get("category") == "Inspection"
         return _individual(record, export) if export else record
 
     if individual and params.get("map"):

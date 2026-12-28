@@ -184,7 +184,7 @@ export default function Results({form,request}){
     {individual&&<Filters params={p} set={set}/>}</>}
     {error&&<div role="alert">{error} <button onClick={refresh}>Refresh</button></div>}
     {!data&&!error&&<p role="status">Loading results…</p>}
-    {id&&data?.fields&&data.store&&!form.portal&&<Handoff key={data.id} record={data} request={request}/>}
+    {id&&data?.fields&&data.inspection&&data.store&&!form.portal&&<Handoff key={data.id} record={data} request={request}/>}
     {id&&data?.fields&&<Detail record={data} portal={form.portal} busy={busy} save={grades=>run('grade',{id,revision:data.revision,grades})}/>}
     {map&&!id&&data?.points&&<Places data={data} open={open}/>}
     {t&&data.groups&&!id&&view==='Groups'&&<Rollup params={p} data={data} set={set} drill={drill}/>}
