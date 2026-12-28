@@ -41,7 +41,13 @@ def test_forms_reporting(api_environment):
                   ('d','f',1,'x',1,null,'Anonymous','submitted',:b,now()),
                   ('e','f',1,'3',1,'3','Draft','draft',:a,null)
         """), dict(a=json.dumps(data),b=json.dumps(dict(answers={"present":"no"},applicable=["present"]))))
-        results = lambda **params: report(db,"f",params,True)
+        db.execute(text("""
+           insert into fa_responses(id,form_id,version,participant,attempt,assignment_id,respondent,status,data,superseded)
+           values ('stale','f',1,'4',1,'4','Expired','draft',:a,true)
+        """),dict(a=json.dumps(data)))
+
+        def results(**params):
+            return report(db,"f",params,True)
         summary = results()
         t = summary["totals"]
         assert (t["assigned"],t["completed"],t["completion"],t["overdue"]) == (5,2,40,3)
@@ -65,9 +71,60 @@ def test_forms_reporting(api_environment):
         assert results(id="a",export="pdf").body.startswith(b"%PDF")
         assert len(results(id="a")["fields"][2]["items"]) == 4
 
+        # A retired attempt must not count as another draft or close an open job.
+        rows=results(panel="Records")["rows"]
+        assert len(rows)==7 and len([r for r in rows if r["status"]=="Draft"])==1
+        assert next(r["status"] for r in rows if r["store"]=="S4")=="Outstanding"
+        assert all("fields" not in r for r in rows)
+        assert len(results(status="draft",panel="Records")["rows"])==1
+        assert results(status="review",within="draft")["totals"]["records"]==0
+        assert results(status="review",within="failed")["totals"]["records"]==1
+        assert results(status="failed",version=1,question="present",choice="no")["totals"]["submissions"]==0
+        assert results(min="74.95",max="75.01")["totals"]["submissions"]==1
+        assert results(max=0)["totals"]["submissions"]==0
+        for args in ({"max":"nan"},{"status":"bad"},{"within":"bad"},{"store":{}},{"asm":"a\x00b"},
+                     {"version":"1","question":"present","choice":"bogus"}):
+            with pytest.raises(ApiError):
+                results(**args)
+        assert report(db,"f",{},True,[])["totals"]["records"]==0
+        scoped=report(db,"f",{"map":True},True,[2])
+        assert {p["store_number"] for p in scoped["points"]}=={"S3","S4","S5"}
+        assert all(not p["flag"] and p["response"] is None for p in scoped["points"])
+        groups=report(db,"f",{"panel":"Groups","group":"asm"},True,[2])["groups"]
+        assert len(groups)==3 and sum(g["completed"] for g in groups)==0
+        assert sum(g["overdue"] for g in groups)==3
+        # Aggregate-only reports ignore probes by respondent, location or answer.
+        probe=dict(map=1,panel="Records",status="failed",respondent="A",store="S1")
+        assert report(db,"f",probe,False,[1])==limited
+        restricted=load_workbook(BytesIO(report(db,"f",dict(probe,export="xlsx"),False,[1]).body))
+        assert restricted.sheetnames==["Overview"]
+        assert all("Fiction" not in str(row) and "unit.jpg" not in str(row)
+                   for row in list(restricted.active.values)[2:])
+        db.execute(text("insert into fa_versions(form_id,version,doc) values('f',2,:doc)"),
+                   dict(doc=json.dumps(dict(doc,title="New wording"))))
+        old=load_workbook(BytesIO(results(export="xlsx",version=1,question="present",choice="yes").body))
+        assert old["Overview"]["B2"].value==doc["title"]
+        assert "In service? = Yes" in old["Overview"]["B3"].value
+
 
 def test_forms_preview_reports_wrap():
     doc,data=fixture()
     doc["sections"][0]["questions"][0]["text"]="X"*1000
     assert preview_report(doc,data,"pdf").body.startswith(b"%PDF")
-    assert preview_report(doc,data,"xlsx").body.startswith(b"PK")
+    book=load_workbook(BytesIO(preview_report(doc,data,"xlsx").body))
+    assert "Failed" in dict(book["Overview"].values)["Score"]
+    data["score"]=dict(percent=None,pending=["units"])
+    pending=load_workbook(BytesIO(preview_report(doc,data,"xlsx").body))
+    assert dict(pending["Overview"].values)["Grade"]=="Pending manual review"
+
+
+def test_matrix_order_and_entered_directory_text():
+    # Display the text a guest entered even when it matches an internal suggestion ID.
+    doc=dict(title="Review",sections=[dict(questions=[
+        dict(id="worker",text="Worker",type="employee",options=[dict(id="A",label="Suggestion")]),
+        dict(id="grid",text="Grid",type="matrix",rows=["Second","First"],
+             options=[dict(id="y",label="Yes"),dict(id="n",label="No")])])])
+    data=dict(answers=dict(worker="A",grid={"First":"y","Second":"n"}),applicable=["worker","grid"])
+    book=load_workbook(BytesIO(preview_report(doc,data,"xlsx").body))
+    fields=dict(book["Overview"].values)
+    assert fields["Worker"]=="A" and fields["Grid"]=="Second · No\nFirst · Yes"

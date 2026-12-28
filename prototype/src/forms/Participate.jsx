@@ -102,7 +102,7 @@ function Fill({session,context,request,back,restart,portal,role}){
   }
   if(result)return <Confirmation result={result}>
     {session.settings.edit&&!session.doc.timeLimit&&<button onClick={()=>restart(true)}>Edit this response</button>}
-    {(session.settings.multiple||!context.token)&&<button onClick={()=>restart(false)}>Start another response</button>}
+    {session.canRepeat&&<button onClick={()=>restart(false)}>Start another response</button>}
     {back&&<button onClick={back}>Return to forms</button>}
   </Confirmation>
   return <div className="fa-stack">
@@ -150,7 +150,7 @@ export default function Participate({context,back,portal=false,role}){
   const request=client(limited)
   const config=useRef({...context})
   const running=useRef(false)
-  async function start(edit=false,mode=limited,again=false){
+  async function start(edit=false,mode=limited,again=false,restart=false){
     if(running.current)return
     running.current=true
     fail(null)
@@ -166,13 +166,16 @@ export default function Participate({context,back,portal=false,role}){
       }catch{ctx.browser ||= nonce();ctx.secret ||= nonce()}
     }
     try{
-      const r=await client(mode)('start',{...ctx,edit})
+      const r=await client(mode)('start',{...ctx,edit,restart})
       ctx.id=r.id;open(r)
     }catch(e){fail(e)}finally{running.current=false}
   }
   useEffect(()=>{start()},[])
   if(error?.status===401)return <SignIn portal={false} onDone={mode=>{set(mode);start(false,mode)}}/>
   if(error)return <div className="fa-box fa-stack"><p role="alert">{error.status===404?'This link is unavailable or has expired.':error.message}</p>
+    {error.message==='Your submission is available to edit in this session.'&&<button onClick={()=>start(true)}>Edit my response</button>}
+    {['Another response is in progress. Use its private session to continue.','The time limit has elapsed.'].includes(error.message)&&
+      <button onClick={()=>{if(window.confirm('Start over? The earlier draft will close and its answers will no longer be available. Timed attempts count toward the limit.')) start(false,limited,true,true)}}>Start fresh</button>}
     {back&&<button onClick={back}>Back to forms</button>}<button onClick={()=>start()}>Try again</button></div>
   return session?<Fill key={session.id+':'+session.revision} session={session} role={role} back={back} request={request} restart={edit=>start(edit,limited,true)} context={config.current} portal={limited}/>:<p>Opening form…</p>
 }

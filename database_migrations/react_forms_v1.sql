@@ -57,6 +57,7 @@ create table if not exists public.fa_responses (
  participant text not null, receipt text, request_id text, identity jsonb not null default '{}',
  foreign key(form_id,version) references public.fa_versions
 );
+alter table public.fa_responses add column if not exists superseded boolean not null default false;
 create index if not exists fa_counts on public.fa_responses(form_id,status,version);
 create index if not exists fa_participant on public.fa_responses(form_id,participant);
 create index if not exists fa_job on public.fa_responses(assignment_id);

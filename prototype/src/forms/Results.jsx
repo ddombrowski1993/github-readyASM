@@ -7,6 +7,7 @@ const dimensions={asm:'ASM',rsm:'RSM',director:'Director',team:'Team',service:'S
 const statuses={submitted:'Submitted',outstanding:'Outstanding',overdue:'Overdue',draft:'Drafts',review:'For review',failed:'Failed',pending:'Pending grade',assigned:'Assigned',completed:'Completed',graded:'Graded'}
 const shortDate=iso=>iso && new Date(iso).toLocaleDateString()
 const fmt=n=>n==null?'—':n.toLocaleString()
+const count=(n,singular,plural=singular+'s')=>fmt(n)+' '+(n===1?singular:plural)
 function Description({r}){
   return <div className="far-description"><strong>{[r.store && 'Store '+r.store,r.person].filter(Boolean).join(' · ')}</strong>
     <small>{['V'+r.version,r.period,r.date?shortDate(r.date):r.due?'Due '+r.due:null,r.attempt?'Attempt '+r.attempt:null].filter(Boolean).join(' · ')}</small>
@@ -19,6 +20,7 @@ function Field({f,portal}){
   return <div className="far-answer"><strong>{f.flag?'⚑ ':''}{f.label}</strong>
     <div>{f.value!==''?String(f.value):!f.files.length?'Unanswered':''}</div>
     {f.note&&<small>Note · {f.note}</small>}
+    {f.recommendation&&<div className="far-suggest">Suggested action · {f.recommendation}</div>}
     {f.files.map(a=><div key={a.id}><a href={'/api/forms/'+(portal?'portal-':'')+'file/'+encodeURIComponent(a.id)} download>{a.name}</a> {a.note}</div>)}
     {f.items.map((group,i)=><details key={group.id} open><summary>Item {i+1}</summary>
       {group.fields.map(field=><Field key={field.id} f={field} portal={portal}/>)}</details>)}
@@ -32,7 +34,7 @@ function Detail({record,save,portal,busy}){
     <h3>{record.title}</h3>
     <Description r={record}/>
     {record.identity&&<div>Self-reported · {record.identity}</div>}
-    <small>{Object.keys(dimensions).slice(0,6).map(k=>record[k]).filter(Boolean).join(' · ')}</small>
+    <small>{Object.keys(dimensions).slice(0,6).filter(k=>record[k]).map(k=>dimensions[k]+' '+record[k]).join(' · ')}</small>
     {record.available>0&&<b>{record.pending?'Grading in progress':record.earned+' / '+record.available+' points'}</b>}
     {record.fields.map(f=><section key={f.id}>
       <Field f={f} portal={portal}/>
@@ -43,6 +45,47 @@ function Detail({record,save,portal,busy}){
     </section>)}
     {!!manual.length&&<button disabled={busy} className="primary">Save grades</button>}
   </form>
+}
+
+function Handoff({record,request}){
+  const [target,set]=useState(null),[error,fail]=useState(''),[busy,wait]=useState(false)
+  useEffect(()=>{
+    let active=true
+    request('followup',{id:record.id}).then(r=>{if(active)set(r)}).catch(e=>{
+      if(active&&![403,404,409].includes(e.status))fail(e.message)
+    })
+    return ()=>{active=false}
+  },[record.id])
+  async function save(e){
+    e.preventDefault()
+    if(busy)return
+    wait(true);fail('')
+    try{
+      set(await request('followup',{...Object.fromEntries(new FormData(e.currentTarget)),
+        id:record.id,revision:record.revision,create:true}))
+    }catch(e){fail(e.message)}finally{wait(false)}
+  }
+  if(!target)return error?<p role="alert">{error}</p>:null
+  const {linked,store,area}=target
+  if(linked)return <div className="far-panel" role="status">
+    <strong>Follow-Up #{linked.id} · {linked.issue_title}</strong>
+    <small>{linked.status} · Store {store} · {area} · Manage in Follow-Ups</small>
+  </div>
+  return <details className="far-panel">
+    <summary>Create a linked Follow-Up</summary>
+    <form onSubmit={save}>
+      <p>Store {store} · {area}</p>
+      <small>The workspace and its managers can see this task and the response ID. Answers, photos and notes stay in Results.</small>
+      <div className="far-filters">
+        <label>Follow-up title<input required maxLength={255} name="title" defaultValue={'Review store '+store+' inspection'}/></label>
+        <label>Priority<select name="priority" defaultValue="Normal">{['Low','Normal','High','Urgent'].map(p=><option key={p}>{p}</option>)}</select></label>
+        <label>Due date<input name="due" type="date"/></label>
+      </div>
+      <label>Task description<textarea rows="2" name="description" maxLength={2000}/></label>
+      {error&&<div role="alert">{error}</div>}
+      <button className="primary" disabled={busy}>{busy?'Saving…':'Create Follow-Up for store '+store}</button>
+    </form>
+  </details>
 }
 
 function Places({data,open}){
@@ -66,7 +109,7 @@ function Filters({params:p,set}){
       set({...p,...Object.fromEntries(new FormData(e.target)),page:0})
     }}>
       <div className="far-filters">{Object.entries({from:'Submitted from (UTC)',to:'Through (UTC)',min:'Minimum %',max:'Maximum %',...dimensions}).map(([k,v])=>
-        <label key={k}>{v}<input name={k} type={['from','to'].includes(k)?'date':['min','max'].includes(k)?'number':'text'} defaultValue={p[k]||''}/></label>)}</div>
+        <label key={k}>{v}<input name={k} {...(['min','max'].includes(k)?{type:'number',step:0.01,min:0,max:100}:{type:['from','to'].includes(k)?'date':'text'})} defaultValue={p[k]||''}/></label>)}</div>
       <button className="primary">Apply filters</button>
     </form>
   </details>
@@ -88,7 +131,7 @@ function Rollup({params:p,data,set,drill}){
 
 export default function Results({form,request}){
   const [p,set]=useState({}), [data,show]=useState(null), [error,fail]=useState(''), [busy,wait]=useState(false)
-  const [view,change]=useState('Summary'),[id,open]=useState(''),[previous,remember]=useState(null)
+  const [view,change]=useState('Summary'),[id,open]=useState(''),[history,remember]=useState([])
   const individual=form.rights.includes('review'), canExport=form.rights.includes('export')
   const map=view==='Map', params=id?{id}:p
   const refresh=()=>set({...p})
@@ -105,17 +148,24 @@ export default function Results({form,request}){
       if(action==='grade')refresh()
     }catch(e){fail(e.message)}finally{wait(false)}
   }
-  const reset=()=>{remember(null);change('Summary');open('');set({})}
+  const reset=()=>{remember([]);change('Summary');open('');set({})}
   const drill=filter=>{
-    remember([p,view])
-    set({...p,...filter,page:0});change('Records')
+    remember([...history.slice(-19),[p,view]])
+    const prior=new Set((p.within||'').split(',').filter(Boolean))
+    if(filter.status&&p.status&&p.status!==filter.status)prior.add(p.status)
+    prior.delete(filter.status)
+    set({...p,...filter,within:[...prior].join(','),page:0});change('Records')
+  }
+  function back(){
+    const [filters,panel]=history.at(-1)
+    remember(history.slice(0,-1));set(filters);change(panel)
   }
   const t=data?.totals,page=Number(p.page||0)
-  const filters=Object.keys(p).filter(k=>p[k]&& !['page','group','question'].includes(k))
+  const filters=Object.keys(p).filter(k=>p[k]&& !['page','group','question','choiceLabel'].includes(k))
   return <div className="far">
     <div className="far-actions">
-      {id?<button onClick={()=>open('')}><ArrowLeft size={16}/> Results</button>:previous&&
-        <button onClick={()=>{set(previous[0]);change(previous[1]);remember(null)}}><ArrowLeft size={16}/> Back</button>}
+      {id?<button onClick={()=>open('')}><ArrowLeft size={16}/> Results</button>:history.length>0&&
+        <button onClick={back}><ArrowLeft size={16}/> Back</button>}
       {!id&&<h3>Results & analytics</h3>}
       {canExport&&['xlsx','pdf'].map(ext=><button disabled={busy} key={ext} onClick={()=>run('results',{...params,export:ext})}>
         {ext==='xlsx'?<><FileSpreadsheet size={17}/> Excel</>:<><FileText size={17}/> PDF</>}</button>)}
@@ -123,16 +173,18 @@ export default function Results({form,request}){
     {!id&&<><div className="far-actions">
       {individual&&['Summary','Records','Groups','Map'].map(k=><button key={k} aria-pressed={view===k} onClick={()=>change(k)}>
         {k==='Map'&&<MapPinned size={16}/>}{k}</button>)}
-      {individual&&<select aria-label="Response status" value={p.status||''} onChange={e=>set({...p,status:e.target.value,page:0})}>
+      {individual&&<select aria-label="Response status" value={p.status||''} onChange={e=>set({...p,status:e.target.value,within:'',page:0})}>
         <option value="">All statuses</option>{Object.entries(statuses).map(([k,label])=><option value={k} key={k}>{label}</option>)}</select>}
-      {!!data?.versions?.length&&<select aria-label="Version" value={p.version||''} onChange={e=>set({...p,version:e.target.value,page:0,question:'',choice:''})}>
+      {!!data?.versions?.length&&<select aria-label="Version" value={p.version||''} onChange={e=>set({...p,version:e.target.value,page:0,question:'',choice:'',choiceLabel:''})}>
         <option value="">All versions</option>{data.versions.map(v=><option value={v} key={v}>Version {v}</option>)}</select>}
       {!!filters.length&&<button onClick={reset}>Clear filters ({filters.length})</button>}
     </div>
-    {p.choice&&<b>Matching responses to the selected answer</b>}
+    {p.choice&&<b>{p.choiceLabel}</b>}
+    {p.within&&<small>Also limited to {p.within.split(',').map(k=>statuses[k]).join(' · ')}</small>}
     {individual&&<Filters params={p} set={set}/>}</>}
     {error&&<div role="alert">{error} <button onClick={refresh}>Refresh</button></div>}
     {!data&&!error&&<p role="status">Loading results…</p>}
+    {id&&data?.fields&&data.store&&!form.portal&&<Handoff key={data.id} record={data} request={request}/>}
     {id&&data?.fields&&<Detail record={data} portal={form.portal} busy={busy} save={grades=>run('grade',{id,revision:data.revision,grades})}/>}
     {map&&!id&&data?.points&&<Places data={data} open={open}/>}
     {t&&data.groups&&!id&&view==='Groups'&&<Rollup params={p} data={data} set={set} drill={drill}/>}
@@ -144,9 +196,9 @@ export default function Results({form,request}){
       </div>
       {t.assigned>0&&<div className="far-panel"><h3>{t.completion}% complete</h3>
         <div className="far-track"><div style={{width:t.completion+'%'}}/></div>
-        <span>{fmt(t.completed)} of {fmt(t.assigned)} matching responsibilities · {fmt(t.people)} people · {fmt(t.locations)} stores</span>
+        <span>{fmt(t.completed)} of {count(t.assigned,'matching responsibility','matching responsibilities')} · {count(t.people,'person','people')} · {count(t.locations,'store')}</span>
       </div>}
-      <small>Submissions include repeat attempts. {t.respondents} distinct signed-in accounts · {t.submitted_stores} stores with submissions. Unassigned responses do not count toward completion.</small>
+      <small>Submissions include repeat attempts. {count(t.respondents,'distinct signed-in account')} · {count(t.submitted_stores,'store')} with submissions. Unassigned responses do not count toward completion.</small>
       {!t.records&&<p>There are no matching responses or assignments yet.</p>}
       {data.trend.length>1&&<details className="far-panel"><summary>Submissions by month · UTC</summary>
         {data.trend.map(v=><div key={v.month} className="far-actions">{v.month} <b>{v.submissions}</b>
@@ -156,12 +208,12 @@ export default function Results({form,request}){
         <h3>{chart.label}</h3>
         {chart.mean!=null&&<b>{fmt(chart.mean)} average · {fmt(chart.total)} total</b>}
         {chart.options.map(o=><button className="far-bar" key={o.label} disabled={!individual||!o.count}
-          onClick={()=>drill({question:chart.key,choice:o.id,version:chart.version,status:'submitted'})}>
+          onClick={()=>drill({question:chart.key,choice:o.id,version:chart.version,choiceLabel:chart.label+' · '+o.label})}>
           <span>{o.label}</span><b>{o.count}</b><div className="far-track"><div style={{width:(100*o.count/chart.applicable)+'%'}}/></div></button>)}
       </div>)}</div>
     </>}
     {t&&!id&&view==='Records'&&<div className="far-panel">
-      <h3>{fmt(t.records)} matching records</h3>
+      <h3>{count(t.records,'matching record')}</h3>
       {data.rows.map((r,i)=><button key={i} className="far-row" disabled={!r.id} onClick={()=>open(r.id)}>
         <Description r={r}/>{r.id&&<ChevronRight size={18}/>}</button>)}
       <div className="far-actions">

@@ -12,7 +12,7 @@ from src import hybrid_modules as modules
 from src import forms_access as access
 from src import forms_collect as collection
 from src.forms_access import one, rows, require, uid, RIGHTS
-from src.forms_engine import evaluate, validate, public_doc
+from src.forms_engine import evaluate, validate
 from src.react_api import ApiError, require_origin, limit_auth_attempts, json_payload, safe_json
 from src.react_turnover import _string, _schema, _record, DETAIL, _download, _uuid
 from src.turnover_templates import get_template
@@ -140,7 +140,7 @@ def library(db,a,enabled,d,external):
     jobs=rows(db,"""select j.id,j.store,j.period,j.due,j.status,j.form_id,v.doc->>'title' title,
         j.starts,j.closes, count(*) over() as total,
         coalesce((v.doc->>'maxAttempts')::int,0) > (select count(*) from public.fa_responses r
-            where r.assignment_id=j.id and r.status='submitted') can_retry,
+            where r.assignment_id=j.id and (r.status='submitted' or r.superseded)) can_retry,
         (now() at time zone coalesce(j.info->>'timezone','UTC'))::date today,
         coalesce((j.info->>'late')::boolean,true) late, j.due < (now() at time zone (j.info->>'timezone'))::date overdue,
         j.due <= (now() at time zone (j.info->>'timezone'))::date+coalesce((j.info->>'reminder')::int,3) soon
@@ -155,7 +155,7 @@ def library(db,a,enabled,d,external):
         j['available'] = (not j['starts'] or j['starts']<=today) and (not j['closes'] or today<=j['closes']) and (j['late'] or not j['overdue'])
     drafts=rows(db,"""select r.id,r.form_id,r.assignment_id,v.doc->>'title' title,r.updated_at
         from public.fa_responses r join public.fa_versions v using(form_id,version)
-        join public.fa_forms f on f.id=r.form_id where r.user_id=:i and r.status='draft' and r.link_id is null
+        join public.fa_forms f on f.id=r.form_id where r.user_id=:i and r.status='draft' and not r.superseded and r.link_id is null
         and f.status='published' order by r.updated_at desc limit 100""",i=i)
     return dict(items=items,jobs=jobs,drafts=drafts,user=a,external=external,
         admin=a['role']=='Admin' and enabled['Admin controls'],turnover=enabled[modules.TURNOVER],
@@ -195,7 +195,7 @@ def dispatch(req,db,d,action,file):
             select count(*) as open, count(*) filter(where due<today) overdue,
             count(*) filter(where due between today and today+reminder) soon,
             (select count(*) from public.fa_responses r join public.fa_forms f on f.id=r.form_id
-            where user_id=:i and link_id is null and r.status='draft' and f.status='published') drafts,
+            where user_id=:i and link_id is null and r.status='draft' and not r.superseded and f.status='published') drafts,
             (select count(*) from public.fa_forms f where (f.owner=:i or exists(
                 select 1 from public.fa_grants g where g.form_id=f.id and g.user_id=:i
                 and 'review'=any(g.rights) and not g.regional)) and exists(
@@ -296,7 +296,9 @@ def dispatch(req,db,d,action,file):
             return dict(rows=tasks,total=tasks[0]['total'] if tasks else 0)
         if action=='transfer':
             p=directory[int(d['user_id'])]
-            require(db.execute(text("""update public.fa_assignments set user_id=:u,respondent=:n
+            require(db.execute(text("""update public.fa_assignments set user_id=:u,respondent=:n,
+                responsibility=case when left(responsibility,1)='P' then concat('P',cast(:u as text),'/',store)
+                else responsibility end
                 where form_id=:f and id=:j and status='open' and not exists
                 (select 1 from public.fa_responses where assignment_id=:j)"""),
                 dict(f=fid,j=d['id'],u=p['id'],n=p['name'])).rowcount,'Only unstarted assignments can move.',409)
@@ -397,6 +399,7 @@ async def endpoint(req):
         if action in ('file','portal-file'):
             raise ApiError(404,'File unavailable.')
         if action=='upload':
+            limit_auth_attempts(req.app.state,'collect-upload',req.client.host if req.client else '',60,3000)
             try:
                 data=json.loads(unquote(req.headers.get('x-form-data','{}')))
             except (ValueError,RecursionError):
@@ -409,8 +412,8 @@ async def endpoint(req):
             file=bytes(file)
         else:
             data=await json_payload(req,limit=4*1024**2 if action in ('draft','create','preview') else 1024**2)
-        if data.get('token') or action in ('portal','upload'):
-            cap={'submit':20,'upload':60,'start':40}.get(action,180)
+        if action in ('start','submit','save') and data.get('token') or action=='portal':
+            cap={'submit':20,'portal':20,'start':40}.get(action,180)
             limit_auth_attempts(req.app.state,'collect-'+action,req.client.host if req.client else '',cap,cap*50)
     else:
         action='portal-file' if req.url.path.startswith('/api/forms/portal-file/') else 'file'

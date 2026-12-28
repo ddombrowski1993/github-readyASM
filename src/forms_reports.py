@@ -9,7 +9,7 @@ from sqlalchemy import text
 from starlette.responses import Response
 
 from src.react_api import ApiError
-from src.forms_engine import CHOICE as CHOICES, NUMBER as NUMERIC
+from src.forms_engine import CHOICE as CHOICES, NUMBER as NUMERIC, text as valid_text
 
 PAGE = 25
 ORG = ("director", "rsm", "asm", "team", "service", "state")
@@ -45,9 +45,18 @@ def _source(form_id, params, individual, areas, versions):
     if params.get("version"):
         criteria.append("version=:ver")
         args["ver"] = _number(params["version"], 10**8)
-    if individual and params.get("status") in STATUS:
-        criteria.append(STATUS[params["status"]])
+        if args["ver"] not in versions:
+            raise ApiError(400, "Choose a published version.")
     if individual:
+        for key in (*ORG, "period", "respondent", "store", "id", "status", "within", "question", "choice", "group"):
+            if key in params and not valid_text(params[key], 500):
+                raise ApiError(400, "Check the report filters.")
+        # Drilling into one metric must retain the previous status restriction.
+        statuses = [params.get("status",""), *params.get("within","").split(",")]
+        for status in set(filter(None, statuses)):
+            if status not in STATUS:
+                raise ApiError(400, "Choose a valid status.")
+            criteria.append(STATUS[status])
         for key in (*ORG, "period", "respondent", "store", "id"):
             if params.get(key):
                 expr = f"info->>'{key}'" if key in ORG else key
@@ -61,13 +70,16 @@ def _source(form_id, params, individual, areas, versions):
                     raise ApiError(400, "Choose a valid submission date.")
                 criteria.append(f"cast(submitted_at at time zone 'UTC' as date){op}:d{key}")
         for key, op in (("min", ">="), ("max", "<=")):
-            if params.get(key):
-                args[key] = _number(params[key])
+            if params.get(key) not in (None, ""):
+                raw = str(params[key])
+                if not re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,2})?", raw) or float(raw)>100:
+                    raise ApiError(400, "Choose a score between zero and 100.")
+                args[key] = float(raw)
                 criteria.append(f"score {op} :{key}")
         if params.get("question"):
             q = _questions(versions.get(args.get("ver"), {"sections": []})).get(params["question"])
-            if not q or q["type"] not in CHOICES:
-                raise ApiError(400, "Choose a published question version.")
+            if not q or q["type"] not in CHOICES or params.get("choice") not in {o["id"] for o in q["options"]}:
+                raise ApiError(400, "Choose a published question and answer.")
             criteria.append("submitted and data->'answers'->:qid @> to_jsonb(cast(:choice as text))")
             args.update(qid=q["id"], choice=params.get("choice", ""))
     # A responsibility may have several attempts. Never count its ID more than once.
@@ -86,7 +98,7 @@ def _source(form_id, params, individual, areas, versions):
          coalesce(r.data#>>'{{score,pending}}','[]') <> '[]' pending,
          (coalesce(r.data->>'flags','[]') <> '[]' or coalesce(r.data#>>'{{score,pending}}','[]') <> '[]') flagged
        from (select * from public.fa_assignments where form_id=:fid) a
-       full join (select * from public.fa_responses where form_id=:fid) r on r.assignment_id=a.id
+       full join (select * from public.fa_responses where form_id=:fid and not superseded) r on r.assignment_id=a.id
        ), matched as (select * from records where {" and ".join(criteria)})
     """
     return source, args
@@ -166,7 +178,9 @@ def _charts(query, versions, individual):
 def _answer(q, value):
     if value is None:
         return ""
-    labels = {o["id"]: o["label"] for o in q.get("options", [])}
+    # Directory suggestions are saved as entered text. Only enumerated answers
+    # use option IDs, even when free text happens to equal a suggestion ID.
+    labels = {o["id"]: o["label"] for o in q["options"]} if q["type"] in CHOICES | {"ranking","matrix"} else {}
     if q["type"] == "repeat":
         return f"{len(value)} items"
     if q["type"] in ("file", "photo"):
@@ -176,7 +190,7 @@ def _answer(q, value):
     if isinstance(value, list):
         return " · ".join(labels.get(v, str(v)) for v in value)
     if isinstance(value, dict):
-        return "\n".join(f"{k} · {labels.get(v, v)}" for k, v in value.items())
+        return "\n".join(f"{k} · {labels.get(value[k], value[k])}" for k in q.get("rows", value) if k in value)
     return labels.get(value, value)
 
 
@@ -189,7 +203,8 @@ def _details(questions, data):
             continue
         value = data["answers"].get(key)
         item = dict(id=key, label=q["text"], value=_answer(q, value), note=data.get("notes", {}).get(key),
-                    flag=key in data.get("flags", []), files=[], items=[])
+                    flag=key in data.get("flags", []), files=[], items=[],
+                    recommendation=(data.get("recommendations") or {}).get(key))
         if q["type"] in ("file", "photo"):
             item.update(files=value or [], value="")
         if q["type"] == "repeat":
@@ -225,13 +240,13 @@ submitted_at,flagged,pending,failed,info,coalesce(not done and due < local_day,f
 
 def report(connection, form_id, params, individual, areas=None):
     versions = dict(connection.execute(text("""
-        select version,doc from public.fa_versions where form_id=:fid order by version desc
+        select version,doc-'cover' from public.fa_versions where form_id=:fid order by version desc
     """), {"fid": form_id}).all())
     if not versions:
         raise ApiError(400, "Publish a version to view results.")
     export = params.get("export")
     source, args = _source(form_id, params, individual, areas, versions)
-    title = next(iter(versions.values()))["title"]
+    title = versions[args.get("ver", next(iter(versions)))]["title"]
 
     def query(sql, stream=False, **kwargs):
         stmt = text(source+sql)
@@ -258,7 +273,7 @@ def report(connection, form_id, params, individual, areas=None):
                       case when submitted then id end id,not done and due<local_day overdue,
                       flagged,submitted,respondent from matched where info->>'lat' is not null
                       and info->>'lon' is not null order by store,assignment_id,id limit 20001"""))]
-        return dict(points=points[:20000], truncated=len(points)>20000)
+        return dict(points=points[:20000], truncated=len(points)>20000, versions=list(versions))
 
     page = _number(params.get("page", 0), 10**7)
     panel = params.get("panel") if individual and not export else None
@@ -282,8 +297,13 @@ def report(connection, form_id, params, individual, areas=None):
             select {by} label,{TOTALS} from matched where nullif({by},'') is not null
             group by label order by label limit 501""")]
     if export:
-        filters = " · ".join(f"{k} = {v}" for k,v in params.items() if v and (individual or k=="version") and k in (
-            *ORG,"from","to","min","max","group","status","period","respondent","store","version","question","choice"))
+        labels = [f"{k} = {v}" for k,v in params.items() if v not in (None, "") and (individual or k=="version") and k in (
+            *ORG,"from","to","min","max","group","status","within","period","respondent","store","version")]
+        if "qid" in args:
+            q = _questions(versions[args["ver"]])[args["qid"]]
+            option = next(o["label"] for o in q["options"] if o["id"]==args["choice"])
+            labels.append(q["text"]+" = "+option)
+        filters = " · ".join(labels)
         if export == "pdf":
             return _pdf(title, data, filters)
         if export != "xlsx":
@@ -354,6 +374,8 @@ def _description(item):
         result += f"{f['name']} · {f['id']}\n{f.get('note', '')}\n"
     if item["note"]:
         result += "\nNote · "+item["note"]
+    if item.get("recommendation"):
+        result += "\nSuggested action · "+item["recommendation"]
     return result or "—"
 
 
@@ -456,6 +478,8 @@ def _book(title, data=None, filters="", versions=None, rows=(), record=None):
             for item in rec["fields"]:
                 if item["note"]:
                     notes([rec["id"],item["label"],item["note"]])
+                if item.get("recommendation"):
+                    notes([rec["id"],item["label"],"Suggested action · "+item["recommendation"]])
                 for group in item["items"]:
                     for f in group["fields"]:
                         items([rec["id"],item["label"],group["id"],f["label"],_description(f),f["note"]])
@@ -487,5 +511,7 @@ def _individual(record, fmt):
 
 
 def preview_report(doc, data, fmt):
+    score = data.get("score") or {}
     return _individual(dict(id="Preview",title=doc["title"],fields=list(_details(_questions(doc),data)),
-                            score=(data.get("score") or {}).get("percent")),fmt)
+                            score=score.get("percent"),failed=score.get("passed") is False,
+                            pending=bool(score.get("pending")),flag=bool(data.get("flags"))),fmt)

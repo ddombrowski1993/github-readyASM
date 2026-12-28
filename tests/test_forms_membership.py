@@ -125,3 +125,13 @@ def test_store_refresh_keeps_published_version_and_scope(clients, api_environmen
         db.execute(text("update public.app_users set manager_user_id=null where id=3"))
     assert details(c,f)==[]
     call(c,'plan',403,form=f,membership=dict(id=plan_id))
+
+
+def test_transfer_cannot_duplicate_responsibility(clients):
+    manager = clients('manager')
+    f = create(manager)
+    issue(manager, f, dict(mode='person',people=[2,3]))
+    jobs=call(manager,'responsibilities',form=f)['rows']
+    task = next(row for row in jobs if 'member' in row['respondent'])
+    call(manager,'transfer',409,form=f,id=task['id'],user_id=2)
+    assert call(manager,'responsibilities',form=f)['total']==2

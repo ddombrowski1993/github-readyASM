@@ -157,22 +157,39 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
     db.execute(text('select pg_advisory_xact_lock(hashtextextended(:key,1))'),dict(key=fid+participant))
     if link and opts.get('maximum'):
         db.execute(text('select pg_advisory_xact_lock(hashtextextended(:key,2))'),dict(key=link_id))
-    prior = rows(db, """select id,status,attempt,receipt,version from public.fa_responses
-        where form_id=:f and participant=:p and assignment_id is not distinct from :j
+    prior = rows(db, """select id,status,attempt,receipt,version,created_at from public.fa_responses
+        where form_id=:f and participant=:p and not superseded and assignment_id is not distinct from :j
         and link_id is not distinct from :l order by attempt desc limit 1""",**key)
     previous = prior[0] if prior else None
     if action=='start' and not d.get('id'):
-        if previous and (previous['status']=='draft' or d.get('edit')):
+        unfinished = previous and previous['status']=='draft'
+        if unfinished:
+            v=previous['version']
+        doc=version(db,fid,v)
+        cap=doc.get('maxAttempts',0)
+        timed_out=bool(unfinished and doc.get('timeLimit') and
+                       now>previous['created_at']+timedelta(minutes=doc['timeLimit']))
+        lost=bool(unfinished and not user and not secrets.compare_digest(previous['receipt'],digest(secret)))
+        replacing=bool(unfinished and d.get('restart') is True and (lost or timed_out))
+        if previous and not replacing and (unfinished or d.get('edit')):
             require(user or secrets.compare_digest(previous['receipt'],digest(secret)),
                     'Another response is in progress. Use its private session to continue.',403)
             d['id']=previous['id']
         else:
-            doc = version(db,fid,v)
             attempt = previous['attempt']+1 if previous else 1
-            cap = doc.get('maxAttempts',0)
+            if replacing:
+                # A lost tab must never receive the old receipt, identity or draft.
+                # Time-limited quizzes consume an attempt even if the tab was lost.
+                if not doc.get('timeLimit'):
+                    attempt=previous['attempt']
+                db.execute(text("update public.fa_responses set superseded=true where id=:r and status='draft'"),
+                           dict(r=previous['id']))
             require(not cap or attempt<=cap, 'No attempts remain.',409)
-            require(not previous or (opts.get('multiple') if link else not job or cap>1),
-                    'A response has already been submitted.',409)
+            if previous and not replacing and not (opts.get('multiple') if link else not job or cap>1):
+                if opts.get('edit') and not doc.get('timeLimit') and not cap and (
+                        user or secrets.compare_digest(previous['receipt'],digest(secret))):
+                    raise ApiError(409,'Your submission is available to edit in this session.')
+                raise ApiError(409,'A response has already been submitted.')
             if link and opts['maximum']:
                 count = db.scalar(text("select count(*) from public.fa_responses where link_id=:l and status='submitted'"),key)
                 require(count<opts['maximum'],'This invitation is complete.',409)
@@ -180,7 +197,7 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
             db.execute(text("""insert into public.fa_responses(id,form_id,version,user_id,respondent,assignment_id,
                 link_id,attempt,participant,receipt) values(:id,:f,:v,:u,:n,:j,:l,:a,:p,:token)"""),
                 dict(**key,id=d['id'],v=v,u=user_id,n=label,a=attempt,token=digest(secret) if not user else None))
-    r = one(db, """select * from public.fa_responses where id=:id and form_id=:f and participant=:p
+    r = one(db, """select * from public.fa_responses where id=:id and form_id=:f and participant=:p and not superseded
         and assignment_id is not distinct from :j and link_id is not distinct from :l for update""",id=d['id'],**key)
     require(user or secrets.compare_digest(r['receipt'],digest(secret)))
     doc = version(db,fid,r['version'])
@@ -193,9 +210,13 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
         require(opts.get('edit') and d.get('edit') and not doc.get('timeLimit') and not doc.get('maxAttempts'),
                 'This submitted response is locked.',409)
     deadline = r['created_at']+timedelta(minutes=doc['timeLimit']) if doc.get('timeLimit') else None
-    require(not deadline or now<=deadline,'The time limit has elapsed.',409)
+    if deadline and now>deadline:
+        available=not doc.get('maxAttempts') or r['attempt']<doc['maxAttempts']
+        raise ApiError(409, 'The time limit has elapsed.' if available else 'Time expired. No attempts remain.')
     if action=='start':
-        return dict(id=r['id'],doc=public_doc(doc,directory=bool(user and user_id>0 and not link)), revision=r['revision'],attempt=r['attempt'],deadline=deadline,
+        can_repeat = opts.get('multiple') if link else not job or doc.get('maxAttempts',0)>1
+        can_repeat = bool(can_repeat and (not doc.get('maxAttempts') or r['attempt']<doc['maxAttempts']))
+        return dict(id=r['id'],canRepeat=can_repeat,doc=public_doc(doc,directory=bool(user and user_id>0 and not link)), revision=r['revision'],attempt=r['attempt'],deadline=deadline,
             data={k:r['data'].get(k,{}) for k in ('answers','notes')},identity=r['identity'],settings=dict(opts,edit=bool(opts.get('edit') and not doc.get('maxAttempts') and not doc.get('timeLimit'))),
             lesson=doc.get('lesson') if user and user_id>0 and not link else None, guest=not user, tracking=bool(link and link['recipient']),edit=submitted,store=job and job['store'])
     if action=='upload':

@@ -154,3 +154,39 @@ def test_independent_qr_reader(clients):
     png = call(c, 'qr', form=f, token=link['token'])
     result = reader.read_barcode(Image.open(BytesIO(png)).convert('RGB'))
     assert result and result.text == link['url'] == ORIGIN + '/#collect=' + link['token']
+
+
+def test_private_session_replacement_and_capped_timer(clients, api_environment):
+    owner, admin, guest = clients("member"), clients("admin"), clients()
+    f = create(owner)
+    link = guest_link(owner, admin, f, edit=True, name=True)
+    ctx = dict(GUEST, token=link["token"])
+    old = call(guest, "start", **ctx)
+    call(guest, "save", **ctx, id=old["id"], data=ANS, requestId="old", revision=0,
+         identity={"name":"Fictional name"})
+    new = dict(ctx, secret="N"*40)
+    call(guest, "start", 403, **new)
+    fresh = call(guest, "start", restart=True, **new)
+    assert fresh["id"] != old["id"] and fresh["attempt"] == 1
+    assert fresh["data"]["answers"] == {} and fresh["identity"] == {}
+    call(guest, "start", 404, id=old["id"], **ctx)
+    call(guest, "submit", **new, id=fresh["id"], data=ANS, revision=0,
+         requestId="new", identity={"name":"Guest"})
+    call(guest, "start", 409, restart=True, **new)
+    call(guest, "start", 403, edit=True, **ctx)
+    assert call(guest, "start", edit=True, **new)["identity"] == {"name":"Guest"}
+    assert call(owner, "results", form=f)["totals"]["drafts"] == 0
+
+    f = create(owner, dict(DOC, maxAttempts=2, timeLimit=5))
+    first = call(owner, "start", form=f)
+    assert first["canRepeat"]
+    def expire():
+        with api_environment.begin() as db:
+            db.execute(text("update public.fa_responses set created_at=now()-interval '6 minutes' where form_id=:f"), {"f":f})
+    expire()
+    call(owner, "start", 409, form=f)
+    second = call(owner, "start", form=f, restart=True)
+    assert second["attempt"] == 2 and not second["canRepeat"]
+    assert [d["id"] for d in call(owner, "library")["drafts"]] == [second["id"]]
+    expire()
+    call(owner, "start", 409, form=f, restart=True)
