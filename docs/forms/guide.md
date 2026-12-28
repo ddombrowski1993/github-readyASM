@@ -34,7 +34,7 @@ Choose **Quiz or Test**. Set the correct choices and available points in **Scori
 
 Set the passing percentage, attempt limit, time limit and score release under **Design & settings**. Time starts when the response opens. Questions shuffle within independent sections. Branching sections keep their sequence. If using section weights, allocate 100% across the scored sections. The overall percentage then reflects those weights among sections with applicable points.
 
-Try passing and failing examples in Preview. In Results, open **Pending grade**, inspect the submission and use **Save grades**. The grade stays pending until manual points are entered. Assessment scores do not establish certification or hands-on competency. Give editor and template-copy access only to people authorized to see the answer key.
+Try passing and failing examples in Preview. In Results, open **Pending grade**, inspect the submission and use **Save grades**. The grade stays pending until manual points are entered. Assessment scores do not establish certification or hands-on competency. Grant scoring, full questionnaire editing or copying with keys only to people authorized to see the answer key.
 
 ## Assign work and share results
 
@@ -76,6 +76,49 @@ With export access choose **Excel** or **PDF** from the report or individual res
 
 ## Reuse a template or publish a revision
 
-Start from **Templates** to customize an independent copy. Keep official turnover records in the original shortcut. A custom copy uses standard Forms reporting. Choose **Manage → Save as template** to reuse a form. Review any grading keys before granting copy access. Administrators can approve their published templates for the organization.
+Start from **Templates** to customize an independent copy. Keep official turnover records in the original shortcut. A custom copy uses standard Forms reporting. Choose **Manage → Save as template** to reuse a form. Review any grading keys before granting copy access. Submit the published version for official approval to request a place in Official Forms.
 
 Editing a published form creates a draft revision. Check Preview and publish with a summary. Previous submissions, unfinished responses, existing assignments and issued links retain their original version. Open **Versions** and preview earlier wording before comparing changed questions. Archive retired forms to keep the history available.
+
+
+## Keep a personal form private
+
+Choose **My Forms → Create New**, then select a survey, inspection, quiz or checklist. Build and preview the questions. **Publish** freezes a version. Your first publication stays private until you share, assign or issue a link.
+
+Use the three dots on your form to preview, duplicate or archive it. A duplicate starts as a new private draft with its own results. Filter by **Archived** to restore it. Reopen a previously published form when you are ready to accept responses again.
+
+## Choose a template or a live form
+
+In **My Forms**, open **Shared Forms Library**. Search by title or creator, choose a category or sort by recent changes or use. Select the star to save a favorite. The **Official Forms** tab contains approved versions. An assignment shows up separately under **Assigned to Me**.
+
+To contribute, open the published form and choose **Assign & Share → Share to library**. Choose **Share as a template** when another area needs its own copy. A library copy omits responses, files from submissions, collaborator permissions and grading keys. Check scoring and any directory questions in your new copy before publishing.
+
+Choose **Share a live form** for one collection of responses. Use the people or group selector, check the recipients and confirm the audience. Everyone is a separate choice. Use **Who can see results?** to check reviewers. Stop sharing to remove the listing. Review assignments and revoke response links separately.
+
+## Manage collaborators and results
+
+Open **Manage access** from the form’s three dots. Find the people or group and choose a preset. **Viewer** can see the questionnaire. **Editor** can change wording, settings and rules without receiving grading keys or results. **Respondent** can fill it in. **Results reviewer** can see individual submissions and summaries.
+
+Use **Customize permissions** for scoring, publishing, assignments, sharing, exports or access management. Full questionnaire editing, scoring and copying with keys are sensitive. Check each permission before applying the replacement selection.
+
+Use a reporting-area restriction for regional results. Use **Remove** to revoke a direct grant. Review administrator exceptions, separate assignments, active links and other access paths as well. Previously downloaded documents cannot be recalled.
+
+## Request official approval
+
+Preview the published questionnaire, then choose **Assign & Share → Submit for Official Approval**. Select the template or live collection, subject and scope. Describe its purpose, intended audience, benefit and proposed result visibility. Confirm the version and choose **Send for review**.
+
+Check the request on **Assign & Share**. If changes are requested, review the feedback, edit and publish the revision, then submit it. A review covers one published version. Until a replacement is approved, the previous official questionnaire stays available while the form is open. Approval preserves existing response permissions and creates no mandatory tasks.
+
+## Review official requests
+
+Under **Official Forms → Approval queue**, open **Review**. Compare the audience, scope, result permissions and version. Expand the questions and test the branches with sample answers. A review preview creates no response.
+
+Leave feedback to request changes or decline. Approve only the displayed version and scope. Regional decisions cover the selected reporting line. Organization-wide approval requires an administrator or a manager explicitly authorized by an administrator for this form. Another reviewer must decide your request.
+
+## Lock, transfer or retire a form
+
+Administrators can open **Editing access** on a listing or pending request. Turn on **Lock editing**. Find the accounts allowed to keep editing. Use their individual permission controls for questions, scoring, logic, settings, publishing, sharing, assignments or access management. Check any assignment override before saving. An editing lock leaves existing submissions and assignments in place.
+
+For departures, use **Transfer ownership**. Verify the recipient is entitled to all historical and future results before confirming. Review named permissions separately. The original creator stays credited. For a private form with an inactive owner, use the form reference from **Manage** in **Editing policies**.
+
+**Retire** removes the official listing. Close collection separately when needed. Archiving keeps history and pauses collection. Publishing a replacement edition does not change existing assignments or response links.
