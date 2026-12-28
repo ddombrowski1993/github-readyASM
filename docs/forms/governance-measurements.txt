@@ -1,0 +1,169 @@
+Release national
+National fixture ready
+Guard before (5144, 458, 44, 0, 82)
+Background population {'Draft': 30, 'Private': 30, 'Archive': 30, 'Live': 30, 'Pending': 30, 'Official': 30, 'A': 30, 'B': 30, 'C': 30, 'D': 30}
+Store preview n 1 median/max ms 437.35 437.35 SQL min/max 40 40 RSS MiB 465 machine busy % 49.4
+Store issue n 1 median/max ms 1336.76 1336.76 SQL min/max 55 55 RSS MiB 469 machine busy % 46.2
+Synthetic read population 4152.1 ms 2 calls 469 MiB RSS 40.7 % machine busy
+shared library n 7 median/max ms 20.96 53.28 SQL min/max 6 6 RSS MiB 469 machine busy % 46.8
+shared 180 distinct matches across all pages
+main library n 7 median/max ms 17.34 24.63 SQL min/max 7 7 RSS MiB 469 machine busy % 47.7
+main 30 distinct matches across all pages
+Shared search n 7 median/max ms 17.4 21.31 SQL min/max 6 6 RSS MiB 469 machine busy % 51.4
+Approvals queue n 7 median/max ms 22.5 29.26 SQL min/max 6 6 RSS MiB 470 machine busy % 61.8
+Popular n 7 median/max ms 22.95 28.24 SQL min/max 6 6 RSS MiB 470 machine busy % 57.8
+Service library 101 21.1 ms 7 calls 470 MiB RSS 64.7 % machine busy
+Service library 10 54.2 ms 7 calls 470 MiB RSS 60.5 % machine busy
+Service summary 1028.5 ms 6 calls 470 MiB RSS 62.2 % machine busy
+Service report 2340.3 ms 8 calls 470 MiB RSS 84.4 % machine busy
+Service records page 100 356.5 ms 3 calls 470 MiB RSS 74.5 % machine busy
+Service area 21 147.6 ms 6 calls 470 MiB RSS 27.5 % machine busy
+Service area 11 167.1 ms 6 calls 470 MiB RSS 30.2 % machine busy
+Service area 10 275.4 ms 6 calls 470 MiB RSS 40.0 % machine busy
+National summary n 3 median/max ms 1314.25 1680.18 SQL min/max 13 13 RSS MiB 470 machine busy % 63.8
+Account library 101 n 5 median/max ms 34.09 37.51 SQL min/max 12 12 RSS MiB 470 machine busy % 31.3
+Account library 10 n 5 median/max ms 63.7 64.39 SQL min/max 12 12 RSS MiB 470 machine busy % 42.5
+Manager 11 n 3 median/max ms 241.62 264.77 SQL min/max 16 16 RSS MiB 470 machine busy % 43.0
+Manager 12 n 1 median/max ms 192.17 192.17 SQL min/max 16 16 RSS MiB 470 machine busy % 44.1
+Manager 13 n 1 median/max ms 265.47 265.47 SQL min/max 16 16 RSS MiB 470 machine busy % 50.0
+Manager 21 n 3 median/max ms 233.4 233.82 SQL min/max 16 16 RSS MiB 470 machine busy % 52.5
+Manager 22 n 1 median/max ms 286.42 286.42 SQL min/max 16 16 RSS MiB 470 machine busy % 60.7
+Manager 23 n 1 median/max ms 250.6 250.6 SQL min/max 16 16 RSS MiB 471 machine busy % 68.1
+Manager 24 n 1 median/max ms 279.35 279.35 SQL min/max 16 16 RSS MiB 471 machine busy % 62.6
+Unauthorized record n 7 median/max ms 21.76 29.91 SQL min/max 8 8 RSS MiB 471 machine busy % 64.0
+Authorized editor n 7 median/max ms 48.44 54.36 SQL min/max 8 8 RSS MiB 471 machine busy % 54.1
+Popular after reuse n 7 median/max ms 21.23 28.33 SQL min/max 6 6 RSS MiB 471 machine busy % 39.3
+Manager review n 7 median/max ms 21.99 27.44 SQL min/max 10 10 RSS MiB 471 machine busy % 56.8
+Request changes n 1 median/max ms 39.1 39.1 SQL min/max 14 14 RSS MiB 471 machine busy % 62.1
+Approve v2 n 1 median/max ms 34.62 34.62 SQL min/max 17 17 RSS MiB 471 machine busy % 77.3
+Set editor policy n 1 median/max ms 34.6 34.6 SQL min/max 12 12 RSS MiB 471 machine busy % 75.0
+Approve v3 n 1 median/max ms 32.3 32.3 SQL min/max 17 17 RSS MiB 471 machine busy % 72.0
+Transfer n 1 median/max ms 25.07 25.07 SQL min/max 14 14 RSS MiB 471 machine busy % 63.2
+Verified three releases, two approvals, historical scores and reassignment
+Guard after (4212, 473, 45, 0, 167)
+National fixture ready
+preview 522.8 ms 32 calls 476 MiB RSS 59.3 % machine busy
+issue 1703.6 ms 47 calls 477 MiB RSS 56.7 % machine busy
+seed 100000 5513.1 ms 1 calls 478 MiB RSS 58.0 % machine busy
+ASM library 22.8 ms 5 calls 478 MiB RSS 60.0 % machine busy
+owner library 56.1 ms 7 calls 478 MiB RSS 53.5 % machine busy
+regional report 21 191.4 ms 6 calls 478 MiB RSS 59.4 % machine busy
+regional report 11 291.3 ms 6 calls 478 MiB RSS 66.7 % machine busy
+regional report 10 249.4 ms 6 calls 478 MiB RSS 54.4 % machine busy
+national report 1694.9 ms 8 calls 478 MiB RSS 74.7 % machine busy
+summary panel 1327.0 ms 6 calls 478 MiB RSS 77.2 % machine busy
+record page 100 314.1 ms 3 calls 478 MiB RSS 81.5 % machine busy
+national xlsx 49226.0 ms 8 calls 477 MiB RSS 51.6 % machine busy
+Excel bytes 6070145
+8 simultaneous start 65.5 ms 48 calls 478 MiB RSS 74.1 % machine busy
+start p50 47.71 max 58.43
+8 simultaneous save 53.2 ms 48 calls 478 MiB RSS 65.8 % machine busy
+save p50 44.45 max 49.12
+8 simultaneous submit 50.1 ms 56 calls 478 MiB RSS 59.5 % machine busy
+submit p50 40.93 max 48.63
+8 simultaneous start 53.1 ms 48 calls 478 MiB RSS 55.8 % machine busy
+start p50 37.26 max 45.91
+8 simultaneous save 48.6 ms 48 calls 478 MiB RSS 55.6 % machine busy
+save p50 40.99 max 45.99
+8 simultaneous submit 50.3 ms 56 calls 478 MiB RSS 55.6 % machine busy
+submit p50 41.5 max 46.54
+8 simultaneous start 71.5 ms 48 calls 478 MiB RSS 59.6 % machine busy
+start p50 56.95 max 63.22
+8 simultaneous save 59.3 ms 48 calls 478 MiB RSS 54.9 % machine busy
+save p50 49.78 max 54.0
+8 simultaneous submit 88.6 ms 56 calls 478 MiB RSS 72.9 % machine busy
+submit p50 73.69 max 80.89
+8 simultaneous start 278.2 ms 48 calls 478 MiB RSS 63.6 % machine busy
+start p50 243.18 max 269.46
+8 simultaneous save 83.9 ms 48 calls 478 MiB RSS 55.7 % machine busy
+save p50 66.05 max 76.57
+8 simultaneous submit 75.3 ms 56 calls 478 MiB RSS 59.0 % machine busy
+submit p50 52.87 max 71.82
+Final guard (4730, 478, 5, 0, 154)
+2 passed in 172.73s (0:02:52)
+
+Release replay
+National fixture ready
+preview 248.2 ms 32 calls 442 MiB RSS 15.3 % machine busy
+issue 971.9 ms 47 calls 447 MiB RSS 14.6 % machine busy
+seed 100000 2391.8 ms 1 calls 447 MiB RSS 13.5 % machine busy
+ASM library 11.9 ms 5 calls 447 MiB RSS 10.0 % machine busy
+owner library 24.9 ms 7 calls 447 MiB RSS 25.0 % machine busy
+regional report 21 85.3 ms 6 calls 447 MiB RSS 19.1 % machine busy
+regional report 11 110.8 ms 6 calls 447 MiB RSS 20.0 % machine busy
+regional report 10 144.3 ms 6 calls 447 MiB RSS 27.4 % machine busy
+national report 748.2 ms 8 calls 447 MiB RSS 32.7 % machine busy
+summary panel 616.7 ms 6 calls 447 MiB RSS 33.5 % machine busy
+record page 100 174.8 ms 3 calls 447 MiB RSS 36.4 % machine busy
+national xlsx 24602.6 ms 8 calls 448 MiB RSS 16.1 % machine busy
+Excel bytes 6069991
+8 simultaneous start 32.9 ms 48 calls 448 MiB RSS 40.7 % machine busy
+start p50 25.45 max 27.18
+8 simultaneous save 26.8 ms 48 calls 448 MiB RSS 28.6 % machine busy
+save p50 20.78 max 24.12
+8 simultaneous submit 25.4 ms 56 calls 448 MiB RSS 40.9 % machine busy
+submit p50 20.62 max 23.24
+8 simultaneous start 25.4 ms 48 calls 448 MiB RSS 21.1 % machine busy
+start p50 18.37 max 21.92
+8 simultaneous save 26.7 ms 48 calls 448 MiB RSS 36.4 % machine busy
+save p50 19.86 max 24.22
+8 simultaneous submit 28.7 ms 56 calls 448 MiB RSS 29.2 % machine busy
+submit p50 22.09 max 26.43
+8 simultaneous start 32.5 ms 48 calls 449 MiB RSS 28.0 % machine busy
+start p50 24.54 max 28.02
+8 simultaneous save 47.9 ms 48 calls 449 MiB RSS 23.7 % machine busy
+save p50 44.6 max 45.21
+8 simultaneous submit 42.2 ms 56 calls 449 MiB RSS 32.4 % machine busy
+submit p50 31.39 max 38.66
+8 simultaneous start 44.4 ms 48 calls 449 MiB RSS 33.3 % machine busy
+start p50 32.1 max 40.09
+8 simultaneous save 44.3 ms 48 calls 450 MiB RSS 35.0 % machine busy
+save p50 37.43 max 40.04
+8 simultaneous submit 48.0 ms 56 calls 450 MiB RSS 34.1 % machine busy
+submit p50 38.42 max 45.79
+Final guard (5969, 450, 5, 0, 154)
+1 passed in 58.41s
+
+Final application commit 77a096f · governance and Chromium
+National fixture ready
+Guard before (6125, 445, 44, 0, 82)
+Background population {'Draft': 30, 'Private': 30, 'Archive': 30, 'Live': 30, 'Pending': 30, 'Official': 30, 'A': 30, 'B': 30, 'C': 30, 'D': 30}
+Store preview n 1 median/max ms 241.43 241.43 SQL min/max 40 40 RSS MiB 451 machine busy % 14.4
+Store issue n 1 median/max ms 785.7 785.7 SQL min/max 55 55 RSS MiB 456 machine busy % 14.0
+Synthetic read population 2670.3 ms 2 calls 456 MiB RSS 12.6 % machine busy
+shared library n 7 median/max ms 14.93 17.62 SQL min/max 6 6 RSS MiB 456 machine busy % 14.1
+shared 180 distinct matches across all pages
+main library n 7 median/max ms 12.29 13.68 SQL min/max 7 7 RSS MiB 456 machine busy % 14.1
+main 30 distinct matches across all pages
+Shared search n 7 median/max ms 11.4 17.39 SQL min/max 6 6 RSS MiB 456 machine busy % 15.3
+Approvals queue n 7 median/max ms 12.24 13.85 SQL min/max 6 6 RSS MiB 456 machine busy % 15.3
+Popular n 7 median/max ms 13.72 15.23 SQL min/max 6 6 RSS MiB 456 machine busy % 15.7
+Service library 101 12.4 ms 7 calls 456 MiB RSS 11.1 % machine busy
+Service library 10 26.0 ms 7 calls 456 MiB RSS 31.8 % machine busy
+Service summary 505.6 ms 6 calls 456 MiB RSS 31.1 % machine busy
+Service report 694.8 ms 8 calls 456 MiB RSS 30.9 % machine busy
+Service records page 100 140.9 ms 3 calls 456 MiB RSS 38.1 % machine busy
+Service area 21 83.4 ms 6 calls 456 MiB RSS 22.9 % machine busy
+Service area 11 115.7 ms 6 calls 456 MiB RSS 21.1 % machine busy
+Service area 10 161.8 ms 6 calls 456 MiB RSS 21.9 % machine busy
+National summary n 3 median/max ms 510.54 534.57 SQL min/max 13 13 RSS MiB 456 machine busy % 31.4
+Account library 101 n 5 median/max ms 16.98 20.91 SQL min/max 12 12 RSS MiB 456 machine busy % 16.0
+Account library 10 n 5 median/max ms 34.52 37.39 SQL min/max 12 12 RSS MiB 456 machine busy % 27.8
+Manager 11 n 3 median/max ms 121.01 142.79 SQL min/max 16 16 RSS MiB 456 machine busy % 18.9
+Manager 12 n 1 median/max ms 100.03 100.03 SQL min/max 16 16 RSS MiB 456 machine busy % 20.7
+Manager 13 n 1 median/max ms 110.79 110.79 SQL min/max 16 16 RSS MiB 457 machine busy % 18.9
+Manager 21 n 3 median/max ms 94.21 105.05 SQL min/max 16 16 RSS MiB 457 machine busy % 19.1
+Manager 22 n 1 median/max ms 108.4 108.4 SQL min/max 16 16 RSS MiB 457 machine busy % 19.3
+Manager 23 n 1 median/max ms 109.3 109.3 SQL min/max 16 16 RSS MiB 457 machine busy % 21.1
+Manager 24 n 1 median/max ms 98.5 98.5 SQL min/max 16 16 RSS MiB 457 machine busy % 19.8
+Unauthorized record n 7 median/max ms 8.72 10.15 SQL min/max 8 8 RSS MiB 457 machine busy % 15.7
+Authorized editor n 7 median/max ms 25.76 30.24 SQL min/max 8 8 RSS MiB 457 machine busy % 13.9
+Popular after reuse n 7 median/max ms 12.95 13.52 SQL min/max 6 6 RSS MiB 458 machine busy % 16.0
+Manager review n 7 median/max ms 10.69 12.47 SQL min/max 10 10 RSS MiB 458 machine busy % 14.5
+Request changes n 1 median/max ms 14.18 14.18 SQL min/max 14 14 RSS MiB 458 machine busy % 21.4
+Approve v2 n 1 median/max ms 15.93 15.93 SQL min/max 17 17 RSS MiB 458 machine busy % 15.4
+Set editor policy n 1 median/max ms 13.76 13.76 SQL min/max 12 12 RSS MiB 458 machine busy % 10.0
+Approve v3 n 1 median/max ms 15.99 15.99 SQL min/max 17 17 RSS MiB 458 machine busy % 8.3
+Transfer n 1 median/max ms 15.31 15.31 SQL min/max 14 14 RSS MiB 458 machine busy % 8.3
+Verified three releases, two approvals, historical scores and reassignment
+Guard after (5961, 459, 45, 0, 167)

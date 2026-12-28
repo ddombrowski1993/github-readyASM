@@ -1,5 +1,7 @@
 # Local operation and release decisions
 
+**Governance upgrade** · Reapply the additive Forms migration before starting the matching API. See [migration and operating limits](governance.md#rollout-and-limits) and [governance study](governance-scale.md). On an existing Forms installation, the original settings table alone cannot establish that the new columns and indexes are present. Use disposable PostgreSQL for rehearsals.
+
 This package is for the isolated React and Starlette development branch. There is no change to the independent legacy site. All examples use fabricated records. No hosted database, credential, mail provider or object store is required for this exercise.
 
 ## Schema and recovery

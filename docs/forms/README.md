@@ -1,5 +1,7 @@
 # Field Planner · Forms & Assessments
 
+**Current governance release** · Start with the [illustrated brief](Governance-brief.pdf) and [implementation report](governance.md) for private creation, shared and official libraries, review authority, locks, transfers, updated regression results and current branch information. The sections below record the underlying Forms baseline. The governance report supersedes earlier access and discovery guidance.
+
 **Executive and technical review · December 28, 2026 · local development**
 
 Field Planner now has a Forms & Assessments workspace, a shared questionnaire editor and respondent experience, separately controlled participation and reporting, and an opt-in public collection path. The owner can take a new form from draft to a versioned publication, assign work, collect answers and open the underlying results. The national simulation reconciled **10,000 completed responsibilities out of 15,000**, or **66.7%**, even after 90,000 more optional attempts were added. This is a local test result.
