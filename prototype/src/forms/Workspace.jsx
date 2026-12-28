@@ -266,8 +266,8 @@ function Home({navigate,portal,initial}){
   </div>
 }
 
-export default function Workspace({token,portal,...props}){
-  return <div className={'fa'+(token||portal?' fa-alone':'')}>
-    {token?<Participate context={{token}}/>:<Home {...props} portal={portal}/>}
+export default function Workspace({token,direct,portal,...props}){
+  return <div className={'fa'+(token||direct||portal?' fa-alone':'')}>
+    {token||direct?<Participate context={direct||{token}}/>:<Home {...props} portal={portal}/>}
   </div>
 }

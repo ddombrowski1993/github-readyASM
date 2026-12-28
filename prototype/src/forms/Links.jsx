@@ -74,7 +74,7 @@ export default function Links({form,request,refresh,external}){
       <label>Who can open this link?<select value={settings.audience} onChange={e=>patch({audience:e.target.value})}>
         {Object.entries(audiences).filter(([k])=>external||k!=='anyone').map(([k,v])=><option key={k} value={k}>{v}</option>)}
       </select></label>
-      {settings.audience==='selected'&&<small>Use Permissions to grant “Respond on demand” to specific people or groups. To track assigned work, direct recipients to Assigned to Me instead.</small>}
+      {settings.audience==='selected'&&<small>Use Permissions to grant “Respond on demand” to specific people or groups. For mandatory work, use an Assignment link under Responsibilities.</small>}
       {guest?<small>{anonymous?'Anonymous collection. Avoid identifying questions and uploads. ':''}Anyone with a copy can respond. Contact details are self-reported. Browser limits cannot verify one response per person.</small>:
         <small>Responses include the account identity.{!external&&' Account-free collection is disabled by an administrator.'}</small>}
       <details>

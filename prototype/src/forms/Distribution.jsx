@@ -303,6 +303,7 @@ function Assign({form,run,request,busy,refresh}){
 function Tasks({form,request,run,busy}){
   const [data,set]=useState(null),[search,find]=useState('')
   const [transfer,edit]=useState(null),[person,choose]=useState('')
+  const [invite,show]=useState('')
   function load(page){
     run(async()=>{
       const result=await request('responsibilities',{page:page+1,search})
@@ -320,6 +321,10 @@ function Tasks({form,request,run,busy}){
       {data.rows.map(r=><div className="fa-row" key={r.id}>
         <span className="fd-grow"><b>{[r.store,r.respondent].filter(Boolean).join(' · ')}</b>
           <small>{r.period} · {r.status}{r.due&&' · Due '+r.due}</small></span>
+        {r.status==='open'&&<button onClick={()=>show(invite===r.id?'':r.id)} aria-expanded={invite===r.id}>Assignment link</button>}
+        {invite===r.id&&<label>Only the current assignee can respond. Copy this address for the invitation.
+          <input readOnly aria-label="Assignment address" value={location.origin+'/#assignment='+form.id+'.'+r.id} onFocus={e=>e.target.select()}/>
+        </label>}
         {r.status==='open'&&<button disabled={busy} onClick={()=>{edit(r.id);choose('')}}>Reassign</button>}
         {transfer===r.id&&<>
           <select className="fd-grow" aria-label="New assignee" value={person} onChange={e=>choose(e.target.value)}>
