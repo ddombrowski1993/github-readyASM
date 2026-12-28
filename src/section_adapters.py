@@ -171,10 +171,10 @@ def order_sections(session, slug, filters, ids):
 
     def load(mode, detail):
         p = {**filters, **params_for(filters, mode)}
-        settings = {k:p[k] for k in (*reports.WORK_ORDER_SEARCH, "created_start", "created_end", "analysis_category",
+        settings = {k:p[k] for k in (*reports.WORK_ORDER_SEARCH, *reports.ORDER_OPTIONS, "created_start", "created_end", "analysis_category",
                     "analysis_subcategory", "analysis_mode", "analysis_technician", "repeat_threshold",
                     *("cancel_"+k for k in reports.WORK_ORDER_SEARCH)) if p.get(k)}
-        for key in reports.WORK_ORDER_FACETS:
+        for key in (*reports.WORK_ORDER_FACETS, *reports.ORDER_EXACT):
             value = p.get(key)
             if value:
                 settings[key] = value if isinstance(value, list) else [value]
@@ -183,8 +183,19 @@ def order_sections(session, slug, filters, ids):
 
     if keys & {"overview", "detail"}:
         data = load("", "detail" in keys)
-        add("overview", data["statuses"], detail=[table("Filtered work types", data["work_types"]),
-            table("Full snapshot", [data["overview"]]), table("Full snapshot statuses", data["snapshot_statuses"])])
+        selection = data["selection"]
+        totals = {k: v for k, v in selection.items() if k not in ("months", "rankings")}
+        totals["completion_rate"] = totals["completed"] / totals["total"] if totals["total"] else None
+        breakdowns = [
+            table("Selected orders", [totals], "Completion divides completed by all selected orders."),
+            table("Filtered work types", data["work_types"]),
+            table("Creation months", selection["months"], "Imported orders with a creation date. Months may be partial."),
+        ]
+        breakdowns.extend(table("Top " + key.replace("_", " "), rows) for key, rows in selection["rankings"].items())
+        if data["total"] == data["overview"]["total"]:
+            breakdowns.extend([table("Full snapshot", [data["overview"]]),
+                               table("Full snapshot statuses", data["snapshot_statuses"])])
+        add("overview", data["statuses"], detail=breakdowns)
         add("detail", data["rows"], data["total"])
     if keys & {"technician", "outcomes", "technician_detail"}:
         data = load("technician", "technician_detail" in keys)

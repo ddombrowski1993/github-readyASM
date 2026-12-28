@@ -1,7 +1,10 @@
+import {Breakdown,Insight,Measures,Tokens,count,percent,jumpTo} from './Analytics'
+import OrderSummary,{OrderScope} from './OrderSummary'
 import {usePageState} from './everyday'
 import {storeTypes,typeCodes} from './storeTypes'
 import {useBetHomes} from './BetHomes'
 import BetDestination from './BetDestination'
+import {metrics as metricTopics} from './contextTopics'
 import {SectionHint} from './ContextHelp'
 import EquipmentChanges from './EquipmentChanges'
 import { scheduleReports } from './ScheduleExports'
@@ -985,8 +988,8 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
   const [text, setText, query] = useSearch(initialQuery)
   const [page, setPage] = useState(1)
   const [size, setSize] = useState('50')
-  const [draft, setDraft] = useState({})
-  const [filters, setFilters] = useState({})
+  const [draft, setDraft] = useState(initialQuery?{}:{presence:'latest'})
+  const [filters, setFilters] = useState(draft)
   const [selected, setSelected] = useState(null)
   const params = new URLSearchParams({ q: query, page, size })
   for (const [key, value] of Object.entries(filters)) {
@@ -996,6 +999,8 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
   const [changeRun, setChangeRun] = useState(null)
   const [changeOpened, setChangeOpened] = useState(false)
   const [overviewDetailOpen, setOverviewDetailOpen] = useState(false)
+  const [compact,setCompact]=useState(false)
+  const grouping=useState('Stores')
   const unapplied = JSON.stringify(draft) !== JSON.stringify(filters)
   const changePanel = useRef(null)
   const base = 'workspaces/' + workspace + '/work-orders'
@@ -1003,7 +1008,12 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
   const { data, error, pending: fetching } = useResource(path, onExpired, true)
   const pending = fetching || text !== query
   const exportReady = !pending && !error && !unapplied
+  function latestClosures(){
+    setChangeRun({...data.latest,closures:true})
+    visit('daily')
+  }
   function visit(section){
+    if(section==='explorer')setCompact(false)
     const panel=document.getElementById('order-'+section)
     if(!panel) return
     if(panel.tagName==='DETAILS') panel.open=true
@@ -1024,24 +1034,41 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
   },[data])
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const resetPage = value => { setPage(value); setSelected(null) }
-  const statusNames = ['Open', 'In Progress', 'Completed', 'Canceled', 'Other']
-  const snapshot = new Map((data?.snapshot_statuses ?? []).map(row => [row.status, row.total]))
-  const counted = statusNames.reduce((total, name) => total + (snapshot.get(name) ?? 0), 0)
+  const [trail, setTrail] = useState([])
+  const [wide, setWide] = useState(false)
   const active = query || Object.values(filters).some(value => value.length > 0)
-  function drill(changes) {
-    if (pending || error) return
-    const next = { ...filters, ...changes }
+  function apply(next) {
+    if(next.stores)next={...next,stores:[...new Set(next.stores.filter(Boolean))]}
     setDraft(next); setFilters(next); resetPage(1)
   }
+  function drill(changes, detail=false) {
+    if (pending || error || unapplied) {
+      if (unapplied) jumpTo('order-explorer')
+      return
+    }
+    setTrail([...trail,{filters,query}])
+    apply({ ...filters, ...changes })
+    if(detail){
+      setCompact(true)
+      jumpTo('order-explorer')
+    }
+  }
+  function previous(){
+    const last=trail.at(-1)
+    setText(last.query);apply(last.filters);setTrail(trail.slice(0,-1))
+    jumpTo('order-overview')
+  }
   function clearFilters() {
-    setDraft({}); setFilters({}); setText(''); resetPage(1)
+    apply({}); setText(''); setTrail([]); setCompact(false)
+  }
+  function remove(key,value){
+    if(key==='q'){setText('');resetPage(1);return}
+    drill({[key]:Array.isArray(filters[key])?filters[key].filter(item=>item!==value):''})
   }
   const fields = { normalized_status: 'Normalized status', pm_technician: 'PM technician', work_type_group: 'Work type', priority: 'Priority' }
   const searches = { store_number: 'Store search', work_order_id: 'Work-order search', category: 'Category search',
     short_description: 'Description or notes', created_start: 'Created from', created_end: 'Created to' }
-  const applied = [query && 'Search · ' + query, ...Object.entries(filters).filter(([, value]) => value.length)
-    .map(([key, value]) => (fields[key] ?? searches[key]) + ' · ' + (Array.isArray(value) ? value.join(', ') : value))]
-    .filter(Boolean).join(' / ')
+  const scope = <OrderScope {...{filters,query,remove}} clear={clearFilters} fields={{...fields,...searches}}/>
   const detailColumns = { work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store',
     location: 'Location', assigned_to: 'Assigned to', pm_technician: 'PM technician', normalized_status: 'Status',
     original_status: 'Source status', priority: 'Priority', category: 'Category', subcategory: 'Subcategory',
@@ -1055,39 +1082,19 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
     present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <SectionPage group="orders" workspace={workspace} filters={{...filters,q:query}} ready={exportReady && !!data}>
-    <h1>Work Order Analytics</h1>
-    <p>Compare uploaded snapshots, investigate changes and explore the full filtered order list. The first import establishes the baseline.</p>
-    <AnalysisMenu title="Work order sections" sections={orderSections} busy={!data||pending} active={jump?.section} visit={visit}
-      groups={{'Current work':['overview','daily','explorer'], 'People & services':['technicians','categories'],
-        'Exceptions':['duration','cancellations'], 'Sources & settings':['history','settings','schema']}}/>
-    <WorkOrderImport path={base + '/import'} onExpired={onExpired}
-      onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
+    <div className="bi-head"><h1>Work Order Analytics</h1>
+      <div className="filterbar"><Button onClick={()=>jumpTo('order-upload')}>Import workbook</Button>
+        <Button onClick={()=>jumpTo('order-history')}>View uploads</Button></div></div>
     {error && data && <p role="alert">{error}</p>}
     {data ? <>
-      {active && <Panel title="Active filter drill-down" subtitle={applied}
-        action={<Button onClick={clearFilters}>Clear all filters</Button>}>
-        {pending || error ? <Pending error={error} /> : <>
-          <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
-          <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
-          {exportReady && <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>}
-        </>}
-      </Panel>}
-      <Panel title="Work order overview" action={<ViewActions name="overview"/>} id="order-overview">
-        {!data.overview.total && <p role="status">No work orders are available. Upload a baseline workbook to start tracking changes.</p>}
-        {counted !== data.overview.total && <p role="alert">Snapshot status groups account for {counted} of {data.overview.total} orders. Review status diagnostics below.</p>}
-        <div className="stats">
-          <Stat icon={ClipboardList} tone="blue" label="Snapshot work orders" value={data.overview.total} />
-          <Stat icon={ClipboardList} tone="mint" label="Closed since last upload" value={data.overview.closed_latest} />
-          <Stat icon={ClipboardList} tone="orange" label="Duration flags" value={data.overview.duration_flags} />
-          {[...new Set([...statusNames, ...snapshot.keys()])].map(name => <Stat key={name} icon={ClipboardList}
-            tone={({ Open: 'orange', Completed: 'mint', Canceled: 'red', 'In Progress': 'blue' })[name] || 'teal'}
-            label={name} value={snapshot.get(name) ?? 0} onClick={() => drill({ normalized_status: [name] })} />)}
-        </div>
-        <p>Cards show the full snapshot. Select a status or chart segment to narrow the filtered results.</p>
-        <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} disabled={pending || !!error}
-          onClick={() => drill({ work_type_group: [type] })}>View {type} work orders</Button>)}</div>
-        {pending ? <Pending /> : !error && data.total > 0 && <Suspense fallback={<Pending />}>
-          <WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} drill={drill} /></Suspense>}
+      <Panel title="Work order overview" className="bi-detail" action={<ViewActions name="overview"/>} id="order-overview">
+        {pending||error?<Pending error={error}/>:<OrderSummary {...{data,filters,scope,drill,visit,latestClosures,grouping}} blocked={unapplied} back={trail.length?previous:null}/>}
+        <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} disabled={!exportReady}
+          onClick={() => drill({ work_type_group: [type] },true)}>View {type} work orders</Button>)}</div>
+        <details><summary>Work types and status charts</summary>
+          {!pending&&!error&&data.total>0 && <Suspense fallback={<Pending />}>
+            <WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} drill={patch=>drill(patch,true)}/></Suspense>}
+        </details>
         <details onToggle={event => setOverviewDetailOpen(event.currentTarget.open)}>
           <summary>Filtered work order detail</summary>
           {overviewDetailOpen && !pending && !error && <>
@@ -1097,14 +1104,27 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
           {exportReady && <OrderDownload data={data} path={path + '&format=overview'}>Export filtered work orders from overview</OrderDownload>}
         </details>
         <details><summary>Status diagnostics</summary>
+          <p>All tracked orders · {data.overview.duration_flags} duration flags across all dates. Status labels below include historical records.</p>
           <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
           {data.diagnostics.length > 0 && <a className="button secondary" href={'/api/' + base + '?format=diagnostics'}>
             <Download size={16} />Export status diagnostics</a>}
         </details>
       </Panel>
-      <Panel title="Work Order Explorer" id="order-explorer" action={<><ViewActions name="detail"/><SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" /></>}>
-        {applied && <p>Active filters · {applied}</p>}
-        <form onSubmit={event => { event.preventDefault(); setFilters(draft); resetPage(1) }}>
+    <AnalysisMenu title="Work order sections" sections={orderSections} busy={!data||pending} active={jump?.section} visit={visit}
+      groups={{'Current work':['overview','daily','explorer'], 'People & services':['technicians','categories'],
+        'Exceptions':['duration','cancellations'], 'Sources & settings':['history','settings','schema']}}/>
+    <WorkOrderImport path={base + '/import'} onExpired={onExpired}
+      onImported={() => { resetPage(1); setTrail([]); setRevision(previous => previous + 1) }} />
+      <Panel title="Work Order Explorer" className="bi-detail" id="order-explorer" action={<><ViewActions name="detail"/><SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" /></>}>
+        <div className="bi-tools">
+          <Button onClick={()=>jumpTo('order-overview')}>Back to overview</Button>
+          {trail.length>0 && <Button onClick={previous}>Undo drill-down</Button>}
+          <Button onClick={()=>setCompact(!compact)}>{compact?'Edit filters':'Hide filters'}</Button>
+          {!pending && !error && <b>{count(data.total)} matching work orders</b>}
+        </div>
+        {active && <p className="bi-note">{[query,...Object.values(filters).flat()].filter(Boolean).join(' · ')}</p>}
+        <form onSubmit={event => { event.preventDefault(); setTrail([]); apply(draft) }}>
+          <div hidden={compact} id="order-criteria">
           <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
             <select multiple aria-label={label} value={draft[key] ?? []}
               onChange={event => update(key, Array.from(event.target.selectedOptions, option => option.value))}>
@@ -1113,8 +1133,14 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
           <div className="filterbar">{Object.entries(searches).map(([key, label]) => <label className="select-control" key={key}>{label}
             <input type={key.startsWith('created_') ? 'date' : 'text'} maxLength={250} value={draft[key] ?? ''}
               onChange={event => update(key, event.target.value)} /></label>)}</div>
+          <div className="bi-tools">
+            <label>Exact store numbers<input value={(draft.stores||[]).join(',')} placeholder="101, 102"
+              onChange={e=>update('stores',e.target.value.split(',').map(v=>v.trim().replace(/^0+(?=\d+(?:\.0+)?$)/,'').replace(/^(\d+)\.0+$/,'$1').toUpperCase()))}/></label>
+          </div>
+          </div>
           {unapplied && <p role="status">Apply or clear the changed filters before exporting. Results still show the applied filters.</p>}
-          <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
+          <div className="filterbar">{(!compact||unapplied) && <Button type="submit" variant="primary">Apply filters</Button>}
+            <Button type="button" onClick={()=>setWide(!wide)}>{wide?'Fewer columns':'All order columns'}</Button>
             <Button type="button" onClick={clearFilters}>Clear filters</Button>
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
             {exportReady && <OrderDownload data={data} path={path + '&format=xlsx'}>Export filtered Excel detail</OrderDownload>}
@@ -1122,12 +1148,14 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
           </div>
         </form>
         {pending || error ? <Pending error={error} /> : <>
-          <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns}
-            action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
+          <Grid rows={data.rows.map(row=>({...row,present_in_latest_upload:row.present_in_latest_upload?'Yes':'No'}))} id="work_order_id" columns={wide?workOrderDetailColumns:{
+            work_order_id:'Work order', store_number:'Store',normalized_status:'Status',pm_technician:'PM technician',
+            category:'Category',created_at_source:'Created',present_in_latest_upload:'Latest file'}}
+            action={row => <Button onClick={() => {setSelected(row);requestAnimationFrame(()=>jumpTo('order-selected'))}}>View {row.work_order_id}</Button>} />
           <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
         </>}
       </Panel>
-      {selected && <Panel title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
+      {selected && <Panel id="order-selected" className="bi-detail" title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => {
           const value = selected[key]
           return { field, value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value }
@@ -1143,7 +1171,7 @@ export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial,
       }} />
     </details>
     <details className="panel" id="order-daily" ref={changePanel}><summary>Daily work-order changes</summary>
-      <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
+      <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}:${!!changeRun?.closures}`} path={base + '/changes'} run={changeRun}
         loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
     </details>
     <details id="order-categories" className="panel"><summary>Category and line-of-service analysis</summary>
@@ -1437,7 +1465,7 @@ function WorkOrderImport({ path, onExpired, onImported }) {
     subcategory: 'Subcategory', line_of_service: 'Line of service', work_type: 'Work type',
     pm_technician: 'PM technician', closed_by: 'Closed by', actual_work_duration_minutes: 'Duration (minutes)',
     duration_status: 'Duration status' }
-  return <details className="panel"><summary>Upload work-order workbook</summary>
+  return <details className="panel bi-detail" id="order-upload"><summary>Upload work-order workbook</summary>
     <div className="filterbar">
       <label className="select-control">Work-order Excel file<input type="file" accept=".xlsx" disabled={busy}
         onChange={event => { setDirty(!!event.target.files.length); setFile(event.target.files[0] ?? null); setSheet(''); setMapping(null); setPreview(null); setDigest(''); setNotice(null) }} /></label>
@@ -1465,6 +1493,9 @@ function WorkOrderImport({ path, onExpired, onImported }) {
         ['Duplicate rows', validation.duplicate_row_count], ['Repeated work order IDs', validation.duplicate_unique_work_order_ids],
         ['Missing IDs', validation.missing_work_order_ids], ['Missing or invalid durations', validation.missing_or_invalid_durations],
       ].map(([label, count]) => <span key={label}><b>{count.toLocaleString()}</b>{label}</span>)}</div>
+      <p className="bi-note">Missing or invalid · {validation.invalid_created_dates} creation dates · {validation.invalid_work_start_dates} start times · {validation.invalid_work_end_dates} end times · {validation.missing_stores} store numbers. Numeric durations use minutes. Include units for seconds or hours.</p>
+      {!!Object.keys(validation.ambiguous).length && <p role="status">Several columns may match. Verify the mapping recommendations above before importing.</p>}
+      {validation.duplicate_row_count>0 && <p role="status">One row is kept per order. Rows with a status take priority, then those with a duration. Ties use the first row. Check duplicate details for conflicting assignments or equipment.</p>}
       <p>Previewing {preview.rows.length} of {validation.rows.toLocaleString()} rows</p>
       {validation.missing_required.length > 0 && <p role="alert">Required mappings: {validation.missing_required.map(fieldLabel).join(', ')}</p>}
       {validation.mapping_errors.map(error => <p role="alert" key={error}>{error}</p>)}
@@ -1534,7 +1565,7 @@ const WorkOrderChangeCharts = lazy(() => import('./WorkOrderChangeCharts'))
 const WorkOrderOverviewCharts = lazy(() => import('./WorkOrderChangeCharts').then(module => ({ default: module.WorkOrderOverviewCharts })))
 
 function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) {
-  const [types, setTypes] = useState(null)
+  const [types, setTypes] = useState(run?.closures?['NEWLY_COMPLETED']:null)
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ page })
   if (run) params.set('run', run.id)
@@ -1623,7 +1654,7 @@ function EquipmentDataset({ snapshots, selected, onSelect, results }) {
     const key = dataset || series(recent.find(row => row.cycle === cycle))
     onSelect(String(snapshots.find(row => row.cycle === cycle && series(row) === key).id))
   }
-  return <Panel title="Reporting snapshot" action={<Button onClick={() => {
+  return <Panel id="equipment-dataset" className="bi-detail" title="Reporting snapshot" action={<Button onClick={() => {
     results?.focus({ preventScroll: true })
     results?.scrollIntoView({ block: 'center' })
   }} disabled={!results}>Jump to results</Button>}>
@@ -1710,17 +1741,19 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
   useEffect(()=>{
     if(data && !snapshot) rememberView?.('')
   },[data,snapshot,rememberView])
-  return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1><p>Review completion and outstanding work by source and reporting period. Release month identifies when work was released. Scheduled month identifies the planned visit.</p></div></div>
-    <EquipmentImport canImport={!referenceBusy && !referencePending} setImporting={setImporting} path={base + "/import"} onExpired={onExpired} onImported={result => {
-      if (!result.created) return
-      setReceipt(result)
-      if (!result.historical) activateSnapshot(String(result.id))
-      setRevision(value => value + 1)
-    }} />
-    <details className="panel"><summary>Equipment reporting settings</summary>
-      <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
-    </details>
+  return <>
+    <div className="bi-head"><h1>Equipment Reporting</h1>
+      <div className="filterbar">
+        {snapshot && <Button onClick={()=>jumpTo('equipment-overview')}>Filter results</Button>}
+        <Button onClick={()=>jumpTo('equipment-import')}>Upload report</Button>
+        {snapshot && <Button onClick={()=>jumpTo('equipment-reports')}>Export reports</Button>}
+      </div>
+    </div>
     {!data ? <Pending error={error} /> : snapshot ? <>
+      <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
+        setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
+        <EquipmentSnapshot resultsRef={setResults} keepView={keepView} workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+          onExpired={onExpired} initial={preset} rememberView={rememberView}>
       <EquipmentDataset results={results} snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
       {receipt?.id === snapshot.id && receipt.stores && <div role="status">
         <p>Reported stores · {receipt.stores.Complete || 0} finished · {receipt.stores['Partly complete'] || 0} partly complete · {receipt.stores['No completions'] || 0} still to start · {receipt.stores['Check evidence'] || 0} need evidence · {receipt.stores['No applicable work'] || 0} without eligible work</p>
@@ -1735,15 +1768,21 @@ export function EquipmentReporting({ keepView, workspace, onExpired, initial, re
       <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
         importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
         onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
-      <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
-        setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot resultsRef={setResults} keepView={keepView} workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
-          onExpired={onExpired} initial={preset} rememberView={rememberView} />
+        </EquipmentSnapshot>
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
       <p role="alert">The selected reporting snapshot is no longer available.</p>
       <Button onClick={() => selectSnapshot('')}>Open latest snapshot</Button>
     </> : <Panel title="Reporting snapshots"><p className="empty">No equipment reporting snapshots are available in this workspace.</p></Panel>}
+    <EquipmentImport canImport={!referenceBusy && !referencePending} setImporting={setImporting} path={base + "/import"} onExpired={onExpired} onImported={result => {
+      if (!result.created) return
+      setReceipt(result)
+      if (!result.historical) activateSnapshot(String(result.id))
+      setRevision(value => value + 1)
+    }} />
+    <details className="panel"><summary>Equipment reporting settings</summary>
+      <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
+    </details>
   </>
 }
 
@@ -1873,7 +1912,7 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
+function EquipmentSnapshot({ children, resultsRef, keepView, workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
   const comparison = useRef(initial?.comparison)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
@@ -1889,11 +1928,18 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
   const [filters, setFilters] = useState(initial?.filters || {})
   const [overviewTech, setOverviewTech] = useState(initial?.overviewTech || '')
   const [assignee, setAssignee] = useState(initial?.technician || '')
-  const [openOnly, setOpenOnly] = useState(Boolean(initial?.openOnly))
+  const [orderScope, setOrderScope] = useState(initial?.openOnly?'open':'all')
+  const openOnly=orderScope==='open'
+  const setOpenOnly=value=>setOrderScope(value?'open':'all')
+  const [stores,setStores]=useState([])
+  const [wide,setWide]=useState(false)
+  const [prior,setPrior]=useState(null)
+  const grouping=useState('Equipment')
   const ordersPanel = useRef(null)
   const [dispatch, setDispatch] = useState(initial?.dispatchMonth || '')
   const focusOrders = useRef(Boolean(initial?.order || initial?.technician || initial?.dispatchMonth))
   function resetOrders() {
+    setStores([])
     setDispatch('')
     setAssignee('')
     setOpenOnly(false)
@@ -1911,7 +1957,7 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : dispatch ? { dispatch_month: dispatch } : {}
-  const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
+  const orderFilters = { order_store:stores.join(','), order_technician: assignee, order_scope: orderScope }
   const scope = { ...filters, ...(overviewTech && { technician: overviewTech }) }
   useEffect(()=>{
     rememberView?.(jump?.section || landing.current || 'overview', undefined, {snapshot:String(snapshot.id), report:scope})
@@ -1927,7 +1973,7 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
   }), onExpired, true)
   const { data, error } = overview
   const pending = choices.pending || overview.pending
-  const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope || (defaults.dispatch_month || '') !== dispatch
+  const separateOrders = stores.length>0 || release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope || (defaults.dispatch_month || '') !== dispatch
   const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
   }) : null, onExpired)
@@ -1942,12 +1988,14 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
   useEffect(() => {
     if (data && !pending && focusOrders.current && ordersPanel.current) {
       focusOrders.current = false
-      ordersPanel.current.focus()
+      document.getElementById('equipment-records')?.scrollIntoView({block:'start'})
+      ordersPanel.current.focus({preventScroll:true})
     }
-  }, [data, pending])
+  }, [data, pending, stores, openOnly, assignee])
   if (error) return <div role="alert" className="panel">{error} <Button onClick={() => selectScope({})}>Clear filters</Button></div>
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
   function selectScope(scope, technician = '') {
+    setPrior(null)
     resetOrders()
     setStoreLookup(null)
     setDefaults({ order_technician: '', order_scope: 'all' })
@@ -1972,26 +2020,66 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
   function lookup(number, source) {
     setStoreLookup({ number, source, equipment: filters.equipment, status: filters.status })
   }
+  function inspect({store,technician,equipment,status,open=false,rate}={}) {
+    selectScope({...filters,equipment:equipment||filters.equipment,status:status||filters.status},overviewTech)
+    setPrior({filters,overviewTech})
+    if(store)setStores([store])
+    if(technician)setAssignee(technician)
+    setOrderScope(rate||(open?'open':'all'))
+    focusOrders.current=true
+    requestAnimationFrame(()=>jumpTo('equipment-records'))
+  }
+  function back(){
+    if(prior)selectScope(prior.filters,prior.overviewTech)
+    setPrior(null)
+    jumpTo('equipment-results')
+  }
+  const totals=data?.totals
+  function ranked(key,name) {
+    return {name,rows:data.summary[key].filter(r=>r.open && r[key]).map(r=>({name:r[key],total:r.open}))
+      .sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)), open:value=>inspect({[key]:value,open:true})}
+  }
   return <>
-    {data && <div ref={resultsRef} id="equipment-results" tabIndex={-1}>
-      <p aria-live="polite">{pending ? 'Updating reporting scope…' :
-        ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech,
-          filters.equipment, filters.status, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+    {data && <div ref={resultsRef} id="equipment-results" className="bi-box bi-detail" tabIndex={-1}>
+      <div className="bi-caption" aria-live="polite">
+        {pending ? 'Updating reporting scope…' : <>
+          <b>{snapshot.label || snapshot.scope} · {snapshot.cycle} · As of {snapshot.date}</b>
+          <span>{snapshot.file} · Imported {snapshot.imported_at?.replace('T',' ').slice(0,16)||'date unavailable'}</span>
+          <button className="bi-link" onClick={()=>jumpTo('equipment-dataset')}>Change snapshot</button>
+        </>}
+      </div>
       {!pending && <>
-        <div className="stats">
-          <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
-          <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
-          <Stat icon={ClipboardList} tone="blue" label="Closed complete" value={data.totals.closed} />
-          <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
-        </div>
-        <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
+        <Tokens items={Object.entries(scope).filter(([,v])=>v).map(([k,v])=>[
+          (fields[k]|| (k==='technician'?'Technician':'Status'))+' · '+v,
+          ()=>selectScope({...filters,[k]:''},k==='technician'?'':overviewTech)
+        ])} clear={()=>selectScope({})}/>
+        <Measures items={[
+          {title:'Completion',value:percent(totals.closed,totals.eligible),tone:'good',note:count(totals.closed)+' of '+count(totals.eligible)+' eligible',ratio:totals.completion,
+            help:metricTopics.Completion,action:totals.eligible?()=>inspect({rate:'eligible'}):null},
+          {title:'Total work orders',value:totals.total,help:metricTopics['Total work orders'],note:'All statuses',action:()=>inspect()},
+          {title:'Closed complete',value:totals.closed,note:'Reported closed',tone:'good',
+            action:totals.closed?()=>inspect({status:'Closed Complete'}):null},
+          {title:'Outstanding',value:totals.open,tone:'watch',note:'Accepted + in progress',action:totals.open?()=>inspect({open:true}):null},
+          {title:'Unique stores',value:totals.stores,note:'Reported locations',action:()=>inspect()},
+          {title:'Excluded from rate',value:totals.other,action:totals.other?()=>inspect({rate:'excluded'}):null,note:totals.cancelled+' cancelled · '+totals.unknown+' other',help:['Cancelled and unrecognized statuses are outside the eligible order count.','30']}
+        ]}/>
+        {!totals.total ? <p role="status">No equipment orders match the current selection.</p> :
+          totals.open>0?<><Insight action={()=>inspect({open:true})} label="See outstanding">
+            <b>{data.open_stores} {data.open_stores===1?'store has':'stores have'} outstanding equipment work.</b> Review unfinished stores before proposing carryover.
+          </Insight>
+          <div className="bi-pair">
+            <Breakdown title="Open orders by store" groups={[{name:'Stores',rows:data.open_leaders,prefix:'Store ',note:'Up to six busiest locations',open:store=>inspect({store,open:true})}]} limit={4}/>
+            <Breakdown title="Outstanding work" grouping={grouping} groups={[ranked('equipment','Equipment'),ranked('technician','Technician')]} limit={4} empty="No named groups. Open all outstanding orders to check assignments."/>
+          </div></>:<p>No accepted or in-progress orders in this selection.</p>}
+        {data.ambiguous_orders>0 && <p role="status">{data.ambiguous_orders} orders have an ambiguous assignee. Check the workbook before attributing them to an employee.</p>}
       </>}
     </div>}
-    <Panel title="Reporting scope">{data ? <div className="filterbar" id="equipment-overview" tabIndex={-1}>
+    {children}
+    <Panel className="bi-detail" title="Reporting scope">{data ? <div className="filterbar" id="equipment-overview" tabIndex={-1}>
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       if (key === 'equipment') selectScope({ ...filters, equipment: value }, overviewTech)
       else selectScope({ ...Object.fromEntries(Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index)),
-        equipment: filters.equipment, [key]: value })
+        equipment: filters.equipment, status: filters.status, [key]: value })
     }} />)}
     <Select label="Overview technician" value={overviewTech} options={[{ value: '', label: 'All technicians' }, ...data.filters.technician.filter(Boolean)]}
       onChange={value => selectScope(filters, value)} />
@@ -2037,6 +2125,7 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
       <Grid rows={[{ ...data.population, ...data.totals }]} columns={{ accepted: 'Accepted', wip: 'In progress', stores: 'Unique stores',
         technician_key: 'Reporting assignees', director: 'Directors', rsm: 'RSMs', named_asms: 'ASMs', technicians: 'Technicians with eligible orders' }} />
     </Panel>
+    <p className="bi-note">Configured completion bands · Green ≥ {Math.round(data.thresholds[0]*100)}% · Yellow ≥ {Math.round(data.thresholds[1]*100)}% · Orange ≥ {Math.round(data.thresholds[2]*100)}%</p>
     <EquipmentDefinitions data={data} />
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
@@ -2101,8 +2190,11 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
       <EquipmentPlannedProgress activation={jump?.section === 'planned' ? jump : null} key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
-    <Panel title="Equipment work orders" action={<><ViewActions name="orders" view="orders" disabled={!orders} params={{...releaseFilters,...orderFilters,q:query}}/><SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" /></>}>
+    <Panel id="equipment-records" className="bi-detail" title="Equipment work orders" action={<><ViewActions name="orders" view="orders" disabled={!orders} params={{...releaseFilters,...orderFilters,q:query}}/><SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" /></>}>
       <div id="equipment-orders" className="filterbar" tabIndex={-1} ref={ordersPanel} role="group" aria-label="Filter equipment work orders">
+        <Button onClick={back}>Back to results</Button>
+        <Select label="Add store" value="" options={[{value:'',label:stores.length?'Select another…':'All stores'},...data.store_options.filter(s=>!stores.includes(s))]}
+          onChange={value=>{if(value){setStores([...stores,value]);setPage(1)}}}/>
         <Select label="Work order assignee" value={assignee} options={[{ value: '', label: 'All assignees' },
           ...data.summary.technician.map(row => row.technician).filter(Boolean).sort()]}
           onChange={value => { setAssignee(value); setRelease(null); setPage(1) }} />
@@ -2112,10 +2204,16 @@ function EquipmentSnapshot({ resultsRef, keepView, workspace, navigate, imported
         <label><input type="checkbox" checked={openOnly} onChange={event => { setOpenOnly(event.target.checked); setPage(1) }} /> Outstanding only</label>
         <Button onClick={() => { resetOrders(); setText(''); setRelease(null) }}>Reset work orders</Button>
       </div>
+      <div className="bi-tools">
+        <span className="bi-note">{[snapshot.date,...Object.values(scope),assignee,openOnly?'Outstanding only':''].filter(Boolean).join(' · ')}</span>
+        {['eligible','excluded'].includes(orderScope) && <Tokens items={[[orderScope==='eligible'?'Eligible for completion':'Excluded from completion',()=>{setOrderScope('all');setPage(1)}]]}/>}
+        <Tokens items={stores.map(store=>['Store '+store,()=>{setStores(stores.filter(v=>v!==store));setPage(1)}])}/>
+        <Button onClick={()=>setWide(!wide)}>{wide?'Fewer columns':'All equipment columns'}</Button>
+      </div>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       {!orders ? <Pending error={register.error} /> : <>
-        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', reported_technician: 'Workbook assignee', asm: 'ASM', equipment: 'Equipment', status: 'Status',
-          description: 'Description', raw_status: 'Source status', priority: 'Priority', vendor: 'Vendor', dispatched: 'Month dispatched' }}
+        <Grid rows={orders.orders} id="wo" columns={wide?{ wo: 'Work order', store: 'Store', technician: 'Technician', reported_technician: 'Workbook assignee', asm: 'ASM', equipment: 'Equipment', status: 'Status',
+          description: 'Description', raw_status: 'Source status', priority: 'Priority', vendor: 'Vendor', dispatched: 'Month dispatched' }:{wo:'Work order',store:'Store',technician:'Technician',equipment:'Equipment',status:'Status',dispatched:'Dispatched'}}
           action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
         <Pager page={page} total={orders.orders_total} setPage={setPage} />
       </>}

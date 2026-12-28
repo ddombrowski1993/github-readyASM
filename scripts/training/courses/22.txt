@@ -11,8 +11,8 @@ preview|Review the coverage dates and processing results. A file covering severa
 issues|Open unresolved records. Check stops without clear matches separately. Never force an uncertain stop onto the closest store just to clear a warning.|+r:Unresolved records|?b:Confirm import
 save|Confirm the import, then open the imported period. Check the dates at the top and look for coverage warnings.|+b:Confirm import|+b:Open imported period|?c:.gps-period
 # Read the summary
-tech|Select Maya and verify the vehicle filter. Keep all vehicles when you need every matched trip for this person.|=l:Technician=>Maya Reed|?l:Vehicle|~700|?h:GPS Overview Summary
-overview|Check reported miles, driving minutes and time at recognized stores. Other stops can include suppliers. An unknown location deserves a separate check.|?c:.gps-warning|?h:GPS Overview Summary
+tech|Select Maya and verify the vehicle filter. Keep all vehicles when you need every matched trip for this person.|=l:Technician=>Maya Reed|?l:Vehicle|~700|?c:.gps-key.bi-measures
+overview|Check store arrivals and returns. Miles and time describe recorded activity. Missing coverage can hide visits. Neither a stop nor a trip proves work was completed.|?c:.gps-key .bi-cell:nth-child(4)|?c:.gps-key .bi-cell:nth-child(6)|?c:.bi-insight
 totals|Expand More totals. Compare the number of different stores with total visits. A return to the same store adds a visit without adding a location.|+r:More totals ·|?r:More totals ·
 drive|Open Drive time. Driving share divides included travel minutes by included measured minutes across valid activity. Read the calculation before comparing two periods.|+b:Drive time|?r:travel minutes
 idle|Measured travel and stops are separate from gaps. Idle time may overlap a stop, so don't add it to the total. An unavailable share isn't zero.|?h:Mileage and Route Analysis

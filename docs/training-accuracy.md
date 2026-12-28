@@ -1,10 +1,14 @@
 # Field Planner training accuracy review
 
-27 December 2026 · Development branch `field-planner-2.0` · No production deployment
+28 December 2026 · Development branch `field-planner-2.0` · No production deployment
 
 [Lesson and chapter index](training-library.md) · [Exact durations and file checksums](training-review/media.csv) · [Desktop player](training-review/bet-desktop.png) · [Touch player](training-review/setup-touch.png)
 
-**46 videos** · 26 standard · 20 advanced · 2 h 6 min 42 s total · 349.94 MB of MP4 files · 191 chapters · 2,385 captions.
+**46 videos** · 26 standard · 20 advanced · 2 h 6 min 48 s total · 358.09 MB of MP4 files · 191 chapters · 2,385 captions.
+
+## Analytics update on 28 December
+
+The revised Equipment Reporting, Work Order Analytics and GPS lessons are 20–22 and 30–32. They use the existing Lake District exercises, narration voice and timing workflow. The [analytics review](analytics/README.md) explains the completion denominators, filtering, retained orders and coverage limits. Use the [chapter index](training-library.md) for the current player times. The dated review below describes the previous editions.
 
 ## ASM ownership update on 27 December
 

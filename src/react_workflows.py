@@ -16,6 +16,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from src import equipment_reporting as metrics
+from src import react_order_metrics as order_metrics
 from src import react_equipment_roster as roster
 from src import equipment_reporting_schedule as equipment_schedule
 from src import equipment_reporting_store as equipment_storage
@@ -251,6 +252,7 @@ def _options(frame, column):
 
 def equipment_reporting_data(session, snapshot):
     raw = equipment_storage.work_orders(session, snapshot["id"])
+    raw["store"] = raw.store.map(lambda value: metrics.store_number(value) or value)
     config = equipment_storage.configuration(session)
     index = roster.directory_index(session, config)
     roles = roster.reporting_roles(index, raw["technician_key"].unique())
@@ -353,7 +355,7 @@ def _report_slice(page):
     return slice(None) if page is None else slice((page - 1) * 25, page * 25)
 
 
-def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
+def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, order_scope, query, page, order_store):
     if release_month in release_months:
         if technician is not None:
             frame = frame[frame["technician"].eq(technician)]
@@ -363,10 +365,17 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
     elif release_month is not None:
         frame = frame.iloc[:0]
     # Register-only filters must leave the organizational totals and heatmap intact.
+    if order_store:
+        stores = [metrics.store_number(value) or value.strip() for value in str(order_store).split(",")]
+        frame = frame[frame.store.isin(stores)]
     if order_technician:
         frame = frame[frame["technician"].eq(order_technician)]
-    if open_only:
+    if order_scope == "open":
         frame = frame[frame["open"]]
+    elif order_scope in ("eligible", "excluded"):
+        frame = frame[frame["status"].isin(metrics.ELIGIBLE) == (order_scope == "eligible")]
+    elif order_scope != "all":
+        raise ValueError("Choose a valid equipment order scope.")
     if query:
         keys = ["wo", "store", "technician", "reported_technician", "equipment"]
         matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
@@ -413,7 +422,7 @@ def _release_results(frame, cycle, expected):
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
-                       *, order_technician=None, open_only=False, profile="", orders_only=False, schedule_source=None):
+                       *, order_technician=None, order_store=None, order_scope="all", profile="", orders_only=False, schedule_source=None):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
@@ -423,6 +432,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         # Keep the register independent of hierarchy, metrics and benchmark work.
         fields = [*metrics.DETAIL_COLUMNS, "director", "rsm", "technician_key", "is_person"]
         frame = equipment_storage.work_orders(session, snapshot["id"], columns=fields)
+        frame["store"] = frame.store.map(lambda value: metrics.store_number(value) or value)
         frame["reported_technician"] = frame.technician
         metrics.normalize_reporting_names(frame)
         frame, _ = roster.reconcile(session, frame, equipment_storage.configuration(session))
@@ -430,7 +440,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         for key in (*ORG_FILTERS, "status", "technician"):
             if key in filters:
                 frame = frame[frame[key].eq(filters[key])]
-        return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page)
+        return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, order_scope, query, page, order_store)
     frame, configuration = equipment_reporting_data(session, snapshot)
     regional_orders = frame
     profile_key = metrics.person_key(profile)
@@ -486,6 +496,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         insight = {"description": metrics.insight(ratio, gap, thresholds), "workload": float(ratio - 1), "points": float(100 * gap)}
     summaries = {key: json_records(metrics.aggregate(frame, [key]).sort_values("completion", ascending=False))
                  for key in (*ORG_FILTERS, "technician")}
+    open_stores = frame[frame.open].groupby("store").wo.nunique().sort_values(ascending=False, kind="stable")
     filtered = frame
     expected = {}
     if release_months and schedule_source and schedule_source != "none":
@@ -500,6 +511,10 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     else:
         progress, reported, undated, matrix = pd.DataFrame(), _options(filtered[filtered.is_person], "technician"), [], {}
     return {
+        "open_stores": int(len(open_stores)),
+        "store_options": sorted(set(frame.store)),
+        "open_leaders": [{"name":key, "total":int(value)} for key,value in open_stores.head(6).items()],
+        "ambiguous_orders": int(frame.directory_state.eq("Ambiguous").sum()),
         "scheduled_evidence": expected, "release_matrix": matrix,
         "undated_assignees": undated,
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([totals]))[0],
@@ -519,7 +534,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "release_months": release_months,
         "reported_people": reported,
         "released_progress": json_records(progress),
-        **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, open_only, query, page),
+        **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, order_scope, query, page, order_store),
     }
 
 
@@ -1297,6 +1312,8 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     }
 
 
+ORDER_EXACT = {"stores": "store_number", "categories": "category", "services": "line_of_service"}
+ORDER_OPTIONS = ("presence", "date_quality", "created_month")
 WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "priority")
 WORK_ORDER_EXPORT_SIZE = 125000
 
@@ -1404,8 +1421,9 @@ def work_order_import(session, slug, actor, filename, payload, params):
         orders.lock_work_order_import(session, slug)
         session.execute(text("lock table pm_work_order_duration_rules in share mode"))
     rules = orders.duration_rules(session, slug)
-    normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), rules)
+    normalized = orders.apply_duration_rules(order_metrics.normalize(incoming, mapping), rules)
     validation = orders.validate_normalized(normalized, mapping, ambiguous)
+    validation["missing_stores"] = int(normalized.store_number.eq("").sum())
     previous = orders.latest_upload_run(session, slug)
     previous_id = previous.id if previous else None
     metadata = json.dumps([slug, filename, sheet, mapping, rules, previous_id], sort_keys=True).encode()
@@ -1422,7 +1440,8 @@ def work_order_import(session, slug, actor, filename, payload, params):
     if params.get("confirm") == "true":
         if digest != params.get("digest") or not validation["can_import"]:
             raise ValueError("Validate this workbook again. The file, mapping, duration rules or latest upload may have changed.")
-        return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet)
+        return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet,
+                                                compare_uploads=order_metrics.compare_uploads)
     preview_fields = ["work_order_id", "record_number", "store_number", "created_at", "status", "normalized_status",
                       "category", "subcategory", "line_of_service", "work_type", "pm_technician", "closed_by",
                       "actual_work_duration_minutes", "duration_status"]
@@ -1437,17 +1456,16 @@ def work_order_import(session, slug, actor, filename, payload, params):
 
 
 def work_order_page(session, ordered, params):
-    from src.work_order_detail import format_minutes, inferred_duration_minutes
+    from src.work_order_detail import format_minutes
 
     rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
     for row in rows:
-        row["duration_minutes_display"] = inferred_duration_minutes(row)
+        row["duration_minutes_display"] = order_metrics.display_minutes(row)
         row["duration_display"] = format_minutes(row["duration_minutes_display"])
     return rows
 
 
 def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
-    from src.pm_work_order_analytics import STATUS_TERMS
 
     filters = filters or {}
     size = int(filters.get("size", 25))
@@ -1455,17 +1473,19 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         raise ValueError("Invalid page size.")
     first, last = date_range(filters.get("created_start"), filters.get("created_end"))
     params = {"key": workspace_slug, "query": query, "offset": ((page or 1) - 1) * size, "size": size if page is not None else None}
-    # Reclassify the source as the legacy page does, without rewriting historical rows.
+    # Apply the same rules as the preview, without rewriting historical rows.
     # Some older imports have only the normalized value.
     cases = []
-    for index, (label, terms) in enumerate(STATUS_TERMS):
-        params[f"terms_{index}"] = [f"%{term}%" for term in terms]
+    for index, (label, pattern) in enumerate(order_metrics.STATUS_RULES):
+        params[f"terms_{index}"] = f"(^|[^a-z])({pattern})([^a-z]|$)"
         params[f"label_{index}"] = label
-        cases.append(f"when source_label like any(:terms_{index}) then :label_{index}")
+        cases.append(f"when source_label ~ :terms_{index} then :label_{index}")
     scoped = f"""
         with scoped as (
             select id, trim(work_order_id) as work_order_id,
-                   regexp_replace(trim(coalesce(store_number, '')), '[.]0$', '') as store_number,
+                   case when trim(store_number) ~ '^[0-9]+([.]0+)?$'
+                        then coalesce(nullif(ltrim(split_part(trim(store_number), '.', 1), '0'), ''), '0')
+                        else upper(trim(coalesce(store_number, ''))) end as store_number,
                    trim(record_number) as record_number, location, assigned_to,
                    case when original_status is null then coalesce(nullif(trim(normalized_status), ''), 'Other')
                         {' '.join(cases)} else 'Other' end as normalized_status,
@@ -1500,6 +1520,19 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
             params[key] = value
             field = "concat_ws(' ', short_description, additional_comments, close_notes, work_notes)" if key == "short_description" else key
             conditions.append(f"strpos(lower(coalesce({field}, '')), lower(:{key})) > 0")
+    for key, column in ORDER_EXACT.items():
+        if filters.get(key):
+            conditions.append(f"{column} = any(:{key})")
+            params[key] = filters[key]
+            if key == "stores":
+                params[key] = [metrics.store_number(v) or v.strip().upper() for v in filters[key] if v.strip()]
+    if filters.get("presence") in ("latest","retained"):
+        conditions.append("present_in_latest_upload" if filters["presence"] == "latest" else "not present_in_latest_upload")
+    if filters.get("date_quality") == "undated":
+        conditions.append("created_at_source is null")
+    if filters.get("created_month"):
+        params["created_month"] = filters["created_month"]
+        conditions.append("to_char(created_at_source,'YYYY-MM') = :created_month")
     if first:
         conditions.append("created_at_source >= :first")
         params["first"] = first
@@ -1599,7 +1632,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                 {base} group by store_number order by canceled_count desc, store_number
         """
         summary = records(session.execute(text(summary_sql), params))
-        repeats = [row for row in summary if row["canceled_count"] >= threshold]
+        repeats = [row for row in summary if row["store_number"] and row["canceled_count"] >= threshold]
         if export == "repeats":
             return work_order_workbook(("store_number", "Canceled Count"),
                                        ({"store_number": row["store_number"], "Canceled Count": row["canceled_count"]} for row in repeats))
@@ -1656,14 +1689,20 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         and upload_run_id = (select id from pm_work_order_upload_runs where workspace_key = :key
                             order by uploaded_at desc, id desc limit 1)
     """), params)
+    latest = records(session.execute(text("""
+        select id,uploaded_at,original_filename,row_count,work_order_count,validation_status
+        from pm_work_order_upload_runs where workspace_key=:key order by uploaded_at desc,id desc limit 1
+    """),params))
     return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts,
+            "selection": order_metrics.breakdown(session, scoped, base, params),
+            "latest": latest[0] if latest else None,
             "snapshot_statuses": snapshot_statuses, "facets": facets, "page_size": size,
             "work_types": work_types, "overview": overview,
             "diagnostics": records(session.execute(text(diagnostics_sql + " limit 100"), params))}
 
 
 def work_order_technician_analysis(session, scoped, base, ordered, params, filters, export):
-    from src.work_order_detail import format_minutes, inferred_duration_minutes, technician_summary
+    from src.work_order_detail import format_minutes, technician_summary
 
     choices = list(session.scalars(text(f"{scoped} select distinct pm_technician from scoped order by 1"), params))
     technician = filters.get("analysis_technician")
@@ -1676,7 +1715,7 @@ def work_order_technician_analysis(session, scoped, base, ordered, params, filte
     result = session.execute(text(f"{scoped} select {', '.join(fields)} {base}"), params)
     frame = pd.DataFrame(result.mappings().all(), columns=fields)
     frame["duration_minutes_display"] = (
-        frame.apply(inferred_duration_minutes, axis=1) if not frame.empty else pd.Series(dtype=float)
+        frame.apply(order_metrics.display_minutes, axis=1) if not frame.empty else pd.Series(dtype=float)
     )
     summary = technician_summary(frame, formatter=format_minutes).sort_values(["total", "pm_technician"], ascending=[False, True])
     if export:
@@ -1694,12 +1733,12 @@ def category_labels(row):
 
 
 def work_order_detail_workbook(rows, *, category=False):
-    from src.work_order_detail import DETAIL_COLUMNS, format_minutes, inferred_duration_minutes
+    from src.work_order_detail import DETAIL_COLUMNS, format_minutes
 
     def format_row(row):
         return dict(row, **(category_labels(row) if category else {}),
                     status=row["original_status"], created_at=row["created_at_source"],
-                    duration_display=format_minutes(inferred_duration_minutes(row)))
+                    duration_display=format_minutes(order_metrics.display_minutes(row)))
 
     return work_order_workbook(DETAIL_COLUMNS, (format_row(row) for row in rows))
 

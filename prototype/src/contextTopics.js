@@ -16,9 +16,9 @@ export const pages = {
   'Call-Off & PTO': ['Track absences and planned time off. Choose Add Event, the person, type, status and dates. After saving, check the date range and use the schedule link to review affected visits. Published stops stay in place.', '18'],
   Weather: ['Use Check snowfall for store lots. Choose a city or color for the affected stores. The team forecast has separate filters for dates, severity and alert type.', '19'],
   'Brand Enhancement': ['Track Brand Enhancement service at each store. Select the cycle and compare current coverage with the people credited for completed work.', '37'],
-  equipment: ['Choose a snapshot and use Jump to results for its totals. Check the scope and coverage before comparing completion rates or investigating open work.', '20'],
-  'Work Order Analytics': ['Upload a baseline or review the latest snapshot. Select a status to filter orders. Use Work order explorer for dates and other filters, or Upload history to compare files.', '21'],
-  'GPS Activity & Store Visits': ['Review recorded vehicle activity, travel and store visits. Choose the imported period and verify driver and location matches before interpreting gaps.', '22'],
+  equipment: ['Check the cycle and snapshot date above the totals. Choose a store or equipment bar to inspect outstanding orders before reviewing carryover.', '20'],
+  'Work Order Analytics': ['Check the record source, then select a status, month or workload bar. Outstanding includes open and in-progress orders. Use Upload history to compare files.', '21'],
+  'GPS Activity & Store Visits': ['Choose an arrival count or a store to inspect the matched stops. Check coverage and driver matches before interpreting any gaps.', '22'],
   'Report generation': ['Choose a report and dates. Save reusable filters under My reports. Open More filters to narrow results by person, team, city, status or priority. Verify your selections under Report ready. Edit report settings returns to the form. Generate again after changes.', '23'],
   'Site Visits': ['Plan Visits opens the annual planner. Choose Plan My Route for a personal trip or Quick Record Visit for a walk-in. Use Find stores for this trip to add a group. Annual tools includes Year plan, Complete visit and Visit list.', '24'],
   Landscaping: ['Review landscaping coverage by store and vendor. Start with the assignment list and check unmatched records after an import.', '28'],
@@ -151,6 +151,9 @@ export const actions = {
 }
 
 export const fields = {
+  'Record source': ['An absent order keeps its last reported status. Its current status is unknown until another file reports it.', '21'],
+  'Creation period': ['Creation dates follow the source clock. Presets use your calendar and weeks begin on Monday. Orders with missing dates appear only outside a date range.', '21'],
+  'Visit type': ['Arrivals start in the period. Returns exclude the first arrival at each store in this selection. All sessions also includes visits already in progress.', '32'],
   'Snapshot': snapshot,
   'Dataset scope': ['Choose which reporting records to include. Check scope and filters again before comparing an individual with a broader benchmark.', '20'],
   'Completion measure': ['Work order completion counts eligible orders. Fully completed stores requires all eligible orders at a location to be closed. Check missing reports separately.', '30'],

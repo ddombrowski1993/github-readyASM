@@ -56,6 +56,14 @@ def norm(value):
     return " ".join(str(value or "").casefold().split())
 
 
+def store_key(value):
+    """Only explicit store numbers may lose spreadsheet padding. Keep geofence labels exact."""
+    raw = norm(value)
+    if re.fullmatch(r"[0-9]+(?:[.]0+)?", raw):
+        return raw.split(".")[0].lstrip("0") or "0"
+    return raw
+
+
 def read_rows(filename, payload):
     if not payload or len(payload) > 25 * 1024**2:
         raise ValueError("Choose a nonempty GPS source up to 25 MB.")

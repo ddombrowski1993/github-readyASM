@@ -2,7 +2,7 @@
   "id": "21",
   "title": "Field Planner — Work Order Analytics",
   "description": "Validate an Excel upload, isolate work by technician and store, and export a focused investigation.",
-  "duration": 147.458,
+  "duration": 151.667,
   "chapters": [
     {
       "title": "Load the source",
@@ -14,11 +14,11 @@
     },
     {
       "title": "Investigate one ticket",
-      "start": 98.25
+      "start": 102.458
     },
     {
       "title": "Share the exceptions",
-      "start": 128.917
+      "start": 133.125
     }
   ]
 }

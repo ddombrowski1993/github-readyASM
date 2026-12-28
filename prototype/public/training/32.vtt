@@ -81,192 +81,192 @@ Check unresolved records and the period.
 Confirm this practice import and open
 the results.
 
-00:01:13.000 --> 00:01:13.955 position:66% size:66%
+00:01:11.417 --> 00:01:12.372 position:66% size:66%
 Select Maya.
 
-00:01:14.195 --> 00:01:15.500 position:66% size:66%
+00:01:12.612 --> 00:01:13.916 position:66% size:66%
 Open Store visits.
 
-00:01:15.740 --> 00:01:18.763 position:66% size:66%
+00:01:14.156 --> 00:01:17.179 position:66% size:66%
 The same location counts once in unique
 stores,
 
-00:01:18.763 --> 00:01:21.905 position:66% size:66%
+00:01:17.179 --> 00:01:20.322 position:66% size:66%
 even when the vehicle records multiple
 arrivals.
 
-00:01:23.167 --> 00:01:24.633 position:66% size:66%
+00:01:21.583 --> 00:01:23.050 position:66% size:66%
 Find 4101.
 
-00:01:24.873 --> 00:01:26.835 position:66% size:66%
+00:01:23.290 --> 00:01:25.252 position:66% size:66%
 Compare the three arrivals and total
 
-00:01:26.835 --> 00:01:29.522 position:66% size:66%
+00:01:25.252 --> 00:01:27.939 position:66% size:66%
 time against the shortest and longest
 stays.
 
-00:01:29.762 --> 00:01:32.116 position:66% size:66%
+00:01:28.179 --> 00:01:30.533 position:66% size:66%
 Count returns after the first arrival.
 
-00:01:33.375 --> 00:01:34.863 position:66% size:66%
+00:01:31.792 --> 00:01:33.280 position:66% size:66%
 Choose Under fifteen minutes.
 
-00:01:35.103 --> 00:01:37.842 position:66% size:66%
-Inspect the ten minute stop at 4104.
+00:01:33.520 --> 00:01:36.259 position:66% size:66%
+Inspect the ten minute stop at forty one
+oh four.
 
-00:01:38.082 --> 00:01:41.153 position:66% size:66%
-The duration filter narrows individual
-visits.
+00:01:36.499 --> 00:01:39.101 position:66% size:66%
+The store summary now follows that
+filter.
 
-00:01:41.393 --> 00:01:44.009 position:66% size:66%
-Summary panels can still cover the full
-period.
+00:01:39.341 --> 00:01:41.486 position:66% size:66%
+Daily totals still cover the whole day.
 
-00:01:45.292 --> 00:01:47.454 position:66% size:66%
+00:01:42.750 --> 00:01:44.912 position:66% size:66%
 Review Store Assignment Relationships.
 
-00:01:47.694 --> 00:01:50.038 position:66% size:66%
+00:01:45.152 --> 00:01:47.497 position:66% size:66%
 Avery covers this store for PMT.
 
-00:01:50.278 --> 00:01:52.940 position:66% size:66%
+00:01:47.737 --> 00:01:50.398 position:66% size:66%
 Check whether assignment history was
 available.
 
-00:01:53.180 --> 00:01:55.273 position:66% size:66%
+00:01:50.638 --> 00:01:52.731 position:66% size:66%
 The current assignment can be a
 fallback.
 
-00:01:56.542 --> 00:01:59.698 position:66% size:66%
+00:01:54.000 --> 00:01:57.156 position:66% size:66%
 Choose sixty minutes or more and compare
 longer visits.
 
-00:01:59.938 --> 00:02:03.750 position:66% size:66%
+00:01:57.396 --> 00:02:01.208 position:66% size:66%
 Return to Any duration before reviewing
 the complete schedule.
 
-00:02:05.000 --> 00:02:09.479 position:66% size:66%
+00:02:02.458 --> 00:02:06.938 position:66% size:66%
 Under More GPS reports, choose Schedule
 and Assignment Comparison.
 
-00:02:09.719 --> 00:02:12.592 position:66% size:66%
+00:02:07.178 --> 00:02:10.051 position:66% size:66%
 Check the service and select the
 published winter run.
 
-00:02:13.875 --> 00:02:15.828 position:66% size:66%
+00:02:11.333 --> 00:02:13.286 position:66% size:66%
 Read Published Schedule Comparison.
 
-00:02:16.068 --> 00:02:18.074 position:66% size:66%
+00:02:13.526 --> 00:02:15.533 position:66% size:66%
 For a dated visit, check that day.
 
-00:02:18.314 --> 00:02:20.501 position:66% size:66%
+00:02:15.773 --> 00:02:17.959 position:66% size:66%
 A month only visit uses the month.
 
-00:02:20.741 --> 00:02:23.068 position:66% size:66%
+00:02:18.199 --> 00:02:20.527 position:66% size:66%
 One session must meet the minimum time.
 
-00:02:24.333 --> 00:02:26.350 position:66% size:66%
+00:02:21.792 --> 00:02:23.808 position:66% size:66%
 Filter for Insufficient coverage.
 
-00:02:26.590 --> 00:02:29.221 position:66% size:66%
+00:02:24.048 --> 00:02:26.679 position:66% size:66%
 We have no records for January
 thirteenth.
 
-00:02:29.461 --> 00:02:33.996 position:66% size:66%
+00:02:26.919 --> 00:02:31.454 position:66% size:66%
 Check source coverage before
 interpreting a missing match at 4103.
 
-00:02:35.250 --> 00:02:38.056 position:66% size:66%
+00:02:32.708 --> 00:02:35.514 position:66% size:66%
 No qualifying evidence is a separate
 filter
 
-00:02:38.056 --> 00:02:40.972 position:66% size:66%
+00:02:35.514 --> 00:02:38.431 position:66% size:66%
 for covered visits without a qualifying
 session.
 
-00:02:41.212 --> 00:02:44.361 position:66% size:66%
+00:02:38.671 --> 00:02:41.819 position:66% size:66%
 Neither result establishes that service
 was missed.
 
-00:02:45.625 --> 00:02:47.412 position:66% size:66%
+00:02:43.083 --> 00:02:44.871 position:66% size:66%
 Compare the relationships table.
 
-00:02:47.652 --> 00:02:51.934 position:66% size:66%
+00:02:45.111 --> 00:02:49.392 position:66% size:66%
 The stop at 4104 falls outside Maya's
 January plan.
 
-00:02:52.174 --> 00:02:55.718 position:66% size:66%
+00:02:49.632 --> 00:02:53.177 position:66% size:66%
 Check a possible support request before
 interpreting the detour.
 
-00:02:57.000 --> 00:02:58.215 position:66% size:66%
+00:02:54.458 --> 00:02:55.673 position:66% size:66%
 Choose Drive time.
 
-00:02:58.455 --> 00:03:01.327 position:66% size:66%
+00:02:55.913 --> 00:02:58.785 position:66% size:66%
 Driving share uses included travel
 divided
 
-00:03:01.327 --> 00:03:03.934 position:66% size:66%
+00:02:58.785 --> 00:03:01.393 position:66% size:66%
 by valid travel plus measured stops.
 
-00:03:04.174 --> 00:03:07.646 position:66% size:66%
+00:03:01.633 --> 00:03:05.104 position:66% size:66%
 Avoid adding idle time again when it
 overlaps a stop.
 
-00:03:08.917 --> 00:03:11.262 position:66% size:66%
+00:03:06.375 --> 00:03:08.720 position:66% size:66%
 Compare the travel and store time
 figures.
 
-00:03:11.502 --> 00:03:14.077 position:66% size:66%
+00:03:08.960 --> 00:03:11.535 position:66% size:66%
 Time at stores is only part of stopped
 time.
 
-00:03:14.317 --> 00:03:17.440 position:66% size:66%
+00:03:11.775 --> 00:03:14.899 position:66% size:66%
 A parts pickup can also take time away
 from driving.
 
-00:03:18.708 --> 00:03:20.109 position:66% size:66%
+00:03:16.167 --> 00:03:17.568 position:66% size:66%
 Open Technician day.
 
-00:03:20.349 --> 00:03:22.248 position:66% size:66%
+00:03:17.808 --> 00:03:19.706 position:66% size:66%
 Compare daily mileage and stops.
 
-00:03:22.488 --> 00:03:25.056 position:66% size:66%
+00:03:19.946 --> 00:03:22.514 position:66% size:66%
 Check the timeline for the trip from
 Harbor
 
-00:03:25.056 --> 00:03:27.860 position:66% size:66%
+00:03:22.514 --> 00:03:25.319 position:66% size:66%
 to Park and back before suggesting a
 different route.
 
-00:03:29.125 --> 00:03:30.424 position:66% size:66%
+00:03:26.583 --> 00:03:27.883 position:66% size:66%
 Open Other Stops.
 
-00:03:30.664 --> 00:03:33.240 position:66% size:66%
+00:03:28.123 --> 00:03:30.699 position:66% size:66%
 Check the depot against the original
 report.
 
-00:03:33.480 --> 00:03:37.790 position:66% size:66%
+00:03:30.939 --> 00:03:35.248 position:66% size:66%
 An unclassified destination can be a
 legitimate supplier visit.
 
-00:03:39.042 --> 00:03:40.545 position:66% size:66%
+00:03:36.500 --> 00:03:38.003 position:66% size:66%
 Open Items to review.
 
-00:03:40.785 --> 00:03:44.368 position:66% size:66%
+00:03:38.243 --> 00:03:41.827 position:66% size:66%
 Look for missing days, repeated stops
 and unusual travel.
 
-00:03:44.608 --> 00:03:48.491 position:66% size:66%
+00:03:42.067 --> 00:03:45.949 position:66% size:66%
 Verify the vehicle, coverage and
 threshold behind each flag.
 
-00:03:49.750 --> 00:03:51.428 position:66% size:66%
+00:03:47.208 --> 00:03:48.887 position:66% size:66%
 Choose Reports and Exports.
 
-00:03:51.668 --> 00:03:54.828 position:66% size:66%
+00:03:49.127 --> 00:03:52.287 position:66% size:66%
 Download the store summary for an
 authorized reviewer.
 
-00:03:55.068 --> 00:03:58.482 position:66% size:66%
+00:03:52.527 --> 00:03:55.940 position:66% size:66%
 Keep the period and matching limitations
 with the report.

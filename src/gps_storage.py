@@ -15,7 +15,7 @@ from sqlalchemy import select, text
 
 from src.gps_metrics import file_sessions
 from src.geocoding import expand_street_suffixes
-from src.gps_import import CATEGORIES, digest, norm, prepare
+from src.gps_import import CATEGORIES, digest, norm, prepare, store_key
 from src.models import Employee, Store, Team
 from src.scheduler import haversine_miles
 
@@ -154,6 +154,8 @@ class Directory:
                     self.index[field, v].add(person.id)
         for store in self.stores.values():
             self.index["store", norm(store.store_number)].add(store.id)
+            if store_key(store.store_number):
+                self.index["explicit_store", store_key(store.store_number)].add(store.id)
             if store.address:
                 address = " ".join(filter(None, [store.address, store.city, store.state, store.zip]))
                 self.index["address", _addr(address)].add(store.id)
@@ -214,7 +216,7 @@ class Directory:
                         (alias.get("employee_id") or alias.get("team_id")))
         places = {norm(v) for v in p.get("places", "").split(",") if norm(v)}
         suggestions = set().union(*(self.index["store", place] for place in places))
-        ids = self.index["store", norm(p.get("store"))]
+        ids = self.index["explicit_store", store_key(p.get("store"))]
         address = self.index["address", _addr(p.get("location"))]
         coordinates = self.index["point", (lat, lon)]
         labels = {norm(label) for label in (p.get("labels") or "").split(",")}

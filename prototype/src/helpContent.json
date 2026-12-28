@@ -10,6 +10,7 @@
         {"text": "**Parking distance** starts at 50 meters unless an import specifies a distance. In Imports & Settings, set a workspace distance from 0 to 200 meters. A nearby store needs supporting evidence. Open Other Stops and choose Identify this location to remember a correction."},
         {"text": "**Reports with no trips** need a recognized Daily Report header. Verify the complete reporting window, vehicle list and timezone before choosing Record coverage only. Refresh the preview and confirm. A blank, unreadable or unverified file cannot establish inactivity."},
         {"text": "**Imports & Settings** lets you identify drivers, vehicles and locations. Use effective dates for vehicle borrowing. Classify a residence as Technician home. A warehouse may be a work base. Shared vehicle activity does not establish who else was present."},
+        {"text": "**Choose a visit count** for matching arrivals. Repeat visits count arrivals after the first at each store. Choose a map marker or use the store list for overlapping locations. Select View to inspect the source events. The assigned store list compares current assignments with recorded qualifying sessions, including sessions already underway. Missing evidence can reflect incomplete coverage."},
         {"text": "**Change reporting period** to analyze any part of retained imports. Gray calendar days have no source coverage. An amber underline means coverage is uncertain. A circle indicates no activity recorded. Check Data Coverage for gaps. Use the month, week and day rows to open individual trips. Back restores the prior filters."},
         {"text": "**Review Flags & Exceptions** shows items to check. Set personal or shared thresholds in Imports & Settings. Select a published schedule and enable a qualifying duration to compare visit evidence. GPS cannot establish pay, attendance or completed service. Changes in evidence may require renewed review."},
         {"text": "**Reports & Exports** offers individual downloads or a custom package. Choose the intended subject, dates and audience. Employee distribution excludes private locations, confidential attendance and management notes. Store history and daily activity allow a single visit or event download."}
@@ -383,13 +384,13 @@
       "title": "Equipment Reporting",
       "items": [
         {
-          "text": "Select the reporting snapshot and choose **Jump to results** to see totals. Verify the period, area, reference schedule and technician population."
+          "text": "Check the snapshot, cycle and import date above the totals. Choose **Change snapshot** to review another reporting period. Completion divides Closed Complete by Closed Complete, Accepted and Work In Progress orders. Choose the rate to inspect the eligible orders."
         },
         {
-          "text": "Compare released work with scheduled months. Open store, technician or work order details and check the filters before downloading."
+          "text": "Choose **See outstanding** or a store bar to see unfinished orders. Switch Outstanding work to Technician to check assignments. Add stores to the register for a combined download. **Back to results** restores the reporting scope."
         },
         {
-          "text": "A work order, asset and store are different units. No Reporting Data means evidence is unavailable. Not Assigned and zero completion have separate meanings. Importing a source saves a snapshot."
+          "text": "Totals count work orders. Several can refer to one store or asset. Compare released work with scheduled months, reconcile incomplete stores, then review and approve any carryover separately in Carryover & Backlog. Missing evidence alone does not establish missed service."
         }
       ]
     },
@@ -398,13 +399,13 @@
       "title": "Work Order Analytics",
       "items": [
         {
-          "text": "The first workbook is the baseline. Later snapshots support Daily changes. The overview cards show the full snapshot. Select a status to filter matching records."
+          "text": "Check **Record source** first. Latest upload only shows orders in the newest workbook. All tracked orders includes the last known status for absent orders. Closed since last upload compares files across the workspace. The first upload sets a baseline."
         },
         {
-          "text": "Inspect the source and date before importing. Use the explorer to filter records and notes. Check recorded timestamps, calculated duration and applicable thresholds."
+          "text": "Choose **See outstanding** for open and in-progress orders. Completion divides completed orders by every matching ticket, including cancellations. Select a month, status or workload bar. Use **Undo drill-down** to return. Creation months can be incomplete."
         },
         {
-          "text": "Exports use filtered records across pages. Changing a filter leaves source history intact. Review uploads before changing the baseline."
+          "text": "In Work Order Explorer, separate exact store numbers with commas. Apply changes before downloading all matching pages. Check status mappings, repeated identifiers, dates and duration units before confirming an import. Daily changes records when changes were detected."
         }
       ]
     },

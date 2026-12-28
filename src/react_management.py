@@ -202,7 +202,11 @@ def managed_equipment(engine, accounts, actor_id, params):
         for index, (owner, identifiers) in enumerate(selected.items()):
             values[f"snapshots{index}"] = identifiers
             queries.append(f"""
-                select upper(trim(wo)) as wo, store, director, rsm, asm, technician, equipment, status
+                select upper(trim(wo)) as wo,
+                       case when trim(store) ~ '^[0-9]+([.]0+)?$'
+                            then coalesce(nullif(ltrim(split_part(trim(store), '.', 1), '0'), ''), '0')
+                            else trim(store) end as store,
+                       director, rsm, asm, technician, equipment, status
                 from {schemas[owner]}.equipment_reporting_work_orders
                 where snapshot_id = any(:snapshots{index})
             """)

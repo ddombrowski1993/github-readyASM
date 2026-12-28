@@ -3989,11 +3989,12 @@ def equipment_snapshot(request):
             release_month = dispatch
         assignee = request.query_params.get("order_technician", "")
         scope = request.query_params.get("order_scope", "all")
-        if len(assignee) > 250 or scope not in ("all", "open"):
+        store = request.query_params.get("order_store", "")
+        if len(store) > 2000 or len(assignee) > 250 or scope not in ("all", "open", "eligible", "excluded"):
             raise ApiError(400, "Invalid equipment work order filter.")
         return JSONResponse(workflows.equipment_overview(
             session, snapshot, filters, query, page, release_month, technician,
-            order_technician=assignee, open_only=scope == "open",
+            order_technician=assignee, order_store=store, order_scope=scope,
             orders_only=request.query_params.get("orders_only") == "1",
             schedule_source=request.query_params.get("source"),
             profile=" ".join(str(actor.get(key) or "") for key in ("first_name", "last_name")),
@@ -4609,8 +4610,8 @@ def work_order_register(request):
     _, slug, schema = workspace_context(request)
     query, page = search_params(request)
     params = request.query_params
-    filters = {key: params.getlist(key) for key in workflows.WORK_ORDER_FACETS}
-    filters.update({key: params[key] for key in (*workflows.WORK_ORDER_SEARCH, "created_start", "created_end", "size") if key in params})
+    filters = {key: params.getlist(key) for key in (*workflows.WORK_ORDER_FACETS, *workflows.ORDER_EXACT)}
+    filters.update({key: params[key] for key in (*workflows.WORK_ORDER_SEARCH, *workflows.ORDER_OPTIONS, "created_start", "created_end", "size") if key in params})
     if params.get("analysis") == "category":
         filters.update({key: params[key] for key in ("analysis", "analysis_category", "analysis_subcategory", "analysis_mode") if key in params})
     elif params.get("analysis") == "technician":

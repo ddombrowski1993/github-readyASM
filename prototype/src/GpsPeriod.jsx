@@ -1,9 +1,10 @@
+import {periodRange,periods} from './Analytics'
 import {api} from './live'
 import React, {useEffect, useMemo, useState} from 'react'
 import {CalendarDays, ChevronLeft, ChevronRight} from 'lucide-react'
 import {Button, Select} from './ui'
 
-const modes=['Single Day','Week','Month','Multiple Months','Quarter','Year to Date','Custom Date Range','All Available Data']
+const modes=[...periods.slice(0,-1),'Single Day','Week','Month','Multiple Months','Quarter','Year to Date','Custom Date Range','All Available Data']
 const date=day=>new Date(day+'T00:00:00Z')
 const iso=d=>d.toISOString().slice(0,10)
 const shift=(day,offset)=>iso(new Date(date(day).getTime()+86400000*offset))
@@ -20,6 +21,10 @@ export function available(profile,vehicle) {
 }
 
 function range(mode,anchor,finish,bounds,zone) {
+  if (periods.includes(mode)) {
+    const [start,end]=periodRange(mode,today(zone))
+    return {start,end}
+  }
   let start=anchor, end=anchor
   if(mode==='Week') {
     start=shift(anchor,-((date(anchor).getUTCDay()+6)%7))
@@ -103,7 +108,7 @@ export default function GpsPeriod({profile,filters,apply,base,onExpired,revision
     {open && <div className="gps-calendar">
       <div>
         <Select label="Reporting period" options={modes} value={mode} onChange={m=>{setMode(m);setSecond(false)}}/>
-        {mode!=='All Available Data' && mode!=='Year to Date' && <>
+        {mode!=='All Available Data' && mode!=='Year to Date' && !periods.includes(mode) && <>
           <label>{pair?'Start date':'Date within period'}<input type="date" value={anchor} onChange={e=>update(e.target.value,false)}/></label>
           {pair && <label>End date<input type="date" value={finish} onChange={e=>update(e.target.value,true)}/></label>}
         </>}

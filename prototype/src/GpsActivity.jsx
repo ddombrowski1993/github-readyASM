@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom'
+import {Measures,Insight,Breakdown,count,jumpTo} from './Analytics'
 import {gpsMetrics,gpsTabs} from './contextTopics'
 import {Hint,SectionHint} from './ContextHelp'
 import React,{useContext,useEffect,useState} from 'react'
@@ -262,7 +264,78 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
   </Panel>
 }
 
-function Reports({restore,workspace,base,config,filters,go:forward,change,tab,revision,refresh,onExpired}){
+function VisitMap({points,go}) {
+  const stores=points.map((r,i)=>({...r,id:i+1,latitude:r.lat,longitude:r.lon})).filter(located)
+  if (!stores.length)return <p>No matched stores with authorized coordinates in this selection.</p>
+  const open=id=>go(2,{store:points[id-1].store_number},'visits')
+  return <Panel title="Recorded store activity">
+    <div className="bi-tools">
+      <span className="mint">Qualifying</span><span className="blue">Other matched stops</span>
+      <Select label="Find a store on the map" value="" onChange={id=>id&&open(Number(id))}
+        options={[{value:'',label:'Select a store…'},...stores.map(r=>({value:String(r.id),label:r.store_number+' · '+r.visits+' arrivals'}))]}/>
+    </div>
+    <p className="bi-note">Choose a marker or use the list for overlapping stores. {points.length-stores.length} stores without coordinates.</p>
+    <GeographicMap title="Matched stores" stores={stores} clusterStores selectOnMarker onStore={open}
+      fitKey={JSON.stringify(stores.map(r=>[r.lat,r.lon]))}
+      colorFor={r=>r.qualifying_visits?'#087c62':'#2563eb'}
+      describe={r=>[r.visits+' arrivals',r.repeat_visits+' returns',r.minutes==null?'Duration unavailable':count(r.minutes)+' measured minutes']}/>
+  </Panel>
+}
+
+function driverLabel(config,person){
+  if(!person)return ''
+  return person.name+(config.employees.some(other=>other.id!==person.id && other.name===person.name)?' · #'+person.id:'')
+}
+
+function ActivitySummary({summary:s,scope,filters,config,go,tab,change,coverage}) {
+  const scoped=detailFilters.some(k=>filters[k])||filters.assignment||filters.visit_kind
+  const visit=scoped?scope:s
+  const source=config.profiles[filters.profile]
+  const employee=config.employees.find(r=>String(r.id)===String(filters.employee_id))
+  const subject=[driverLabel(config,employee),config.teams[filters.team_id],filters.vehicle&&'Vehicle '+filters.vehicle].filter(Boolean).join(' · ')||'All technicians and vehicles'
+  const known=s.visits!=null
+  const gaps=scope.current_gaps
+  const threshold=scope.threshold
+  const arrival=(kind,title,key,note)=>({title,value:known?visit[key]:null,note,
+    help:gpsMetrics[key]||(key==='qualifying_visits'?['Matched arrivals with a complete measured duration at or above the selected minimum. A session already in progress can support schedule evidence without adding an arrival.','32']:null),
+    action:known && visit[key] && (kind==='arrivals'||!filters.visit_kind||['arrivals',kind].includes(filters.visit_kind))?
+      ()=>go(2,{visit_kind:kind==='arrivals'&&filters.visit_kind?filters.visit_kind:kind},'visits'):null})
+  return <div className="bi-box">
+    <div className="bi-caption">
+      <b>{filters.start} – {filters.end}</b><span>{subject} · {source.timezone}</span>
+      <span>Last import · {localTime(coverage.last_import)||'Unavailable'}</span>
+      <button className="bi-link" onClick={()=>jumpTo('gps-options')}>Change period or technician</button>
+    </div>
+    {scoped && <p className="bi-note">Visit counts follow the store and visit filters. Travel and coverage include the full period for this selection.</p>}
+    <Measures className="gps-key" items={[
+      arrival('arrivals','Stores visited','unique_stores','Distinct arrivals by store'),
+      arrival('arrivals','Store visits','visits','Matched arrivals'),
+      arrival('qualifying','Qualifying visits','qualifying_visits',threshold==null?'Rule disabled':'At least '+threshold+' min'),
+      arrival('returns','Repeat visits','repeat_visits','After first arrival'),
+      {title:'Store time',value:known?(scoped?scope.minutes:s.store_minutes):null,note:(scoped?scope.incomplete:s.incomplete_store)?'Partial minutes':'Measured minutes',
+        help:['Measured stop minutes inside the period. Overlapping intervals for the same vehicle or person count once. Separate session rows can overlap.','32'],
+        action:known?()=>go(2,{},'visits'):null},
+      {title:'Miles driven',value:s.miles,note:s.incomplete_miles?'Partial distance':'Reported distance',action:()=>go(5)},
+      {title:'Travel time',value:s.travel_minutes,note:s.incomplete_travel?'Partial minutes':'Recorded minutes',action:()=>go(5)},
+      {title:'Driving share',value:show('travel_percent',s.travel_percent),note:'Eligible time only',help:gpsMetrics.travel_percent,action:()=>go(5)}
+    ]}/>
+    {known ? <Insight action={()=>go(1)} label="Review days">
+      <b>{s.observed_days} dates with recorded activity</b> · {s.outside_days} outside coverage · {s.uncertain_days} uncertain.
+      {s.overlap_conflict?' Overlapping records conflict. Check the timeline.':''} Activity cannot confirm work completion.
+    </Insight>:<p role="status">No recorded activity or confirmed coverage for this selection. Missing GPS data cannot establish inactivity.</p>}
+    {scoped && <button className="bi-link" onClick={()=>change({store:'',location_type:'',duration_band:'',match_quality:'',assignment:'',visit_kind:''})}>Clear visit filters</button>}
+    {!scoped && gaps && <details className="bi-gaps"><summary>{gaps.length} currently assigned {filters.service} stores without a recorded qualifying session</summary>
+      <p>Current active inventory compared with selected activity. Includes qualifying time carried into the period. Assignments may have changed and coverage may be incomplete.</p>
+      <div className="bi-tokens">{gaps.map(store=><button key={store} onClick={()=>go(2,{store},'visits')}>Store {store}</button>)}</div>
+    </details>}
+    {tab===0 && scope.points.length>0 && <Breakdown title="Store arrivals" limit={4} groups={[{
+      name:'Stores',prefix:'Store ',rows:scope.points.filter(r=>r.visits).map(r=>({name:r.store_number,total:r.visits}))
+        .sort((a,b)=>b.total-a.total).slice(0,8),note:'Most arrivals in the selection',open:store=>go(2,{store,visit_kind:filters.visit_kind||'arrivals'},'visits')
+    }]} empty="Only sessions already in progress."/>}
+  </div>
+}
+
+function Reports({slot,restore,workspace,base,config,filters,go:forward,change,back,tab,revision,refresh,onExpired}){
   const pendingStop=React.useRef(null)
   const [pages,paginate]=useState(restore.pages || {})
   const restored=React.useRef(false)
@@ -275,6 +348,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
   const [state,update]=useState({})
   const [retry,repeat]=useState(0)
   const ids=sections[tab].filter(id=>(config.titles[id]||config.extras[id])&&(id!=='periods'||filters.compare_start)&&(id!=='areas'||filters.compare_areas))
+  if(tab===2 && (filters.store||filters.visit_kind||restore.identify==='visits') && ids.includes('gps.visit_details'))ids.unshift(...ids.splice(ids.indexOf('gps.visit_details'),1))
   if(tab===2 && filters.schedule && config.titles["gps.schedule_comparison"]) ids.unshift('gps.schedule_comparison')
   const requested=tab===5?[...ids,...drivingDays]:ids
   const request=JSON.stringify({filters,tables:Object.fromEntries(requested.map(id=>[id,pages[id]||1]))})
@@ -287,6 +361,10 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
     return ()=>controller.abort()
   },[base,request,version,onExpired])
   useEffect(()=>{
+    if(restore.identify==='visits' && state.version===version && state.data && restore.scroll==null){
+      jumpTo('gps-visit-results')
+      return
+    }
     if(restored.current || restore.scroll==null || state.version!==version || !state.data)return
     restored.current=true
     const row=restore.row && document.querySelector('[data-gps-row="'+CSS.escape(restore.row)+'"]')
@@ -307,6 +385,15 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
   const summary=data.tables['gps.overview']?.rows[0]
   const coverage=data.coverage_detail
   return <>
+    {slot && summary && tab===0 && createPortal(<ActivitySummary {...{summary,scope:data.visit_scope,filters,config,go,tab,change,coverage}}/>,slot)}
+    {tab===2 && data.visit_scope && <>
+      <div className="bi-caption" id="gps-map-summary">
+        <b>{data.visit_scope.visits} matching arrivals · {data.visit_scope.unique_stores} stores</b>
+        <span>{data.visit_scope.qualifying_visits==null?'Qualification disabled':data.visit_scope.qualifying_visits+' qualifying'} · {data.visit_scope.repeat_visits} returns</span>
+      </div>
+      {!data.visit_scope.visits && <p>No matching arrivals were recorded. Check coverage, filters and sessions already in progress.</p>}
+      {data.visit_scope.points.length>0 && <VisitMap points={data.visit_scope.points} go={go}/>}
+    </>}
     <div className="gps-warning">
       <strong>Data coverage</strong> · {coverage.outside_days} dates outside coverage · {coverage.uncertain_days} partial or uncertain
       <div>Last import in scope · {localTime(coverage.last_import)||'Unavailable'}</div>
@@ -332,7 +419,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
         options={[{value:'',label:'All scheduled visits'},{value:'unmatched',label:'No qualifying evidence'},
           {value:'missing',label:'Insufficient coverage'},{value:'matched',label:'Qualifying evidence'},{value:'pending',label:'Pending work'}]} />
     </TaskPanel>}
-    {summary&&<div className="gps-key">{[['Driving share','travel_percent',5],['Measured travel (min)','travel_ratio_minutes',5],['Miles driven','miles',5],['Stores visited','unique_stores',2]].map(([title,k,target])=>
+    {summary&&tab!==0&&<div className="gps-key">{[['Driving share','travel_percent',5],['Measured travel (min)','travel_ratio_minutes',5],['Miles driven','miles',5],['Stores visited','unique_stores',2]].map(([title,k,target])=>
       <div className="gps-total" key={k}><button onClick={()=>go(target)}>{title}<strong>{show(k,summary[k])}<ArrowRight size={18}/></strong></button>{gpsMetrics[k] && <Hint title={title} topic={gpsMetrics[k]}/>}</div>)}</div>}
     {summary && tab===5 && <TaskPanel title="Drive time" status={summary.driving_target}
       help="Use this to investigate travel patterns. Choose a technician, then open a month, week or day. Driving share divides reported travel by measured travel plus stops on eligible days. For example, 90 of 300 measured minutes is 30%. Unknown times and conflicting overlaps can limit coverage. Filters leave imports and schedules unchanged.">
@@ -362,6 +449,16 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       const panel=<Report pendingStop={pendingStop} key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
       day={filters.start===filters.end?data.tables['gps.daily_activity']?.rows[0]:null}
       table={data.tables[id]} page={n=>paginate({...pages,[id]:n})}/>
+      if(tab===2 && id==='gps.visit_details')return <div key={id} className="bi-detail" id="gps-visit-results">
+        <div className="bi-tools">
+          {back && <Button icon={ArrowLeft} onClick={back}>Return to previous results</Button>}
+          {!!data.visit_scope?.points.length && <Button onClick={()=>jumpTo('gps-map-summary')}>View store map</Button>}
+          <span className="bi-note">{[filters.start+' – '+filters.end,
+            driverLabel(config,config.employees.find(e=>String(e.id)===String(filters.employee_id))),
+            filters.store&&'Store '+filters.store,filters.visit_kind,filters.duration_band,filters.assignment].filter(Boolean).join(' · ')}</span>
+        </div>
+        {panel}
+      </div>
       return tab===0 && ['gps.coverage','calendar','gps.repeat_visits','gps.review_flags'].includes(id)?
         <details className="gps-more" key={id}><summary>{config.titles[id]||config.extras[id]} · {data.tables[id].total} records</summary>{panel}</details>:panel
     })}
@@ -390,7 +487,7 @@ export function TechnicianTravel({workspace,employee,first,last,cutoff,onExpired
   const profile=chosen || (profiles.length===1?profiles[0][0]:'')
   const [year,month]=last.split('-').map(Number)
   const end=last===cutoff.slice(0,7)?cutoff:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)
-  return <div className="gps">
+  return <div className="gps bi-gps">
     <h4>GPS travel · {person.name} · #{employee}</h4>
     <p>Current directory match. GPS covers this technician’s recorded activity across all locations, independent of equipment filters.
       Driving share divides included travel by measured travel and stops. Changes compare consecutive full months with declared coverage. Driving change is in percentage points. Mileage and driving share alone do not indicate performance.</p>
@@ -438,6 +535,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
     ...(initial?.store ? {store:initial.store} : initial?.employee ? {employee_id:initial.employee} : {}),
     ...(initial?.vehicle?{profile:initial.profile,vehicle:initial.vehicle}:{})}})
   const [stack,save]=useState([])
+  const [slot,setSlot]=useState(null)
   const {tab}=current
   if(error||!config)return <Pending error={error}/>
   if(!config.ready)return <Panel title="GPS Activity & Store Visits"><p role="status">Setup required. An administrator must apply the GPS database migration for this workspace.</p></Panel>
@@ -469,15 +567,17 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
   const selectedDriver = r=>String(r.id)===String(filters.employee_id)
   const guest = config.employees.some(r=>selectedDriver(r) && !onTeam(r))
   const periods=source && filters.start && filters.end
-  const active=[...detailFilters,'employee_id','team_id','vehicle','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
-  return <div className="gps">
-    <div className="gps-title"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
+  const back=stack.length?()=>{set(stack.at(-1));save(stack.slice(0,-1))}:null
+  const active=[...detailFilters,'visit_kind','employee_id','team_id','vehicle','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
+  return <div className="gps bi-gps">
+    <div className="gps-title bi-head"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
       {tab!==8 && <div className="gps-flex" role="group" aria-label="GPS actions">
         {periods && tab!==7 && <Button onClick={()=>go(7)}>Export reports</Button>}
         {config.management && <Button onClick={()=>go(8)}>GPS settings</Button>}
         {config.management && <Button icon={Upload} variant="primary" onClick={()=>go(8)}>Upload GPS Report</Button>}
       </div>}
     </div>
+    {periods && tab===0 && <div ref={setSlot} className="bi-slot"/>}
     {periods && <TaskPanel title="What do you want to check?" help="Choose a technician and period, then open a day to review the trip timeline. Store matching uses available identifiers and locations. Investigate uncertain matches before drawing conclusions. GPS alone cannot verify service, attendance or misconduct.">
       <div className="gps-nav" aria-label="GPS destinations" role="group">
         {[[0,'Overview'],[1,'Technician day'],[2,'Store visits'],[5,'Drive time'],[6,'Items to review']].map(([i,t])=>
@@ -492,7 +592,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
       <p>{config.located} stores have coordinates for matching. {config.missing_addresses} need street addresses.</p>
       {config.management?<Button onClick={()=>go(8)}>Review store addresses and import settings</Button>:<p>A manager can import the first report.</p>}
     </Panel>}
-    {periods && tab!==8 && <div className="panel gps-filters">
+    {periods && tab!==8 && <div id="gps-options" className="panel gps-filters bi-detail" tabIndex={-1}>
       <div className="gps-flex"><h3>Show results for</h3><span>{active.length} active filters · {filters.start} – {filters.end}</span>
         <Button onClick={()=>{save([]);set({tab,filters:{profile,service:'PMT',start,end}})}}>Clear filters and show all dates</Button>
       </div>
@@ -504,7 +604,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
           options={Object.entries(profiles).map(([value,p])=>({value,label:p.timezone+' · Imports '+p.imports.join(', ')}))}
           onChange={v=>{const b=available(profiles[v],'');change({profile:v,start:b.start,end:b.end,vehicle:''})}}/>}
         {pick('employee_id','Technician',choices(Object.fromEntries(config.employees.filter(r=>onTeam(r)||selectedDriver(r))
-          .map(r=>[r.id,r.name+(r.active?'':' · Inactive')+(onTeam(r)?'':' · Visiting driver')])),'All technicians'))}
+          .map(r=>[r.id,driverLabel(config,r)+(r.active?'':' · Inactive')+(onTeam(r)?'':' · Visiting driver')])),'All technicians'))}
         {pick('team_id','Team',choices(config.teams,'All teams'),{employee_id:''})}
         {pick('vehicle','Vehicle',[{value:'',label:'All vehicles'},...source.vehicles])}
       </div>
@@ -512,7 +612,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
         Team vehicle coverage cannot establish individual coverage.</p>}
       <details open={tab===2||tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
         <summary>More filters and schedule comparison<SectionHint title="More filters and schedule comparison"/></summary><div className="gps-form">
-        <label>Store number<input type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>
+        <label>Store number<input placeholder="101, 102" type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>
         {pick('location_type','Location type',[{value:'',label:'All locations'},...config.categories.map(value=>({value,label:label(value)}))])}
         {pick('match_quality','Match quality',[{value:'',label:'All matches'},'Confirmed','Inferred','Ambiguous','Unmatched'])}
         {pick('duration_band','Duration in minutes',[{value:'',label:'Any duration'},'Under 15','15 to under 60','60 or more','Unknown'])}
@@ -528,14 +628,15 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
       </details><Compare key={[filters.compare_start,filters.compare_end].join("/")} filters={filters} change={change}/>
     </div>}
     {(periods||tab===8)&&<div className="gps-guide"><b>{tabs[tab]}</b> {guides[tab]}</div>}
-    {detailFilters.some(k=>filters[k]) && <p>Filters apply to visit details and timeline intervals, including the map and detail downloads. Daily totals and coverage include all activity.
+    {detailFilters.some(k=>filters[k]) && <p>Visit filters narrow store summaries, visits, intervals and their downloads. Daily totals and coverage include all activity.
       {![1,2,3].includes(tab) && <Button onClick={()=>go(1)}>Show matching intervals</Button>}</p>}
-    {[...detailFilters,'timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
-      {[...detailFilters,'timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
+    {[...detailFilters,'visit_kind','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
+      {[...detailFilters,'visit_kind','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
         onClick={()=>change(k.startsWith('compare_')?{compare_start:'',compare_end:''}:{[k]:''})}>{label(k)} · {filters[k]} ×</Button>)}
     </div>}
-    {stack.length>0 && <Button icon={ArrowLeft} onClick={()=>{set(stack.at(-1));save(stack.slice(0,-1))}}>Back to {tabs[stack.at(-1).tab]}</Button>}
+    {stack.length>0 && <Button icon={ArrowLeft} onClick={back}>Back to {tabs[stack.at(-1).tab]}</Button>}
     {tab===2 && <div className="gps-form">
+      {pick('visit_kind','Visit type',[{value:'',label:'All sessions'},{value:'arrivals',label:'Arrivals'},{value:'qualifying',label:'Qualifying arrivals'},{value:'returns',label:'Returns only'}])}
       {pick('assignment','Assignment',[{value:'',label:'All relationships'},'Own','Assigned team','Other technician','Unassigned','Unresolved'])}
     </div>}
     {tab===6 && <div className="gps-form">
@@ -545,7 +646,7 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
       {pick('severity','Severity',[{value:'',label:'Any severity'},'Review suggested','Outside configured range'])}
     </div>}
     {tab===8?<GpsSettings identify={current.identify} {...{base,workspace,config,open,onExpired,revision}} onSaved={refresh}/>:
-      periods?<Reports restore={current} key={JSON.stringify([tab,filters,modules])} {...{base,workspace,config,filters,tab,onExpired,refresh,revision,change,go}}/>:
+      periods?<Reports slot={slot} restore={current} key={JSON.stringify([tab,filters,modules])} {...{base,workspace,config,filters,tab,onExpired,refresh,revision,change,go,back}}/>:
       null}
   </div>
 }

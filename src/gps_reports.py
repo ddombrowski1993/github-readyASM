@@ -10,7 +10,7 @@ from src.auth import accessible_accounts, _safe_identifier
 
 from src import gps_context as context, gps_metrics as metrics, gps_storage as db, hybrid_modules
 from src.gps_api import STATUSES, DUTIES
-from src.gps_import import CATEGORIES, digest, norm
+from src.gps_import import CATEGORIES, digest, norm, store_key
 from src.react_attendance import date_input
 from src.react_api import ApiError
 
@@ -209,6 +209,7 @@ def _validate(filters):
         "location_type",
         "match_quality",
         "duration_band",
+        "visit_kind",
     }
     if (
         not isinstance(filters, dict)
@@ -222,6 +223,8 @@ def _validate(filters):
         raise ValueError("Choose a match quality.")
     if filters.get("duration_band") not in (None, "", "Under 15", "15 to under 60", "60 or more", "Unknown"):
         raise ValueError("Choose a duration in minutes.")
+    if filters.get("visit_kind") not in (None, "", "arrivals", "qualifying", "returns"):
+        raise ValueError("Choose a visit type.")
     if filters.get("timeline_kind") not in (None, "", "travel", "stop", "idle"):
         raise ValueError("Choose an activity type.")
     if filters.get("evidence_filter") not in (None, "", *EVIDENCE_FILTERS):
@@ -356,8 +359,15 @@ DETAIL_FILTERS = ("store", "location_type", "match_quality", "duration_band")
 DETAIL_TABLES = ("gps.visit_details", "gps.other_stops", "gps.short_visits", "gps.other_assignments", "timeline")
 
 
+def matches_store(filters, row):
+    if not filters.get("store"):
+        return True
+    number = store_key(row.get("store_number"))
+    return bool(number and number in {store_key(v) for v in str(filters["store"]).split(",")})
+
+
 def detail_matches(filters, row, minutes):
-    if filters.get("store") and (row.get("category") == "home" or str(filters["store"]) != str(row.get("store_number") or "")):
+    if filters.get("store") and (row.get("category") == "home" or not matches_store(filters, row)):
         return False
     if filters.get("location_type") and filters["location_type"] != row.get("category"):
         return False
@@ -600,6 +610,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         )
         for b in batches
     ]
+    owners = context.assignments(session, service, people, teams, stores, profile["timezone"])
     results = metrics.analyze(
         events,
         str(start),
@@ -609,7 +620,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         gap_minutes=gap,
         days=days,
         schedules=selected,
-        assignments=context.assignments(session, service, people, teams, stores, profile["timezone"]),
+        assignments=owners,
         notes=notes,
         reported_hours=hours,
         coverage=coverage,
@@ -754,10 +765,22 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
     )
     results["profile"] = key
     results["metadata"] = dict(warning=warning, version=version)
+    # Current inventory is a reference population. Never backdate it to a historical visit.
+    current = {a["store_id"] for a in owners if not a["start"] and not a["end"]
+               and stores[a["store_id"]].active and (a["employee_id"] or a["team_id"])
+               and (not employee or a["employee_id"] == employee or (a["team_id"] and a["team_id"] == people[employee]["team_id"]))
+               and (not team or a["team_id"] == team or a["employee_id"] in population)}
+    seen = {r["store_id"] for r in results["gps.visit_details"] if r["qualifying"]}
+    results["current_gaps"] = None
+    if "qualifying" in rules.get("rules", {}) and current and (overall["covered_days"] or overall["observed_days"]):
+        results["current_gaps"] = sorted({stores[k].store_number for k in current - seen})
+    results["threshold"] = rules.get("rules", {}).get("qualifying")
+    filter_visits(results, filters, rules.get("rules", {}), events, start, end, zone)
     results["revision"] = digest(
         [
             version,
             results["gps.overview"],
+            results["current_gaps"],
             results["gps.coverage"],
             results["gps.history"],
             results["gps.schedule_comparison"],
@@ -781,6 +804,40 @@ EXTRAS["other_summary"] = "Non-store location summary"
 SUPPORT["gps.other_stops"] = ["other_summary"]
 
 
+def filter_visits(results, filters, rules, events, start, end, zone):
+    """Filter resolved sessions before aggregating. Never cut trips before sessionization."""
+    rows = results["gps.visit_details"]
+    keys = (*DETAIL_FILTERS, "assignment", "visit_kind")
+    if not any(filters.get(k) for k in keys):
+        return
+    rows = [r for r in rows if detail_matches(filters, r, r["minutes"])
+            and (not filters.get("assignment") or r["assignment"] == filters["assignment"])]
+    kind = filters.get("visit_kind")
+    if kind:
+        arrivals = [r for r in rows if not r["carried_in"]]
+        if kind == "returns":
+            seen = set()
+            rows = []
+            for row in arrivals:
+                if row["store_id"] in seen:
+                    rows.append(row)
+                seen.add(row["store_id"])
+        else:
+            rows = [r for r in arrivals if kind != "qualifying" or r["qualifying"]]
+    results["gps.visit_details"] = results["gps.other_assignments"] = rows
+    results["gps.short_visits"] = [r for r in rows if r["short"] and not r["carried_in"]]
+    summary, visitors, stats = metrics.selected_stores(
+        rows, results["timeline"], events, start, end, zone, rules, kind == "returns"
+    )
+    results["gps.store_summary"] = summary
+    results["gps.repeat_visits"] = [r for r in summary if r["repeat_visits"]]
+    results["store_subjects"] = visitors
+    overall = results["gps.overview"][0]
+    if overall["visits"] is not None:
+        # Period and weekly tables may share the original dict. Leave them intact.
+        results["gps.overview"] = [{**overall, **stats}]
+
+
 def visible_rows(results, key, filters, manager, employee=False):
     if key == "gps.management_notes" and not manager:
         raise ApiError(403, "Management notes require management access.")
@@ -795,7 +852,7 @@ def visible_rows(results, key, filters, manager, employee=False):
     else:
         rows = results[key]
     if key == "gps.schedule_comparison" and filters.get("store"):
-        rows = [r for r in rows if str(r.get("store_number") or "") == str(filters["store"])]
+        rows = [r for r in rows if matches_store(filters, r)]
     if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
         status = EVIDENCE_FILTERS[filters["evidence_filter"]]
         rows = [r for r in rows if r["evidence"] == status]
@@ -810,12 +867,14 @@ def visible_rows(results, key, filters, manager, employee=False):
         rows = [
             r
             for r in rows
-            if (not filters.get("store") or str(r.get("store_number") or "") == str(filters["store"]))
+            if (not filters.get("store") or matches_store(filters, r))
             and (not filters.get("assignment") or filters["assignment"] in (r.get("assignment") or ""))
         ]
     if key in ("gps.visit_details", "gps.other_stops", "timeline") and filters.get("session_id"):
         rows = [r for r in rows if r.get("session_id") == filters["session_id"]]
-    if key in DETAIL_TABLES and any(filters.get(k) for k in DETAIL_FILTERS):
+    if key in DETAIL_TABLES and any(filters.get(k) for k in DETAIL_FILTERS) and not (
+        key == "timeline" and filters.get("session_id")
+    ):
         rows = [row for row in rows if detail_matches(filters, row, row.get("minutes"))]
     if key == "timeline" and filters.get("timeline_kind"):
         rows = [r for r in rows if r["kind"] == filters["timeline_kind"]]
@@ -917,7 +976,24 @@ def screen(session, actor, body, enabled):
             ]
             if key == "timeline":
                 tables[key]["points"].sort(key=lambda point: (point["date"], point["number"]))
+    visit_scope = None
+    if "gps.overview" in tables or "gps.store_summary" in tables:
+        # Reuse authorized rows before the 40-row pagination limit.
+        visits = visible_rows(results, "gps.visit_details", filters, management(actor))
+        stores = visible_rows(results, "gps.store_summary", filters, management(actor))
+        visit_scope = dict(
+            threshold=results["threshold"], current_gaps=results["current_gaps"],
+            points=[{k:r.get(k) for k in ("store_number","lat","lon","visits","qualifying_visits",
+                                         "repeat_visits","minutes","unknown_duration")} for r in stores],
+            unique_stores=sum(r["visits"] > 0 for r in stores),
+            visits=sum(r["visits"] for r in stores),
+            repeat_visits=sum(r["repeat_visits"] for r in stores),
+            qualifying_visits=sum(r["qualifying_visits"] for r in stores) if results["threshold"] is not None else None,
+            minutes=results["gps.overview"][0]["store_minutes"],
+            incomplete=sum(r["incomplete"] for r in visits),
+        )
     return dict(
+        visit_scope=visit_scope,
         tables=tables,
         coverage_detail=results["coverage_detail"],
         revision=results["revision"],
@@ -981,9 +1057,16 @@ def export_sections(session, actor, filters, ids, audience, modules):
             definition += " Recorded minutes on these observed dates do not enter the period driving share."
         if key == "timeline" and filters.get("timeline_kind"):
             definition += " · Activity type: " + filters["timeline_kind"] + ". Daily totals retain all activity."
-        if key in ("gps.schedule_comparison", "gps.repeat_visits", "gps.store_summary", "store_subjects") and filters.get("store"):
+        if key == "gps.schedule_comparison" and filters.get("store"):
             definition += " · Store " + str(filters["store"])
-        if key in DETAIL_TABLES:
+        if key == "gps.overview" and any(filters.get(k) for k in (*DETAIL_FILTERS, "visit_kind", "assignment")):
+            definition += " Store measures use matching sessions. Travel, schedule and coverage retain the full period."
+        if key in ("gps.overview","gps.store_summary","gps.visit_details","store_subjects","gps.repeat_visits",
+                   "gps.short_visits","gps.other_assignments"):
+            for field in ("assignment","visit_kind"):
+                if filters.get(field):
+                    definition += " · " + field.replace("_", " ").title() + " " + str(filters[field])
+        if key in (*DETAIL_TABLES,"gps.overview","gps.store_summary","gps.repeat_visits","store_subjects"):
             for field in DETAIL_FILTERS:
                 if filters.get(field):
                     definition += " · " + field.replace("_", " ").title() + " " + str(filters[field])

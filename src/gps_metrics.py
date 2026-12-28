@@ -8,7 +8,7 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 import json
 
-VERSION = "gps-4"
+VERSION = "gps-5"
 # Report calculations changed, but per-driver review rules and saved note IDs did not.
 FINDING_VERSION = "gps-2"
 DAY = timedelta(days=1)
@@ -468,7 +468,8 @@ def _visit_rows(visits, left, right, zone, rules, assignments, schedules):
     result = []
     for visit in visits:
         segment = visit["segment"]
-        intact = left <= (segment or visit)["start"] and (visit["end"] or visit["start"]) <= right
+        intact = (left <= (segment or visit)["start"] and (visit["end"] or visit["start"]) <= right
+                  and visit["events"][-1]["start"] < right)
         # Reuse complete visits only within this analyze call. A day/month
         # boundary can change measured time, qualification and carried-in state.
         if intact and "detail" in visit:
@@ -1169,16 +1170,7 @@ def analyze(
     overview, evidence = _summary(
         first, last, zone, events, visits, daily, assignments, schedules, rules, today, version, schedule_coverage
     )
-    presence = defaultdict(list)
-    for event in events:
-        if event["kind"] == "stop" and event.get("store_id") is not None:
-            a, b, measurement = _clip(event, left, right)
-            if measurement is not None and b is not None:
-                presence[event["store_id"]].append((a, b))
-    summary = list(_location_summary(stores, rules))
-    for row in summary:
-        intervals = presence[row["store_id"]]
-        row["elapsed_presence_minutes"] = _union(intervals) if intervals else None
+    summary, visitors = store_tables(stores, rules, events, left, right)
     other_summary = list(_location_summary(others, rules))
     periods = {}
     for name in ("weekly", "monthly"):
@@ -1227,11 +1219,7 @@ def analyze(
             "gps.repeat_visits": [r for r in summary if r["repeat_visits"]],
             "gps.supply_stops": [r for r in other_summary if r["category"] in {"supplier", "warehouse"}],
             "other_summary": other_summary,
-            "store_subjects": [
-                dict(row, **_person(group[0]))
-                for group in _index(stores, lambda r: (_subject(r), r["vehicle"], r["store_id"])).values()
-                for row in _location_summary(group, rules)
-            ],
+            "store_subjects": visitors,
             "gps.daily_activity": daily,
             "gps.visit_details": stores,
             "gps.other_stops": others,
@@ -1405,6 +1393,50 @@ def _summary(first, last, zone, events, visits, daily, assignments, schedules, r
         **stats,
     )
     return summary, evidence
+
+
+def store_tables(stores, rules, events, left, right, *, returns_only=False):
+    """Keep elapsed presence distinct from the sum of individual sessions."""
+    presence = defaultdict(list)
+    for event in events:
+        if event["kind"] == "stop" and event.get("store_id") is not None:
+            a, b, measurement = _clip(event, left, right)
+            if measurement is not None and b is not None:
+                presence[event["store_id"]].append((a, b))
+    summary = list(_location_summary(stores, rules))
+    for row in summary:
+        intervals = presence[row["store_id"]]
+        row["elapsed_presence_minutes"] = _union(intervals) if intervals else None
+    visitors = [
+        dict(row, **_person(group[0]))
+        for group in _index(stores, lambda r: (_subject(r), r["vehicle"], r["store_id"])).values()
+        for row in _location_summary(group, rules)
+    ]
+    if returns_only:
+        # The first arrival was removed already, before grouping.
+        for row in summary + visitors:
+            row["repeat_visits"] = row["visits"]
+    return summary, visitors
+
+
+def selected_stores(rows, timeline, events, first, last, zone, rules, returns_only):
+    """Measure the original intervals for matching sessions, once per vehicle or person."""
+    sessions = {r["session_id"] for r in rows}
+    ids = {e["event_id"] for e in timeline if e["session_id"] in sessions and e["kind"] == "stop"}
+    stops = _normalize(e for e in events if str(e["id"]) in ids)
+    left, right = _window(first, last, zone)
+    summary, visitors = store_tables(rows, rules, stops, left, right, returns_only=returns_only)
+    minutes, missing = _measure(stops, left, right)
+    stats = _store_metrics(rows, rules)
+    if returns_only:
+        stats.update(repeat_visits=stats["visits"], stores_revisited=stats["unique_stores"])
+        if stats["main_store_returns"] is not None and stats["visits"]:
+            stats["main_store_returns"] += 1
+    # Travel and schedule denominators remain period-wide, so do not divide
+    # the full mileage by a subset of arrivals.
+    stats.update(store_minutes=minutes, incomplete_store=missing, miles_per_visit=None,
+                 assigned_percent=_ratio(stats["assigned_visits"], stats["visits"], 100))
+    return summary, visitors, stats
 
 
 def _location_summary(details, rules):

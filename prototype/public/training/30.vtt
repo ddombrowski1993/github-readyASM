@@ -31,243 +31,243 @@ Check the scope and six source rows.
 Set the as of date to February fifteenth
 and import.
 
-00:00:28.542 --> 00:00:31.245 position:66% size:66%
+00:00:30.500 --> 00:00:33.204 position:66% size:66%
 Validate the second extract for the same
 area.
 
-00:00:31.485 --> 00:00:32.942 position:66% size:66%
+00:00:33.444 --> 00:00:34.901 position:66% size:66%
 Check the date carefully.
 
-00:00:33.182 --> 00:00:36.649 position:66% size:66%
+00:00:35.141 --> 00:00:38.607 position:66% size:66%
 This file is one week newer and covers
 the same equipment.
 
-00:00:37.917 --> 00:00:39.851 position:66% size:66%
+00:00:39.875 --> 00:00:41.809 position:66% size:66%
 Import and check the new snapshot.
 
-00:00:40.091 --> 00:00:42.834 position:66% size:66%
+00:00:42.049 --> 00:00:44.793 position:66% size:66%
 Use the snapshot list for historical
 reviews.
 
-00:00:43.074 --> 00:00:46.840 position:66% size:66%
+00:00:45.033 --> 00:00:48.798 position:66% size:66%
 Avoid comparing a single area against an
 entire region.
 
-00:00:48.125 --> 00:00:49.842 position:66% size:66%
+00:00:50.083 --> 00:00:51.800 position:66% size:66%
 Open Snapshot comparison.
 
-00:00:50.082 --> 00:00:54.568 position:66% size:66%
+00:00:52.040 --> 00:00:56.526 position:66% size:66%
 Select February fifteenth as the
 comparison for February twenty second.
 
-00:00:54.808 --> 00:00:57.923 position:66% size:66%
+00:00:56.766 --> 00:00:59.881 position:66% size:66%
 Read Since last report for the direction
 of the change.
 
-00:00:59.208 --> 00:01:00.895 position:66% size:66%
+00:01:01.167 --> 00:01:02.854 position:66% size:66%
 Change Compare by to Stores.
 
-00:01:01.135 --> 00:01:02.578 position:66% size:66%
+00:01:03.094 --> 00:01:04.536 position:66% size:66%
 Look for 4101.
 
-00:01:02.818 --> 00:01:05.430 position:66% size:66%
+00:01:04.776 --> 00:01:07.389 position:66% size:66%
 A completed ice maker order can finish a
 
-00:01:05.430 --> 00:01:08.982 position:66% size:66%
+00:01:07.389 --> 00:01:10.940 position:66% size:66%
 location that already had a completed
 coffee equipment order.
 
-00:01:10.250 --> 00:01:11.755 position:66% size:66%
+00:01:12.208 --> 00:01:13.713 position:66% size:66%
 Switch to Completed by.
 
-00:01:11.995 --> 00:01:15.950 position:66% size:66%
+00:01:13.953 --> 00:01:17.909 position:66% size:66%
 If the source doesn't identify the
 closer, keep that credit unknown.
 
-00:01:16.190 --> 00:01:19.763 position:66% size:66%
+00:01:18.149 --> 00:01:21.722 position:66% size:66%
 Return to Assigned workload to review
 responsibility.
 
-00:01:21.042 --> 00:01:22.397 position:66% size:66%
+00:01:23.000 --> 00:01:24.355 position:66% size:66%
 Return to Overview.
 
-00:01:22.637 --> 00:01:25.112 position:66% size:66%
+00:01:24.595 --> 00:01:27.070 position:66% size:66%
 Choose the director, then the regional
 
-00:01:25.112 --> 00:01:27.533 position:66% size:66%
+00:01:27.070 --> 00:01:29.491 position:66% size:66%
 service manager and area service
 manager.
 
-00:01:27.773 --> 00:01:30.106 position:66% size:66%
+00:01:29.731 --> 00:01:32.065 position:66% size:66%
 Each step limits the records you're
 comparing.
 
-00:01:31.375 --> 00:01:32.505 position:66% size:66%
-Look at completion.
+00:01:33.333 --> 00:01:34.997 position:66% size:66%
+Check the completion fraction.
 
-00:01:32.745 --> 00:01:37.241 position:66% size:66%
+00:01:35.237 --> 00:01:39.733 position:66% size:66%
 Four completed orders out of five
 eligible orders give eighty percent.
 
-00:01:37.481 --> 00:01:41.041 position:66% size:66%
-The cancelled sixth order doesn't belong
-in that denominator.
+00:01:39.973 --> 00:01:43.194 position:66% size:66%
+The cancelled sixth order stays outside
+that denominator.
 
-00:01:42.292 --> 00:01:45.406 position:66% size:66%
+00:01:44.458 --> 00:01:47.573 position:66% size:66%
 Expand Benchmarks and calculation
 definitions.
 
-00:01:45.646 --> 00:01:48.932 position:66% size:66%
+00:01:47.813 --> 00:01:51.098 position:66% size:66%
 A combined rate weights areas by
 eligible orders.
 
-00:01:49.172 --> 00:01:51.710 position:66% size:66%
+00:01:51.338 --> 00:01:53.877 position:66% size:66%
 Adding the closed counts and dividing by
 the
 
-00:01:51.710 --> 00:01:56.084 position:66% size:66%
+00:01:53.877 --> 00:01:58.250 position:66% size:66%
 combined eligible count gives larger
 workloads their proper weight.
 
-00:01:57.333 --> 00:02:00.128 position:66% size:66%
+00:01:59.500 --> 00:02:02.295 position:66% size:66%
 Compare the area with the authorized
 benchmark.
 
-00:02:00.368 --> 00:02:02.374 position:66% size:66%
+00:02:02.535 --> 00:02:04.541 position:66% size:66%
 Check equipment and status filters.
 
-00:02:02.614 --> 00:02:06.344 position:66% size:66%
+00:02:04.781 --> 00:02:08.511 position:66% size:66%
 The difference between two rates is
 expressed in percentage points.
 
-00:02:07.625 --> 00:02:09.633 position:66% size:66%
+00:02:09.792 --> 00:02:11.800 position:66% size:66%
 Find completion by release month.
 
-00:02:09.873 --> 00:02:12.625 position:66% size:66%
+00:02:12.040 --> 00:02:14.792 position:66% size:66%
 February includes an open ice maker
 order.
 
-00:02:12.865 --> 00:02:16.079 position:66% size:66%
+00:02:15.032 --> 00:02:18.246 position:66% size:66%
 A January release could still have a
 February appointment.
 
-00:02:17.333 --> 00:02:19.696 position:66% size:66%
+00:02:19.500 --> 00:02:21.863 position:66% size:66%
 Open Team and technician analysis.
 
-00:02:19.936 --> 00:02:23.159 position:66% size:66%
+00:02:22.103 --> 00:02:25.325 position:66% size:66%
 The active ranking can exclude people
 who left the area.
 
-00:02:23.399 --> 00:02:26.487 position:66% size:66%
+00:02:25.565 --> 00:02:28.654 position:66% size:66%
 Check the selected schedule before
 interpreting the list.
 
-00:02:27.750 --> 00:02:31.267 position:66% size:66%
+00:02:29.917 --> 00:02:33.434 position:66% size:66%
 Choose Historical technicians to include
 inactive staff.
 
-00:02:31.507 --> 00:02:33.687 position:66% size:66%
+00:02:33.674 --> 00:02:35.854 position:66% size:66%
 Avery is inactive in this example.
 
-00:02:33.927 --> 00:02:36.416 position:66% size:66%
+00:02:36.094 --> 00:02:38.583 position:66% size:66%
 Her earlier work is still part of the
 extract.
 
-00:02:37.667 --> 00:02:40.369 position:66% size:66%
+00:02:39.833 --> 00:02:42.536 position:66% size:66%
 Review field and unverified assignees.
 
-00:02:40.609 --> 00:02:43.248 position:66% size:66%
+00:02:42.776 --> 00:02:45.415 position:66% size:66%
 A vendor or management queue can hold
 work.
 
-00:02:43.488 --> 00:02:45.442 position:66% size:66%
+00:02:45.655 --> 00:02:47.609 position:66% size:66%
 Check the reported name against the
 
-00:02:45.442 --> 00:02:47.683 position:66% size:66%
+00:02:47.609 --> 00:02:49.849 position:66% size:66%
 directory before giving personal credit.
 
-00:02:48.958 --> 00:02:52.477 position:66% size:66%
+00:02:51.125 --> 00:02:54.644 position:66% size:66%
 Open Equipment reporting settings and
 load the current rules.
 
-00:02:52.717 --> 00:02:56.087 position:66% size:66%
+00:02:54.884 --> 00:02:58.254 position:66% size:66%
 An alias connects a scheduled name with
 a reported name.
 
-00:02:56.327 --> 00:02:58.994 position:66% size:66%
+00:02:58.494 --> 00:03:01.161 position:66% size:66%
 Verify identity before saving a match.
 
-00:03:00.250 --> 00:03:04.090 position:66% size:66%
+00:03:02.417 --> 00:03:06.257 position:66% size:66%
 Use assignee overrides only for
 confirmed classifications.
 
-00:03:04.330 --> 00:03:06.250 position:66% size:66%
+00:03:06.497 --> 00:03:08.416 position:66% size:66%
 Similar names alone aren't enough.
 
-00:03:06.490 --> 00:03:08.284 position:66% size:66%
+00:03:08.656 --> 00:03:10.450 position:66% size:66%
 We'll leave the rules unchanged.
 
-00:03:09.542 --> 00:03:10.969 position:66% size:66%
+00:03:11.708 --> 00:03:13.135 position:66% size:66%
 Return to all teams.
 
-00:03:11.209 --> 00:03:13.268 position:66% size:66%
+00:03:13.375 --> 00:03:15.435 position:66% size:66%
 Open Schedule and store progress.
 
-00:03:13.508 --> 00:03:14.409 position:66% size:66%
+00:03:15.675 --> 00:03:16.575 position:66% size:66%
 Choose Maya.
 
-00:03:14.649 --> 00:03:18.911 position:66% size:66%
+00:03:16.815 --> 00:03:21.077 position:66% size:66%
 Check scheduled locations against the
 work orders actually supplied.
 
-00:03:20.833 --> 00:03:24.161 position:66% size:66%
+00:03:24.083 --> 00:03:27.411 position:66% size:66%
 Zero percent means eligible work with
 none closed.
 
-00:03:24.401 --> 00:03:26.932 position:66% size:66%
+00:03:27.651 --> 00:03:30.182 position:66% size:66%
 Not assigned indicates an assignment
 gap.
 
-00:03:27.172 --> 00:03:30.057 position:66% size:66%
+00:03:30.422 --> 00:03:33.307 position:66% size:66%
 No reporting data means evidence is
 missing.
 
-00:03:30.297 --> 00:03:33.337 position:66% size:66%
+00:03:33.547 --> 00:03:36.587 position:66% size:66%
 Check 4103 before calling the visit
 missed.
 
-00:03:34.625 --> 00:03:36.205 position:66% size:66%
+00:03:37.875 --> 00:03:39.455 position:66% size:66%
 Choose Outstanding equipment.
 
-00:03:36.445 --> 00:03:40.538 position:66% size:66%
+00:03:39.695 --> 00:03:43.788 position:66% size:66%
 Include all outstanding work, since a
 partially completed store
 
-00:03:40.538 --> 00:03:43.485 position:66% size:66%
+00:03:43.788 --> 00:03:46.735 position:66% size:66%
 filter can hide a location with no
 closed orders.
 
-00:03:44.750 --> 00:03:46.887 position:66% size:66%
+00:03:48.000 --> 00:03:50.137 position:66% size:66%
 Find order 51004.
 
-00:03:47.127 --> 00:03:50.252 position:66% size:66%
+00:03:50.377 --> 00:03:53.502 position:66% size:66%
 Verify the equipment, reported status
 and store.
 
-00:03:50.492 --> 00:03:52.664 position:66% size:66%
+00:03:53.742 --> 00:03:55.914 position:66% size:66%
 An open order at 4104 explains
 
-00:03:52.664 --> 00:03:55.888 position:66% size:66%
+00:03:55.914 --> 00:03:59.138 position:66% size:66%
 why the area hasn't reached full
 completion.
 
-00:03:57.167 --> 00:04:00.506 position:66% size:66%
+00:04:00.417 --> 00:04:03.756 position:66% size:66%
 Find store 4101 in Equipment Reporting.
 
-00:04:00.746 --> 00:04:03.879 position:66% size:66%
+00:04:03.996 --> 00:04:07.129 position:66% size:66%
 Download its workbook and compare both
 ticket numbers.
 
-00:04:04.119 --> 00:04:07.337 position:66% size:66%
+00:04:07.369 --> 00:04:10.587 position:66% size:66%
 The second closure accounts for the
 change between extracts.

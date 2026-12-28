@@ -8,9 +8,9 @@ validate|Choose Validate workbook. Check the detected cycle, row count, store ma
 save|Use the date the data represents. Our extract is current through February fifteenth. Import the snapshot and verify the selection at the top.|%l:As-of date=>2027-02-15|+b:Import snapshot|~1100|?l:Snapshot
 # Read the totals
 scope|Check the reporting scope and the linked schedule. Choose Lake District to limit the review to one area service manager.|=l:ASM=>Lake District|~650|?l:Reporting schedule
-counts|Look at the total, closed complete and outstanding counts together. Accepted and work in progress are open. Cancelled work stays outside the completion calculation.|?t:Total work orders|?t:Closed complete|?t:Outstanding
+counts|Look at the work orders, closed complete and outstanding counts together. Select Outstanding to see the individual orders. Accepted and work in progress are open.|?t:Total work orders|?t:Closed complete|?t:Outstanding
 rate|Three closed orders out of five eligible orders give us sixty percent. Count the eligible orders before comparing this rate with a different team.|?t:Completion|?h:Reporting coverage
-units|An asset is a piece of equipment. An order is a task. One store can have several tasks, even on the same asset. Use Unique stores for a location count.|?r:Unique stores
+units|Unique stores counts locations. The bars below show where open orders are concentrated. Several orders can refer to the same store, or even the same asset.|?r:Unique stores
 # Review one technician
 tech|Check Technician performance. Active staff filters can omit historical employees. Compare open counts as well as percentages. A small assignment list can make a single order look unusually important.|?h:Technician performance|?c:.rankings button:has-text("Maya Reed")
 select|Select Maya in Overview technician. Her personal results narrow the overview. Some comparison panels still show the whole team for context.|>l:Overview technician=>Maya Reed|~550|?r:Technician selection narrows

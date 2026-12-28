@@ -640,7 +640,7 @@ def lock_work_order_import(session, key):
                         {"key": f"work-order-import:{key}"})
 
 
-def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, worksheet_name):
+def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, worksheet_name, *, compare_uploads=None):
     lock_work_order_import(session, key)
     now = datetime.utcnow()
     current = apply_duration_rules(dedupe_work_orders(df[df["work_order_id"].ne("")].copy()), duration_rules(session, key))
@@ -648,7 +648,12 @@ def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, wo
     previous_upload = latest_upload_run(session, key)
     previous_df = snapshot_dataframe(session, key)
     baseline = previous_upload is None or previous_df.empty
-    events = [] if baseline else compare_records(previous_df, current)
+    if baseline:
+        events = []
+    elif compare_uploads is not None:
+        events = compare_uploads(previous_df, current, session, key)
+    else:
+        events = compare_records(previous_df, current)
     run = PMWorkOrderUploadRun(
         workspace_key=key,
         uploaded_at=now,

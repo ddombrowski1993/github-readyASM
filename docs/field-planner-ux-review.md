@@ -1,5 +1,7 @@
 # Field Planner usability review
 
+The [28 December analytics review](analytics/README.md) supersedes the equipment, work order and GPS findings about the opening views below. [Compare the screens](analytics/screenshots.md) at four widths.
+
 ## Progress and scope
 
 - [x] Record the starting state. On December 22, 2026, the clean local `field-planner-2.0` and GitHub's branch both pointed to `72d32c2d2400965e7d0784c81aa5676a703dc817`.

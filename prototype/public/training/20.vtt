@@ -63,208 +63,209 @@ schedule.
 Choose Lake District to limit the review
 to one area service manager.
 
-00:00:59.583 --> 00:01:03.243 position:66% size:66%
-Look at the total, closed complete and
-outstanding counts together.
+00:00:59.583 --> 00:01:01.402 position:66% size:66%
+Look at the work orders, closed
 
-00:01:03.483 --> 00:01:05.780 position:66% size:66%
+00:01:01.402 --> 00:01:03.556 position:66% size:66%
+complete and outstanding counts
+together.
+
+00:01:03.796 --> 00:01:06.868 position:66% size:66%
+Select Outstanding to see the individual
+orders.
+
+00:01:07.108 --> 00:01:09.406 position:66% size:66%
 Accepted and work in progress are open.
 
-00:01:06.020 --> 00:01:09.315 position:66% size:66%
-Cancelled work stays outside the
-completion calculation.
-
-00:01:10.583 --> 00:01:15.111 position:66% size:66%
+00:01:10.667 --> 00:01:15.195 position:66% size:66%
 Three closed orders out of five eligible
 orders give us sixty percent.
 
-00:01:15.351 --> 00:01:17.656 position:66% size:66%
+00:01:15.435 --> 00:01:17.739 position:66% size:66%
 Count the eligible orders before
 comparing
 
-00:01:17.656 --> 00:01:19.669 position:66% size:66%
+00:01:17.739 --> 00:01:19.753 position:66% size:66%
 this rate with a different team.
 
-00:01:20.958 --> 00:01:22.918 position:66% size:66%
-An asset is a piece of equipment.
+00:01:21.042 --> 00:01:23.028 position:66% size:66%
+Unique stores counts locations.
 
-00:01:23.158 --> 00:01:24.492 position:66% size:66%
-An order is a task.
+00:01:23.268 --> 00:01:26.402 position:66% size:66%
+The bars below show where open orders
+are concentrated.
 
-00:01:24.732 --> 00:01:28.257 position:66% size:66%
-One store can have several tasks, even
-on the same asset.
+00:01:26.642 --> 00:01:30.797 position:66% size:66%
+Several orders can refer to the same
+store, or even the same asset.
 
-00:01:28.497 --> 00:01:30.861 position:66% size:66%
-Use Unique stores for a location count.
-
-00:01:32.125 --> 00:01:33.751 position:66% size:66%
+00:01:32.083 --> 00:01:33.709 position:66% size:66%
 Check Technician performance.
 
-00:01:33.991 --> 00:01:37.377 position:66% size:66%
+00:01:33.949 --> 00:01:37.336 position:66% size:66%
 Active staff filters can omit historical
 employees.
 
-00:01:37.617 --> 00:01:40.455 position:66% size:66%
+00:01:37.576 --> 00:01:40.413 position:66% size:66%
 Compare open counts as well as
 percentages.
 
-00:01:40.695 --> 00:01:42.553 position:66% size:66%
+00:01:40.653 --> 00:01:42.511 position:66% size:66%
 A small assignment list can make
 
-00:01:42.553 --> 00:01:45.068 position:66% size:66%
+00:01:42.511 --> 00:01:45.026 position:66% size:66%
 a single order look unusually important.
 
-00:01:46.333 --> 00:01:48.518 position:66% size:66%
+00:01:46.292 --> 00:01:48.476 position:66% size:66%
 Select Maya in Overview technician.
 
-00:01:48.758 --> 00:01:51.258 position:66% size:66%
+00:01:48.716 --> 00:01:51.216 position:66% size:66%
 Her personal results narrow the
 overview.
 
-00:01:51.498 --> 00:01:55.316 position:66% size:66%
+00:01:51.456 --> 00:01:55.275 position:66% size:66%
 Some comparison panels still show the
 whole team for context.
 
-00:01:56.583 --> 00:01:59.371 position:66% size:66%
+00:01:56.542 --> 00:01:59.329 position:66% size:66%
 Find Work order completion by release
 month.
 
-00:01:59.611 --> 00:02:01.385 position:66% size:66%
+00:01:59.569 --> 00:02:01.343 position:66% size:66%
 Compare January with February.
 
-00:02:01.625 --> 00:02:04.686 position:66% size:66%
+00:02:01.583 --> 00:02:04.644 position:66% size:66%
 These months come from dispatch
 information in the
 
-00:02:04.686 --> 00:02:06.694 position:66% size:66%
+00:02:04.644 --> 00:02:06.652 position:66% size:66%
 file, not the date of a planned visit.
 
-00:02:07.958 --> 00:02:09.962 position:66% size:66%
+00:02:07.917 --> 00:02:09.920 position:66% size:66%
 Review Maya's monthly values.
 
-00:02:10.202 --> 00:02:12.270 position:66% size:66%
+00:02:10.160 --> 00:02:12.228 position:66% size:66%
 A blank or missing record calls for a
 
-00:02:12.270 --> 00:02:15.322 position:66% size:66%
+00:02:12.228 --> 00:02:15.280 position:66% size:66%
 source check before you treat the work
 as unfinished.
 
-00:02:16.583 --> 00:02:19.404 position:66% size:66%
+00:02:16.542 --> 00:02:19.362 position:66% size:66%
 Return to all teams before changing
 questions.
 
-00:02:19.644 --> 00:02:21.535 position:66% size:66%
+00:02:19.602 --> 00:02:21.494 position:66% size:66%
 Choose Ice Maker under Equipment.
 
-00:02:21.775 --> 00:02:23.514 position:66% size:66%
+00:02:21.734 --> 00:02:23.473 position:66% size:66%
 Check the outstanding count again.
 
-00:02:24.792 --> 00:02:26.372 position:66% size:66%
+00:02:24.750 --> 00:02:26.330 position:66% size:66%
 Choose Outstanding equipment.
 
-00:02:26.612 --> 00:02:29.635 position:66% size:66%
+00:02:26.570 --> 00:02:29.593 position:66% size:66%
 Change the population from partially
 completed
 
-00:02:29.635 --> 00:02:31.625 position:66% size:66%
+00:02:29.593 --> 00:02:31.583 position:66% size:66%
 stores to all outstanding orders.
 
-00:02:31.865 --> 00:02:35.707 position:66% size:66%
+00:02:31.823 --> 00:02:35.665 position:66% size:66%
 Otherwise you can miss locations where
 nothing has been completed.
 
-00:02:36.958 --> 00:02:40.884 position:66% size:66%
+00:02:36.917 --> 00:02:40.842 position:66% size:66%
 Use the outstanding equipment list to
 find Maya's open orders.
 
-00:02:41.124 --> 00:02:44.919 position:66% size:66%
+00:02:41.082 --> 00:02:44.877 position:66% size:66%
 Check the order number, store and status
 before arranging a visit.
 
-00:02:46.208 --> 00:02:48.527 position:66% size:66%
+00:02:46.167 --> 00:02:48.485 position:66% size:66%
 Open Find a store in Equipment
 Reporting.
 
-00:02:48.767 --> 00:02:52.031 position:66% size:66%
+00:02:48.725 --> 00:02:51.990 position:66% size:66%
 Enter 4101, then choose Find equipment
 store.
 
-00:02:52.271 --> 00:02:55.192 position:66% size:66%
+00:02:52.230 --> 00:02:55.150 position:66% size:66%
 Check the work orders behind that
 location's totals.
 
-00:02:56.458 --> 00:03:00.168 position:66% size:66%
+00:02:56.417 --> 00:03:00.127 position:66% size:66%
 Download Store Excel to investigate this
 one location.
 
-00:03:00.408 --> 00:03:02.982 position:66% size:66%
+00:03:00.367 --> 00:03:02.941 position:66% size:66%
 Check whether equipment filters are
 still
 
-00:03:02.982 --> 00:03:04.760 position:66% size:66%
+00:03:02.941 --> 00:03:04.719 position:66% size:66%
 active before sharing any totals.
 
-00:03:06.042 --> 00:03:07.893 position:66% size:66%
+00:03:06.000 --> 00:03:07.852 position:66% size:66%
 Clear the filters, check the winter
 
-00:03:07.893 --> 00:03:10.436 position:66% size:66%
+00:03:07.852 --> 00:03:10.395 position:66% size:66%
 run and choose Schedule and store
 progress.
 
-00:03:10.676 --> 00:03:12.796 position:66% size:66%
+00:03:10.635 --> 00:03:12.754 position:66% size:66%
 Here we're asking about published
 visits.
 
-00:03:14.083 --> 00:03:15.812 position:66% size:66%
+00:03:14.042 --> 00:03:15.770 position:66% size:66%
 Choose Maya and January.
 
-00:03:16.052 --> 00:03:19.053 position:66% size:66%
+00:03:16.010 --> 00:03:19.011 position:66% size:66%
 Check which stores have all eligible
 work completed.
 
-00:03:19.293 --> 00:03:23.266 position:66% size:66%
+00:03:19.251 --> 00:03:23.224 position:66% size:66%
 One completed order at a store can still
 leave other equipment open.
 
-00:03:24.542 --> 00:03:27.264 position:66% size:66%
+00:03:24.500 --> 00:03:27.222 position:66% size:66%
 Separate partial completion from missing
 evidence.
 
-00:03:27.504 --> 00:03:30.350 position:66% size:66%
+00:03:27.462 --> 00:03:30.309 position:66% size:66%
 If the file has no matching work, check
 the reporting
 
-00:03:30.350 --> 00:03:33.797 position:66% size:66%
+00:03:30.309 --> 00:03:33.756 position:66% size:66%
 period and store number before calling
 the visit missed.
 
-00:03:35.083 --> 00:03:39.250 position:66% size:66%
+00:03:35.042 --> 00:03:39.208 position:66% size:66%
 Switch to Outstanding work orders to
 identify the specific task.
 
-00:03:39.490 --> 00:03:42.797 position:66% size:66%
+00:03:39.448 --> 00:03:42.755 position:66% size:66%
 Confirm who owns it and whether another
 visit is needed.
 
-00:03:44.083 --> 00:03:47.459 position:66% size:66%
+00:03:44.042 --> 00:03:47.417 position:66% size:66%
 For a broader review, use Download Full
 Report Excel.
 
-00:03:47.699 --> 00:03:49.513 position:66% size:66%
+00:03:47.657 --> 00:03:49.472 position:66% size:66%
 Confirm the snapshot and scope.
 
-00:03:49.753 --> 00:03:53.421 position:66% size:66%
+00:03:49.712 --> 00:03:53.380 position:66% size:66%
 Use the download beside a section when
 that's all the reader needs.
 
-00:03:54.708 --> 00:03:57.239 position:66% size:66%
+00:03:54.667 --> 00:03:57.198 position:66% size:66%
 Each week, verify the source, compare
 
-00:03:57.239 --> 00:04:00.234 position:66% size:66%
+00:03:57.198 --> 00:04:00.192 position:66% size:66%
 completion and agree on specific open
 orders.
 
-00:04:00.474 --> 00:04:04.469 position:66% size:66%
+00:04:00.432 --> 00:04:04.427 position:66% size:66%
 Check the next snapshot for progress
 before escalating an exception.

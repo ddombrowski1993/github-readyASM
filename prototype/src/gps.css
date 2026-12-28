@@ -101,3 +101,31 @@
 .gps .address-option input[type=radio] {min-height:16px;width:16px;height:16px;accent-color:#08785d}
 .address-option small {display:block;margin-top:4px;font-size:12px;font-weight:400}
 .gps .address-record .gps-flex {margin-top:8px}
+
+.bi-gps.gps {color:var(--ink)}
+.bi-slot:empty {display:none}
+.bi-gps .bi-measures.gps-key {grid-template-columns:repeat(4,minmax(0,1fr))}
+.bi-gps .bi-measures.gps-key .bi-cell>button:first-child {border:0;border-radius:0}
+.bi-gps .bi-measures.gps-key strong {margin:0;color:var(--ink)}
+.bi-gps .bi-measures.gps-key button.fp-info {border:0;padding:0;background:none}
+.bi-gps .bi-gaps {margin:0}
+.bi-gps .bi-gaps summary {color:var(--mint-text)}
+.bi-gps .bi-gaps p {color:var(--muted);margin:0 0 10px}
+.bi-gps .bi-caption .bi-link {color:var(--blue-text)}
+.bi-gps .bi-tools>span {padding:6px 9px;border-radius:8px}
+.bi-gps .bi-tools .mint {color:var(--mint-text);background:var(--mint-bg)}
+.bi-gps .bi-tools .blue {color:var(--blue-text);background:var(--blue-bg)}
+.bi-gps .bi-breakdown,.bi-gps .bi-bar {color:var(--ink)}
+@media(max-width:950px){.bi-gps .bi-measures.gps-key {grid-template-columns:repeat(2,minmax(0,1fr))}}
+[data-theme=dark] .bi-gps :is(small,.gps-guide,.gps-facts dt,.address-record p) {color:var(--muted)}
+[data-theme=dark] .bi-gps :is(.gps-guide b,.gps-key strong) {color:var(--ink)}
+[data-theme=dark] .bi-gps :is(.gps-more,.gps-steps li,.gps-cards section,.gps-scroll td:first-child,.gps-key:not(.bi-measures) button,input:not([type=checkbox]),select,textarea) {background:var(--surface);color:var(--ink);border-color:var(--track)}
+[data-theme=dark] .bi-gps :is(.gps-rule,.gps-facts div,.gps-scroll th,.gps-editor,.gps-nav,.gps-days button) {background:var(--base);color:var(--ink);border-color:var(--track)}
+[data-theme=dark] .bi-gps :is(.gps-key:not(.bi-measures) button,.gps-trend button,.gps-nav button,.gps-cards button):hover {background:var(--hover)}
+[data-theme=dark] .bi-gps :is(.gps-days,.gps-nav) [aria-pressed=true] {background:var(--primary);color:white}
+[data-theme=dark] .bi-gps :is(summary,.gps-cards b,.gps-steps li::marker) {color:var(--mint-text)}
+[data-theme=dark] .bi-gps :is(.gps-warning,.gps-message) {background:var(--yellow-bg);color:var(--yellow-text)}
+[data-theme=dark] .bi-gps :is(.gps-warning small,.gps-warning summary) {color:inherit}
+[data-theme=dark] .bi-gps .address-option.chosen {background:var(--mint-bg)}
+[data-theme=dark] .bi-gps .address-state:not(.Suggested,.Reliable,.Conflict) {background:var(--base)}
+.bi-gps .bi-measures.gps-key .bi-cell strong {font-size:clamp(24px,2vw,30px)}

@@ -59,7 +59,8 @@ def equipment(session, actor, filters, ids):
         order = adapters.params_for(filters, "orders")
         result = reports.equipment_overview(session, snapshot, scope, order.get("q", ""), None if "equipment.orders" in ids else 1,
             order.get("release_month") or order.get("dispatch_month"), order.get("reported_technician"),
-            order_technician=order.get("order_technician"), open_only=order.get("order_scope") == "open", schedule_source=source)
+            order_technician=order.get("order_technician"), order_store=order.get("order_store"),
+            order_scope=order.get("order_scope", "all"), schedule_source=source)
     tables = adapters.equipment_sections(session, actor, snapshot, filters, ids, result, scope, version)
     if "equipment.release" in ids:
         months = {month: datetime.fromisoformat(month).strftime("%b %Y") for month in result["release_months"]}

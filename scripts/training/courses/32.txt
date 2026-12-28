@@ -11,7 +11,7 @@ file|Preview the daily file. Check unresolved records and the period. Confirm th
 # Follow repeated stops
 choose|Select Maya. Open Store visits. The same location counts once in unique stores, even when the vehicle records multiple arrivals.|=l:Technician=>Maya Reed|+b:Store visits|?h:Store Visit Summary
 repeat|Find 4101. Compare the three arrivals and total time against the shortest and longest stays. Count returns after the first arrival.|?c:[aria-label="Store Visit Summary records"] tr:has-text("4101")|?h:Repeat Store Visits
-short|Choose Under fifteen minutes. Inspect the ten minute stop at 4104. The duration filter narrows individual visits. Summary panels can still cover the full period.|>l:Duration in minutes=>Under 15|?c:[aria-label="Individual Store Visits records"] tr:has-text("4104")
+short|Choose Under fifteen minutes. Inspect the ten minute stop at forty one oh four. The store summary now follows that filter. Daily totals still cover the whole day.|>l:Duration in minutes=>Under 15|?c:[aria-label="Individual Store Visits records"] tr:has-text("4104")
 owner|Review Store Assignment Relationships. Avery covers this store for PMT. Check whether assignment history was available. The current assignment can be a fallback.|?h:Store Assignment Relationships|?c:[aria-label="Store Assignment Relationships records"] tr:has-text("4104")
 long|Choose sixty minutes or more and compare longer visits. Return to Any duration before reviewing the complete schedule.|>l:Duration in minutes=>60 or more|?h:Individual Store Visits|>l:Duration in minutes=>Any duration
 # Compare scheduled and recorded work

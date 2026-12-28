@@ -42,9 +42,9 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
-| [20 · Equipment Reporting](../prototype/public/training/20.mp4) | Standard | 4:05 | 11.98 | [75](../prototype/public/training/20.vtt) | 0:00 Import the weekly file · 0:50 Read the totals · 1:31 Review one technician · 2:15 Investigate open orders · 3:05 Compare with the schedule · 3:43 Share a weekly review |
-| [21 · Work Order Analytics](../prototype/public/training/21.mp4) | Standard | 2:27 | 5.02 | [46](../prototype/public/training/21.vtt) | 0:00 Load the source · 0:58 Understand the current workload · 1:38 Investigate one ticket · 2:08 Share the exceptions |
-| [22 · GPS Reporting and Technician Activity](../prototype/public/training/22.mp4) | Standard | 3:51 | 11.06 | [70](../prototype/public/training/22.vtt) | 0:00 Import a vehicle report · 1:24 Read the summary · 2:16 Check a repeat visit · 2:48 Review a day · 3:31 Export one person |
+| [20 · Equipment Reporting](../prototype/public/training/20.mp4) | Standard | 4:04 | 13.40 | [75](../prototype/public/training/20.vtt) | 0:00 Import the weekly file · 0:50 Read the totals · 1:31 Review one technician · 2:15 Investigate open orders · 3:05 Compare with the schedule · 3:43 Share a weekly review |
+| [21 · Work Order Analytics](../prototype/public/training/21.mp4) | Standard | 2:31 | 6.78 | [46](../prototype/public/training/21.vtt) | 0:00 Load the source · 0:58 Understand the current workload · 1:42 Investigate one ticket · 2:13 Share the exceptions |
+| [22 · GPS Reporting and Technician Activity](../prototype/public/training/22.mp4) | Standard | 3:52 | 11.40 | [71](../prototype/public/training/22.vtt) | 0:00 Import a vehicle report · 1:24 Read the summary · 2:17 Check a repeat visit · 2:49 Review a day · 3:32 Export one person |
 | [23 · Report Generation and Downloads](../prototype/public/training/23.mp4) | Standard | 2:15 | 4.75 | [40](../prototype/public/training/23.vtt) | 0:00 Choose the question · 0:38 Limit the audience · 1:07 Read the preview · 1:30 Choose a format |
 
 ## Advanced Operations
@@ -64,9 +64,9 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 | [43 · Importing an Existing PMT Schedule](../prototype/public/training/43.mp4) | Advanced | 1:37 | 3.80 | [33](../prototype/public/training/43.vtt) | 0:00 Choose the right import · 0:26 Match the visits · 0:59 Check and publish · 1:23 Verify the saved run |
 | [44 · Rescheduling Published BET Visits](../prototype/public/training/44.mp4) | Advanced | 1:31 | 4.15 | [30](../prototype/public/training/44.vtt) | 0:00 Find the published route · 0:24 Choose the affected work · 0:49 Check later visits · 1:06 Save and share |
 | [45 · Rescheduling Published Calibration Visits](../prototype/public/training/45.mp4) | Advanced | 1:31 | 3.69 | [31](../prototype/public/training/45.vtt) | 0:00 Find the saved schedule · 0:24 Specify the delay · 0:48 Review the proposed dates · 1:06 Confirm and verify |
-| [30 · Advanced Equipment Reporting and Performance Analysis](../prototype/public/training/30.mp4) | Advanced | 4:07 | 12.46 | [76](../prototype/public/training/30.vtt) | 0:00 Establish a comparable period · 0:47 Explain a change · 1:20 Verify scope and calculations · 2:16 Investigate a missing technician · 3:08 Reconcile visits and tickets |
-| [31 · Advanced Work Order Analytics](../prototype/public/training/31.mp4) | Advanced | 3:15 | 7.46 | [64](../prototype/public/training/31.vtt) | 0:00 Set a review rule · 0:38 Compare two uploads · 1:40 Test a pattern · 2:35 Check the original tickets |
-| [32 · Advanced GPS Analysis and Schedule Comparisons](../prototype/public/training/32.mp4) | Advanced | 3:59 | 13.33 | [76](../prototype/public/training/32.vtt) | 0:00 Verify the evidence · 1:12 Follow repeated stops · 2:04 Compare scheduled and recorded work · 2:56 Assess travel and exceptions |
+| [30 · Advanced Equipment Reporting and Performance Analysis](../prototype/public/training/30.mp4) | Advanced | 4:11 | 13.55 | [76](../prototype/public/training/30.vtt) | 0:00 Establish a comparable period · 0:49 Explain a change · 1:22 Verify scope and calculations · 2:18 Investigate a missing technician · 3:10 Reconcile visits and tickets |
+| [31 · Advanced Work Order Analytics](../prototype/public/training/31.mp4) | Advanced | 3:14 | 8.85 | [63](../prototype/public/training/31.vtt) | 0:00 Set a review rule · 0:38 Compare two uploads · 1:40 Test a pattern · 2:35 Check the original tickets |
+| [32 · Advanced GPS Analysis and Schedule Comparisons](../prototype/public/training/32.mp4) | Advanced | 3:56 | 15.48 | [76](../prototype/public/training/32.vtt) | 0:00 Verify the evidence · 1:10 Follow repeated stops · 2:01 Compare scheduled and recorded work · 2:53 Assess travel and exceptions |
 | [33 · Custom Reports and Export Configuration](../prototype/public/training/33.mp4) | Advanced | 3:17 | 8.48 | [62](../prototype/public/training/33.vtt) | 0:00 Validate a weekly source · 0:50 Build a focused package · 1:47 Change the scope · 2:37 Save a schedule layout |
 
 ## Manager & Administrator Training

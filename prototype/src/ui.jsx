@@ -79,7 +79,7 @@ export function Progress({ value, tone = 'mint' }) {
   return <span className="progress" role="progressbar" aria-label="Completion" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span className={tone} style={{ width: (value ?? 0) + '%' }} /></span>
 }
 // Distinguish the help buttons from the fields in accessible label searches.
-const fieldNames = {'Functional status':'Work order status filter','Assignment layer':'Service ownership'}
+const fieldNames = {Snapshot:'Reporting snapshot selection','Functional status':'Work order status filter','Assignment layer':'Service ownership'}
 export function Select({ label, value, onChange, options, disabled = false }) {
   const id = useId()
   const topic = lookup(fields,label)
