@@ -236,6 +236,7 @@
         {
           "text": "Use **Download Schedule** to reach the PMT Export Center. Select **Download Full Team Excel** and choose Basic Schedule for technician, store number and month. Select other columns as needed."
         },
+        {"text": "Choose **Draft Schedule Email** for the selected published run. Select technicians and months or keep the full cycle to include unscheduled stores. Review **Preview Email**. Copy the message or download the .eml draft to keep maps. Add recipients in your email app."},
         {
           "text": "Only checked columns appear. Build and then download the PDF separately. A revision requires a fresh file. Draft downloads are previews."
         }
@@ -283,6 +284,7 @@
         {
           "text": "Choose the team, dates and stores per day. Use **Advanced BET options** to change workdays or routing. Generate the draft. Review daily workload and unscheduled stops before publishing. For a delay, open **Published Schedules** and check the team and run. Under **Weather, call-off or manual adjustment**, select the affected date, reason and stops. Set the target date and daily capacity. Select **Preview BET adjustment** and check later visits before applying."
         },
+        {"text": "For a published run, use **Draft Schedule Email** to share the selected BET teams and daily stops. Check the run and team filter first. Preview, then download the draft with maps or copy the message."},
         {
           "text": "Confirm only the reviewed changes. Check the revision and export. Pause, resume and pull-forward affect planned work. Service completion requires its own record."
         }
@@ -300,6 +302,7 @@
         {
           "text": "Choose dates and maximum stores per day. **Advanced Calibration options** holds workdays and the routing origin. Review fallback warnings, the draft and daily stops before publication."
         },
+        {"text": "Under **Published Calibration schedules**, choose a run and **Draft Schedule Email**. Review the technician and dates. Choose optional store maps and preview the draft before copying or downloading."},
         {
           "text": "Confirm publication to save. For a delay, choose the saved run in **Published Schedules**. Open **Weather or call-off pushback** and choose the affected and resume dates. Check the selected stops, capacity and workdays. Preview changes to later visits and check the schedule finish before confirming. Download a fresh copy."
         }

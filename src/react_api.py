@@ -2480,6 +2480,46 @@ def schedule_progress(request):
     return equipment_document(title, context, tables, output, "remaining-work", params, parts)
 
 
+async def schedule_email(request):
+    require_origin(request)
+    return await run_in_threadpool(build_schedule_email, request, await json_payload(request, limit=64*1024))
+
+
+def build_schedule_email(request, data):
+    from src import schedule_email as drafts
+
+    user, slug, schema = workspace_context(request)
+    run = request.path_params["run"]
+    service = {"published-schedules": "PMT", "bet-published": "BET",
+               "calibration-published": "Calibration"}[request.url.path.split("/")[-3]]
+    action = data.get("action")
+    if action not in ("options", "preview", "eml", "maps", "verify"):
+        raise ApiError(400, "Choose an email action.")
+    headers = {"Cache-Control": "private, no-store"}
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            catalog, rows, backlog = drafts.source(session, service, run, request.query_params.get("team"))
+        catalog["version"] = sha256(f'{user["id"]}:{slug}:{catalog["version"]}'.encode()).hexdigest()
+        if action == "options":
+            return JSONResponse(catalog, headers=headers)
+        if data.get("version") != catalog["version"]:
+            raise drafts.Changed("The schedule or account changed. Close and reopen the email draft.")
+        if action == "verify":
+            return JSONResponse({"valid": True}, headers=headers)
+        content = drafts.output(drafts.compose(service, run, catalog, rows, backlog, data), action,
+                                data.get("maps") == "inline")
+    except drafts.Changed as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    if action == "preview":
+        return JSONResponse(content, headers=headers)
+    extension, mime = ("eml", "message/rfc822") if action == "eml" else ("zip", "application/zip")
+    headers["Content-Disposition"] = f'attachment; filename="{service}-schedule-{run}.{extension}"'
+    return Response(content, media_type=mime, headers=headers)
+
+
 def schedule_stops(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -5910,6 +5950,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/pmt-history", pmt_history),
         Route("/api/workspaces/{workspace}/pmt-history/{run:int}", pmt_history),
+        Route("/api/workspaces/{workspace}/published-schedules/{run:int}/email", schedule_email, methods=["POST"]),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}/progress", schedule_progress),
         Route("/api/workspaces/{workspace}/map", workspace_map),
@@ -5932,6 +5973,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning", calibration_planning_options),
         Route("/api/workspaces/{workspace}/calibration-published", calibration_published_runs),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}/email", schedule_email, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}", calibration_published_items),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}", calibration_published_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/delete", calibration_published_delete, methods=["POST"]),
@@ -5941,6 +5983,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-planning/area/{team:int}", bet_weather_area),
         Route("/api/workspaces/{workspace}/bet-published", bet_published),
+        Route("/api/workspaces/{workspace}/bet-published/{run:int}/email", schedule_email, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/state", bet_published_state, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/delete", bet_published_delete, methods=["POST"]),

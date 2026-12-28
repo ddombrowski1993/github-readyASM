@@ -15,6 +15,8 @@ Duration uses the player clock in minutes and seconds. File sizes use decimal MB
 
 ## Scheduling
 
+[Draft a schedule email](schedule-email.md) walks through published PMT, BET and Calibration assignments, template preferences and maps.
+
 | Lesson | Level | Time | MB | Captions | Chapters |
 |---|---|---:|---:|---:|---|
 | [06 · Creating Your First PMT Schedule](../prototype/public/training/06.mp4) | Standard | 2:32 | 7.42 | [52](../prototype/public/training/06.vtt) | 0:00 Choose the months · 0:35 Check capacity · 1:05 Review the recommendation · 1:57 Publish and find the result |

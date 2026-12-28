@@ -1,0 +1,80 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const origin='http://127.0.0.1:'+Number(process.argv[2])
+;(async()=>{
+  const browser=await chromium.launch()
+  try {
+    for(const width of [1380,390]){
+      const page=await browser.newPage({viewport:{width,height:844},isMobile:width<500,hasTouch:width<500,
+        permissions:['clipboard-read','clipboard-write']})
+      page.setDefaultTimeout(13000)
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.route('https://**/*',route=>route.abort())
+      const goto=name=>page.goto(origin+'/?workspace=3&page='+encodeURIComponent(name))
+      const button=name=>page.getByRole('button',{name,exact:true})
+      const label=name=>page.getByLabel(name,{exact:true})
+      const dialog=page.locator('dialog.schedule-mail')
+      const shot=async name=>{
+        await page.waitForTimeout(180)
+        assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.querySelector('main').scrollWidth<=d.querySelector('main').clientWidth+1))
+        if(process.env.EMAIL_SHOTS)await page.screenshot({path:process.env.EMAIL_SHOTS+'/'+name+width+'.png'})
+      }
+      await goto('PMT Monthly Scheduler')
+      await page.locator('[name=identifier]').fill('member')
+      await page.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      await button('Download Schedule').click()
+      if(width<500)await button('Switch to dark mode').click()
+      await button('Draft Schedule Email').click()
+      await page.getByRole('textbox',{name:'Signature'}).fill('Sample Manager')
+      await page.getByRole('combobox',{name:'Route maps'}).selectOption('inline')
+      await button('Remember template on this device').click()
+      await shot('draft')
+      await dialog.getByText('Full team',{exact:true}).click()
+      await label('Field Technician').check()
+      await dialog.getByText('Full cycle',{exact:true}).click()
+      await label('January 2027').check()
+      await button('Preview Email').click()
+      await dialog.locator('img').waitFor()
+      await shot('preview')
+      const text=await dialog.locator('.mail-paper').innerText()
+      assert(text.indexOf('302')<text.indexOf('101')&&!text.includes('Avery Bell'))
+      await button('Copy Formatted Email').click()
+      await dialog.getByText(/Copied with subject/).waitFor()
+      const html=await page.evaluate(async()=>await (await (await navigator.clipboard.read())[0].getType('text/html')).text())
+      assert(html.includes('<table')&&html.includes('Sample Manager'))
+      await button('Copy Plain Text').click()
+      await dialog.locator('footer button:disabled').first().waitFor({state:'hidden'})
+      assert((await page.evaluate(()=>navigator.clipboard.readText())).includes('Stop 2 · Store 302'))
+      for(const [name,suffix] of [['Download Email Draft (.eml)','eml'],['Download Associated Route Maps','zip']]){
+        const [file]=await Promise.all([page.waitForEvent('download'),button(name).click()])
+        await file.saveAs(process.env.EMAIL_OUTPUT+'/'+width+'.'+suffix)
+      }
+      if(width===390){
+        await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined}))
+        await button('Copy Formatted Email').click()
+        await dialog.getByText(/Clipboard blocked/).waitFor()
+        await dialog.getByText('Plain text for manual copying').click()
+        assert((await label('Plain text email').inputValue()).includes('Sample Manager'))
+      }
+      await button('Cancel').click()
+      await button('Draft Schedule Email').click()
+      assert.equal(await page.getByRole('textbox',{name:'Signature'}).inputValue(),'Sample Manager')
+      await dialog.getByText('Full cycle',{exact:true}).waitFor()
+      await button('Restore Default Template').click()
+      assert.equal(await page.getByRole('textbox',{name:'Signature'}).inputValue(),'')
+      await button('Cancel').click()
+      for(const [name,date] of [['BET Scheduler','2027-01-21'],['Calibration','2027-01-20']]){
+        await goto(name)
+        await button('Draft Schedule Email').click()
+        await button('Preview Email').click()
+        await dialog.locator('.mail-paper').getByText(date,{exact:true}).waitFor()
+        await shot(name)
+        await button('Cancel').click()
+      }
+      assert.deepEqual(errors,[])
+      await page.close()
+    }
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

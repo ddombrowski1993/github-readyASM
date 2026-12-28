@@ -130,7 +130,57 @@ def route_table_view(routes):
     )
 
 
-def pmt_route_map_png(group, title, width=900, height=520):
+def _portable_route(image, draw, points, title, font):
+    """Offline north-up inset with a stop key, including co-located stops."""
+    from PIL import ImageFont
+
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 17)
+    except OSError:
+        try:
+            font = ImageFont.load_default(size=17)
+        except TypeError:
+            pass
+    width, height = image.size
+    draw.rectangle((0, 0, width, 44), fill="#10283f")
+    draw.text((16, 11), title[:58], font=font, fill="white")
+    draw.text((14, height-28), "Saved sequence  /  North up  /  Straight lines only  /  Use road navigation", font=font, fill="#334155")
+    coords = [(lon * math.cos(math.radians(points[0][0])), -lat) for lat, lon, _, _ in points]
+    xs, ys = zip(*coords)
+    scale = min((width-315)/max(max(xs)-min(xs), 1e-8), (height-165)/max(max(ys)-min(ys), 1e-8))
+    path = [(round(248+(x-(min(xs)+max(xs))/2)*scale),
+             round(211+(y-(min(ys)+max(ys))/2)*scale)) for x,y in coords]
+    draw.rectangle((8, 52, 494, height-38), fill="#eff5f9")
+    for (x,y), (u,v) in zip(path, path[1:]):
+        draw.line([(x,y),(u,v)], fill="#2061ba", width=4)
+        length = math.hypot(u-x, v-y)
+        if length > 48:
+            dx, dy = (u-x)/length, (v-y)/length
+            a,b = (u+x)/2, (v+y)/2
+            draw.polygon([(a+9*dx,b+9*dy),(a-6*dx+7*dy,b-6*dy-7*dx),
+                          (a-6*dx-7*dy,b-6*dy+7*dx)], fill="#143978")
+    centers = []
+    for i, ((x,y), (_,_,stop,store)) in enumerate(zip(path,points)):
+        color = "#007154" if not i else "#ae4814" if i==len(path)-1 else "#153c75"
+        # Displace labels only, retaining a leader to each actual location.
+        candidates = ((x+dx,y+dy) for dx in range(-440,441,40) for dy in range(-300,301,30)
+                      if 32<=x+dx<=469 and 72<=y+dy<=350)
+        a,b = min(((a,b) for a,b in candidates if all(abs(a-u)>=40 or abs(b-v)>=30 for u,v in centers)),
+                  key=lambda pair: math.dist(pair,(x,y)))
+        centers.append((a,b))
+        draw.line((x,y,a,b),fill=color,width=2)
+        draw.ellipse((x-3,y-3,x+3,y+3),fill=color)
+        draw.rounded_rectangle((a-19,b-14,a+19,b+14),radius=12,fill=color)
+        draw.text((a,b),str(stop),anchor="mm",font=font,fill="white")
+        flag = "Only" if len(path)==1 else "First" if not i else "Last" if i==len(path)-1 else ""
+        draw.text((505,57+26*i),f"{stop}   {store}   {flag}",font=font,fill=color)
+    buffer = io.BytesIO()
+    image.save(buffer,format="PNG")
+    buffer.seek(0)
+    return buffer
+
+
+def pmt_route_map_png(group, title, width=900, height=520, *, portable=False):
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -169,6 +219,9 @@ def pmt_route_map_png(group, title, width=900, height=520):
         image.save(buffer, format="PNG")
         buffer.seek(0)
         return buffer
+
+    if portable:
+        return _portable_route(image, draw, points, title, label_font)
 
     try:
         from staticmap import IconMarker, Line, StaticMap

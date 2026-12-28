@@ -1,3 +1,4 @@
+import ScheduleEmail from './ScheduleEmail'
 import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
@@ -257,6 +258,7 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
     {!runs.data ? <Pending error={runs.error} /> : missing && runs.data.length ? null : !run ? <p>No BET schedules found.</p> : <>
       <Select label="BET schedule run" value={String(run.id)} onChange={value => { setSelected(value); setNotice('') }}
         options={filtered.map(row => ({ value: String(row.id), label: '#' + row.id + ' · ' + row.schedule_name + ' · ' + row.status }))} />
+      {run.status==='Published' && details.data && <ScheduleEmail key={path+scope+updates} path={path} run={run.id} workspace={workspace} service="BET" team={area} onExpired={onExpired}/>}
       <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops across this run</p>
       {!area && ['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
         onExpired={onExpired} onSaved={result => {

@@ -1,3 +1,4 @@
+import ScheduleEmail from './ScheduleEmail'
 import {SectionHint} from './ContextHelp'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Download, FileSpreadsheet, FileText } from 'lucide-react'
@@ -172,6 +173,7 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     <div className="team-exports">
       <Button icon={FileSpreadsheet} variant="primary" disabled={blocked} onClick={()=>{ fail(''); configure(true) }}>Download Full Team Excel</Button>
       <Button icon={FileText} disabled={blocked} onClick={()=>build('pdf')}>{busy==='pdf'?'Building PDF…':'Build Full Team PDF'}</Button>
+      <ScheduleEmail service="PMT" workspace={workspace} path={path} run={run} onExpired={onExpired} disabled={!!busy || !review.valid}/>
       {pdf && <Button icon={Download} disabled={blocked} onClick={()=>build('download')}>Download Full Team PDF</Button>}
 
     </div>

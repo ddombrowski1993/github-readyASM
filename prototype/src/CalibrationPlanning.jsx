@@ -1,3 +1,4 @@
+import ScheduleEmail from './ScheduleEmail'
 import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { scheduleReports } from './ScheduleExports'
@@ -250,6 +251,7 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={selectRun}
           options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · #' + row.id }))} />
+        {run.status==='Published' && stops.data && <ScheduleEmail key={path+stopRevision} path={path} run={run.id} workspace={workspace} service="Calibration" onExpired={onExpired}/>}
         {['xlsx', 'pdf'].map(format => <a key={format} className="button" href={'/api/' + path + '?format=' + format}>
           <Download size={16} /> {format === 'xlsx' ? 'Published Excel' : 'Published PDF'}
         </a>)}

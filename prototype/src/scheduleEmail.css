@@ -1,0 +1,47 @@
+.schedule-mail {width:min(660px,96vw);max-width:96vw;max-height:94dvh;border:1px solid var(--track);background:var(--surface);color:var(--ink);padding:0;border-radius:16px;box-shadow:var(--shadow);margin:auto;font-size:14px}
+.schedule-mail[open] {display:flex;flex-direction:column}
+.schedule-mail::backdrop {background:rgb(9 26 44 / .55)}
+.schedule-mail header,.schedule-mail footer,.schedule-mail main {padding:15px 20px}
+.schedule-mail header {display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--track)}
+.schedule-mail h2 {font-size:20px;margin:0 0 4px}
+.schedule-mail main {overflow:auto;overflow-wrap:anywhere;background:var(--base);width:100%;min-width:0}
+.schedule-mail fieldset {display:grid;gap:12px;border:0;margin:0;min-width:0;padding:0}
+.schedule-mail small,.schedule-mail p {color:var(--muted);font-size:13px;line-height:1.4}
+.schedule-mail footer {border-top:1px solid var(--track)}
+.schedule-mail footer p {margin:0 0 8px}
+.schedule-mail [role=alert] {color:var(--orange-text)}
+.mail-grid,.mail-checks {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.schedule-mail label {display:grid;gap:5px;font-size:14px;font-weight:600;min-width:0}
+.schedule-mail textarea,.schedule-mail select,.schedule-mail details {width:100%;color:var(--ink);border:1px solid var(--track);border-radius:9px;background:var(--surface);font:inherit;font-weight:400;min-width:0}
+.schedule-mail textarea,.schedule-mail select {padding:9px;resize:vertical;min-height:40px}
+.schedule-mail summary {cursor:pointer;color:var(--mint-text);padding:12px;font-weight:650;overflow-wrap:anywhere}
+.schedule-mail details[open] {grid-column:1/-1;padding:0 12px 12px}
+.schedule-mail details[open] summary {padding-inline:0}
+.mail-checks {gap:0 8px;max-height:225px;overflow:auto}
+.mail-checks label {display:flex;align-items:center;min-height:38px;font-weight:400}
+.mail-checks input {width:17px;height:17px;flex:none;accent-color:#087758}
+.mail-reset {background:none;color:var(--blue-text);padding:4px;border:none;font-size:13px;min-height:34px;font-weight:600}
+.mail-reset:hover {text-decoration:underline}
+.mail-actions {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.mail-actions .button {white-space:normal;font-size:13px;padding-inline:10px}
+.mail-paper {border:1px solid var(--track);margin:12px 0;overflow-wrap:anywhere;color-scheme:light}
+.mail-paper p {color:inherit;font-size:inherit}
+.mail-paper th,.mail-paper td {white-space:normal;text-transform:none;letter-spacing:normal;color:#182c40}
+.mail-paper td {background:white}
+@media(max-width:540px){
+  .schedule-mail header,.schedule-mail footer,.schedule-mail main {padding:10px 12px}
+  .mail-grid,.mail-checks {grid-template-columns:minmax(0,1fr)}
+  .mail-actions .button {flex:auto}
+  .schedule-mail textarea,.schedule-mail select {font-size:16px}
+}
+@media(max-width:540px){
+  .schedule-mail footer .mail-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .schedule-mail footer .button {padding:6px;min-height:40px;height:100%;line-height:1.25}
+  .schedule-mail footer .button svg {display:none}
+  .schedule-mail footer .button:last-child:nth-child(odd) {grid-column:1/-1}
+  .schedule-mail textarea[aria-label=Introduction] {min-height:86px}
+}
+@media(max-height:540px){
+  .schedule-mail[open] {display:block;overflow-y:auto}
+  .schedule-mail main {overflow:visible}
+}
