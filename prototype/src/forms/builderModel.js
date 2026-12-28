@@ -42,32 +42,33 @@ export function descendants(list,q) {
   return list.filter(item=>ids.has(item.id))
 }
 export function duplicate(questions,sourceSection) {
-  const copy=structuredClone(questions), ids=new Map()
-  const mark=x=>ids.set(x.id,id())
-  function collect(q){mark(q); q.options?.forEach(mark); q.fields?.forEach(collect)}
-  copy.forEach(collect)
-  if(sourceSection) mark(sourceSection)
+  const copy=structuredClone(questions)
+  const ids=new Map(copy.map(q=>[q.id,id()]))
+  // Choice IDs are scoped to each prompt. Turnover imports may use "o0"
+  // in both a branch and its parent, which must stay linked to the original.
+  const choices=new Map(copy.map(q=>[q.id,new Map(q.options?.map(o=>[o.id,id()]))]))
   const remap=x=>ids.get(x)??x
   function apply(q){
+    const option=x=>choices.get(q.id)?.get(x)??x
+    if(q.correct) q.correct=q.correct.map(option)
+    q.options?.forEach(o=>{o.id=option(o.id)})
     q.id=remap(q.id)
     for(const rule of [...actions.map(k=>q[k]),q.jump?.when]){
       for(const r of tests(rule)){
+        const options=choices.get(r.id)
+        const value=x=>options?.get(x)??x
+        if(r.value!==undefined) r.value=Array.isArray(r.value)?r.value.map(value):value(r.value)
         r.id=remap(r.id)
-        if(r.value!==undefined) r.value=Array.isArray(r.value)?r.value.map(remap):remap(r.value)
       }
     }
-    if(q.jump) q.jump.to=remap(q.jump.to)
     if(q.countFrom) q.countFrom=remap(q.countFrom)
     if(q.operands) q.operands=q.operands.map(remap)
-    if(q.correct) q.correct=q.correct.map(remap)
-    q.options?.forEach(o=>{o.id=remap(o.id)})
-    q.fields?.forEach(apply)
+    if(q.fields) q.fields=duplicate(q.fields)
   }
   copy.forEach(apply)
   if(!sourceSection) return copy
   const s=structuredClone(sourceSection)
-  apply(s)
-  return {...s,title:s.title+' copy',questions:copy}
+  return {...s,id:id(),title:s.title+' copy',questions:copy}
 }
 
 // Check dependencies before any structural change, even if a rule is several groups deep.

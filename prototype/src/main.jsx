@@ -35,6 +35,8 @@ const Help = lazy(() => import('./Help'))
 const WorkspaceUndo = lazy(() => import('./WorkspaceUndo'))
 const ManagerTools = lazy(() => import('./ManagerTools'))
 const Attendance = lazy(() => import('./Attendance'))
+const Forms = lazy(() => import('./forms/Workspace'))
+const FormsNotice = lazy(() => import('./forms/Notice'))
 const Turnover = lazy(() => import('./Turnover'))
 const SiteVisits = lazy(() => import('./SiteVisits'))
 const Landscaping = lazy(() => import('./Landscaping'))
@@ -569,7 +571,7 @@ function App() {
             unavailable: 'Mapping storage needs review. Legacy import tools remain available.',
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
-          {!['Getting Started','GPS Activity & Store Visits','New Site Turnover Survey'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
+          {!['Getting Started','GPS Activity & Store Visits','Forms & Assessments','New Site Turnover Survey'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
@@ -589,6 +591,7 @@ function App() {
         {enabled('Getting Started') && page==='Getting Started' &&
           <Setup key={workspace+JSON.stringify(session.modules)} session={session} workspace={workspace} name={workspaceName}
             dashboard={page==='dashboard'} navigate={navigate} onExpired={expire}/>}
+        {page === 'dashboard' && enabled('Forms & Assessments') && workspace===String(session.user.id) && <Suspense fallback={null}><FormsNotice navigate={navigate}/></Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} ownWorkspace={String(session.user.id)===String(workspace)} role={session.user.role} navigate={navigate} onExpired={expire}>
           {enabled('Getting Started') && <Setup session={session} workspace={workspace} name={workspaceName}
             dashboard navigate={navigate} onExpired={expire}/>}
@@ -648,6 +651,7 @@ function App() {
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page + (context?.searchId||'')} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}
+        {page === 'Forms & Assessments' && <Suspense fallback={<p>Opening forms…</p>}><Forms key={session.user.id} navigate={navigate} initial={context?.forms}/></Suspense>}
         {page === 'New Site Turnover Survey' && <Suspense fallback={<p role="status">Loading surveys…</p>}>
           <Turnover key={context?.managed
               ? [workspace,'managed',context.manager,enabled('Manager tools'),...session.workspaces.map(w=>w.id)].join(':')
@@ -670,4 +674,11 @@ function App() {
   </div></DailyProvider></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+const collection = location.hash.match(/^#collect=([A-Za-z0-9_-]{43})$/)
+const portal = location.hash === '#portal'
+if (collection || portal) {
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
+  document.title = 'Forms · Field Planner'
+}
+createRoot(document.getElementById('root')).render(collection || portal ?
+  <Suspense fallback={<p>Opening form…</p>}><Forms token={collection?.[1]} portal={portal}/></Suspense> : <App />)

@@ -1,0 +1,114 @@
+import React,{useRef,useState} from 'react'
+import {Link2,Copy,QrCode,Mail,Share2} from 'lucide-react'
+import './distribution.css'
+
+const audiences={authenticated:'Authenticated Field Planner users',selected:'People with response permission',anyone:'Anyone with the link'}
+const contact={name:'Name',email:'Email address',employee:'Employee identifier'}
+function status(link){
+  if(!link.active)return 'Revoked'
+  if(link.expires&&Date.parse(link.expires)<=Date.now())return 'Expired'
+  if(link.settings.maximum&&link.completed>=link.settings.maximum)return 'Full'
+  return link.recipient?(link.completed?'Completed':'Waiting'):'Active'
+}
+export default function Links({form,request,refresh,external}){
+  const [settings,set]=useState({audience:'authenticated'})
+  const [created,keep]=useState(null),[busy,wait]=useState(false)
+  const [message,say]=useState(''),[error,fail]=useState('')
+  const [invitation,write]=useState('')
+  const url=useRef(null)
+  const patch=value=>set({...settings,...value})
+  const guest=settings.audience==='anyone',individual=!!settings.recipient?.trim()
+  const anonymous=guest&&!individual&&!Object.keys(contact).some(k=>settings[k])
+  const subject=(form.dirty?'Field Planner form':form.title||'Form invitation').replace(/[\r\n]/g,' ')
+  function check(k,label){
+    return <label className="fd-check"><input type="checkbox" checked={!!settings[k]} onChange={e=>patch({[k]:e.target.checked})}/>{label}</label>
+  }
+  async function run(task){
+    if(busy)return
+    wait(true);fail('');say('')
+    try{await task()}catch(e){if(e.name!=='AbortError')fail(e.message)}
+    finally{wait(false)}
+  }
+  function copy(text){
+    run(async()=>{
+      try{await navigator.clipboard.writeText(text);say('Copied.')}
+      catch{url.current?.select();fail('Clipboard unavailable. Select and copy the text manually.')}
+    })
+  }
+  function revoke(id){
+    if(!window.confirm('Revoke this link? Even unfinished responses through this link will stop accepting changes.'))return
+    run(async()=>{
+      await request('revoke',{id})
+      if(id===created?.id)keep(null)
+      await refresh()
+    })
+  }
+  async function issue(){
+    const expires=settings.expires?new Date(settings.expires).toISOString():null
+    if(expires&&Date.parse(expires)<=Date.now())throw Error('Choose a future expiration date.')
+    if(guest&&!window.confirm('Anyone who receives this link can see the published questions and images. Confirm you have removed private details before continuing.'))return
+    const result=await request('link',{...settings,expires})
+    keep(result)
+    write(['Please complete “'+subject+'”.',guest?'':'Sign in to Field Planner to respond.',
+      expires?'Please submit before '+new Date(expires).toLocaleString()+'.':'',result.url].filter(Boolean).join('\n\n'))
+    await refresh()
+  }
+  if(!form.owned)return null
+  return <div className="fa-box fd fd-stack">
+    <h3><Link2 size={17}/> Collect Responses</h3>
+    {created?<div className="fd-preview fd-stack">
+      <label>Shareable link<input ref={url} readOnly value={created.url} onFocus={e=>e.target.select()}/></label>
+      <small>Save this link or its QR code now. The full address is available only on this screen.</small>
+      <div className="fa-row">
+        <button className="primary" onClick={()=>copy(created.url)}><Copy size={16}/>Copy link</button>
+        <button onClick={()=>run(()=>request('qr',{token:created.token}))}><QrCode size={16}/>Download QR code</button>
+        {navigator.share&&<button onClick={()=>run(()=>navigator.share({title:subject,text:invitation}))}><Share2 size={16}/>Share</button>}
+      </div>
+      <label>Invitation draft<textarea rows={5} value={invitation} onChange={e=>write(e.target.value)}/></label>
+      <div className="fa-row">
+        <button onClick={()=>copy(invitation)}>Copy for Teams or text</button>
+        <a href={'mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(invitation)}><Mail size={16}/> Open email draft</a>
+      </div>
+      <button onClick={()=>{keep(null);patch({recipient:''});say('');fail('')}}>Done</button>
+    </div>:form.status==='published'?<>
+      <label>Who can open this link?<select value={settings.audience} onChange={e=>patch({audience:e.target.value})}>
+        {Object.entries(audiences).filter(([k])=>external||k!=='anyone').map(([k,v])=><option key={k} value={k}>{v}</option>)}
+      </select></label>
+      {settings.audience==='selected'&&<small>Use Permissions to grant “Respond on demand” to specific people or groups. To track assigned work, direct recipients to Assigned to Me instead.</small>}
+      {guest?<small>{anonymous?'Anonymous collection. Avoid identifying questions and uploads. ':''}Anyone with a copy can respond. Contact details are self-reported. Browser limits cannot verify one response per person.</small>:
+        <small>Responses include the account identity.{!external&&' Account-free collection is disabled by an administrator.'}</small>}
+      <details>
+        <summary>Invitation, expiration & response limits</summary>
+        <div className="fd-stack">
+          <label>Individual invitation label (optional)<input maxLength={120} placeholder="Recipient name or reference" value={settings.recipient||''} onChange={e=>patch({recipient:e.target.value})}/></label>
+          {individual&&<small>This invitation accepts one submission. Its label tracks completion and cannot verify the recipient.</small>}
+          <div className="fd-grid">
+            <label>Expires (local time)<input type="datetime-local" value={settings.expires||''} onChange={e=>patch({expires:e.target.value})}/></label>
+            {!individual&&<label>Total responses allowed<input type="number" placeholder="Unlimited" min="1" max="1000000" value={settings.maximum||''} onChange={e=>patch({maximum:e.target.value})}/></label>}
+          </div>
+          {!individual&&check('multiple','Allow multiple responses')}
+          {check('edit','Allow edits after submission for untimed forms with no attempt limit')}
+          <b>Ask respondents for</b>
+          <div className="fd-grid">{Object.entries(contact).map(([k,label])=><React.Fragment key={k}>{check(k,label)}</React.Fragment>)}</div>
+        </div>
+      </details>
+      <div><button className="primary" disabled={busy} onClick={()=>run(issue)}>Create link</button></div>
+      <small>Links stay on version {form.version} when later revisions are published. Close submissions to pause all collection.</small>
+    </>:<small>Publish or reopen this form to create a response link.</small>}
+    {error&&<p role="alert">{error}</p>}
+    {message&&<p role="status">{message}</p>}
+    {form.links?.length>0&&<details open>
+      <summary>Response links ({form.links.length})</summary>
+      <div className="fd-stack fd-scroll">
+        {form.links.map(link=><div key={link.id} className="fa-row">
+          <div className="fd-grow">
+            <b>{link.recipient||audiences[link.audience]} · {status(link)}</b>
+            <small>{link.recipient&&audiences[link.audience]+' · '}Version {link.version} · {link.completed} submitted · Ref {link.id.slice(-6)}
+              {link.expires&&' · Expires '+new Date(link.expires).toLocaleString()}</small>
+          </div>
+          {link.active&&<button disabled={busy} onClick={()=>revoke(link.id)}>Revoke</button>}
+        </div>)}
+      </div>
+    </details>}
+  </div>
+}

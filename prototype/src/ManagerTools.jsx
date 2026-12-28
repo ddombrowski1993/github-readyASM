@@ -320,6 +320,7 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
         {data && <Select label="Reporting manager" value={manager} onChange={value => { setManager(value); setAccounts(false) }}
           options={[{ value: '', label: 'All managed areas' }, ...Object.entries(data.managers).map(([value,label]) => ({value,label}))]} />}
         <Button onClick={() => setRevision(revision + 1)}>Refresh totals</Button>
+        {enabled('Forms & Assessments') && <Button icon={ClipboardList} onClick={()=>navigate('Forms & Assessments','',{forms:'Results'})}>Forms &amp; Assessments</Button>}
         {enabled('New Site Turnover Survey') && <Button icon={ClipboardList}
           onClick={() => navigate('New Site Turnover Survey','',{managed:true,manager})}>New Site Turnover Surveys</Button>}
         {manager ? <Button onClick={() => setManager('')}>All managed areas</Button> : <>

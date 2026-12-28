@@ -212,7 +212,7 @@ export default function Runner({doc,data={},onChange,onSubmit,onExit,upload,file
   return <div className="fr-run" data-tone={doc.theme} data-density={doc.density} ref={root} tabIndex={-1}>
     <div className="fr-intro">
       {doc.cover&&/^data:image\/(jpeg|png);base64,/.test(doc.cover)&&<img src={doc.cover} alt=""/>}
-      <small>{doc.category}{!!doc.minutes&&' · About '+doc.minutes+' min'}</small>
+      <small>{doc.category==='Blank Form'?'Form':doc.category}{!!doc.minutes&&' · About '+doc.minutes+' min'}</small>
       <h2>{doc.title||'Untitled form'}</h2>
       {doc.description&&<p>{doc.description}</p>}
       {doc.instructions&&<p>{doc.instructions}</p>}

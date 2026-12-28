@@ -13,7 +13,7 @@ const groups = [
   {key:'Planning', name:'Schedule Planning', links:[[pmt,CalendarDays],['BET Scheduler',CalendarDays],['Calibration',CalendarDays],['View Schedule',CalendarDays]]},
   {key:'Daily', name:'Daily Operations', links:[['Call-Off & PTO',CalendarDays],['Weather',CloudSun],['Brand Enhancement',Activity]]},
   {key:'Analytics', name:'Reports & Analytics', links:[['equipment',BarChart3],['Work Order Analytics',Activity],['GPS Activity & Store Visits',Map],['Report generation',FileBarChart]]},
-  {key:'Tools', name:'Additional Tools', links:[['Site Visits',Map],['New Site Turnover Survey',ClipboardCheck],['Landscaping',Map],['Follow-Ups',Activity],['Deferred Work Orders',Activity]]},
+  {key:'Tools', name:'Additional Tools', links:[['Site Visits',Map],['Forms & Assessments',FileBarChart],['New Site Turnover Survey',ClipboardCheck],['Landscaping',Map],['Follow-Ups',Activity],['Deferred Work Orders',Activity]]},
   {key:'Administration', name:'Administration', links:[['Manager tools',Users],['Admin controls',Shield],['Settings',Activity],['My profile',Users]]},
   {key:'Support', links:[['Help',CircleHelp]]},
 ]

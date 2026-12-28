@@ -230,7 +230,7 @@ function Tasks({form,request,run,busy}){
 
 export default function Distribution({form,request,refresh}){
   const can=form.owned||form.rights.includes('assign')
-  const [tab,go]=useState(can&&form.status==='published'?'assign':'grant')
+  const [tab,go]=useState(!form.owned||form.status==='published'?'assign':'grant')
   const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
   async function run(work){
     if(busy)return
@@ -246,7 +246,7 @@ export default function Distribution({form,request,refresh}){
     </div>
     <fieldset disabled={busy}>
       {tab==='assign'&&<Assign {...props}/>}
-      {tab==='grant'&&<Grants {...props}/>}
+      {tab==='grant'&&form.owned&&<Grants {...props}/>}
       {tab==='tasks'&&<Tasks {...props}/>}
     </fieldset>
     {error&&<p role="alert">{error}</p>}

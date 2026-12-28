@@ -1,4 +1,4 @@
-import {question as q,section as s,choice,match} from './builderModel'
+import {question as q,section as s,choice,match} from './builderModel.js'
 
 export const categories=['Blank Form','Survey','Inspection','Checklist','Quiz or Test','Employee Assessment']
 export function blank(category=categories[0]) {

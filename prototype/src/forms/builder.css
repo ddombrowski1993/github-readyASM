@@ -25,8 +25,8 @@
 .fa .fb-bar input{margin-left:auto;max-width:220px}
 .fa .fb-card{background:var(--fa-card);padding:15px 18px;border-radius:16px;border:1px solid var(--fa-line);box-shadow:0 4px 13px #172f4a08}
 .fa .fb-intro{border-top:5px solid var(--fa-accent);padding:18px}
-.fa .fb-intro>input,.fa .fb-intro>textarea,.fa .fb-section input{display:block;border-color:transparent;background:transparent;padding:4px 6px;border-radius:8px}
-.fa .fb-intro>input{font-weight:720;font-size:clamp(22px,4cqw,30px);letter-spacing:-.035em}
+.fa .fb-intro>textarea,.fa .fb-section input{display:block;border-color:transparent;background:transparent;padding:4px 6px;border-radius:8px}
+.fa .fb .fb-intro>textarea:first-child{font-weight:720;font-size:clamp(22px,4cqw,30px);letter-spacing:-.035em}
 .fa .fb-intro>textarea{min-height:38px}
 .fa .fb-intro>.fb-row{justify-content:space-between}
 .fa .fb-section{margin:15px 0 8px}
@@ -69,4 +69,8 @@
 @container (max-width:520px){
   .fa .fb .fb-row select{flex-basis:100%}
   .fa .fb .fb-head button.fb-select{min-height:41px}
+}
+
+@supports not (field-sizing:content){
+  .fa .fb .fb-intro>textarea{min-height:68px}
 }

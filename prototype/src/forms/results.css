@@ -1,0 +1,39 @@
+.fa .far,.fa .far-panel,.fa .far-description,.fa .far-answer,.fa .far-filters label{
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;min-width:0;overflow-wrap:anywhere
+}
+.fa .far-panel,.fa .far-stats button{
+  padding:clamp(13px,2vw,20px);background:var(--fa-card);border:1px solid var(--fa-line);border-radius:15px;
+  box-shadow:0 3px 13px #14375006;text-align:left
+}
+.fa .far h3{margin:0;font-size:18px;line-height:1.35}
+.fa .far small,.fa .far-description span{font-size:14px;color:var(--fa-muted);line-height:1.4;display:block}
+.fa .far-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fa .far-actions h3{margin-right:auto}
+.fa .far-actions select{width:auto;max-width:100%}
+.fa .far button[aria-pressed=true]{background:var(--fa-soft);color:var(--fa-accent);border-color:var(--fa-accent)}
+.fa .far-stats,.fa .far-filters,.fa .far-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(139px,100%),1fr));gap:10px}
+.fa .far-stats button{display:grid;justify-content:start;gap:6px;font-size:14px}
+.fa .far-stats strong{font-size:26px;color:var(--fa-accent);line-height:1.15}
+.fa .far-charts{grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr))}
+.fa .far-track{width:100%;background:var(--fa-line);height:9px;border-radius:18px;overflow:hidden}
+.fa .far-track>div{height:100%;background:var(--fa-accent);border-radius:inherit}
+.fa .far button.far-bar,.fa .far button.far-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center;
+  text-align:left;background:transparent;border:0;padding:7px;min-width:0;white-space:normal;width:100%
+}
+.fa .far button.far-row{border-top:1px solid var(--fa-line);border-radius:0}
+.fa .far button:is(.far-row,.far-bar):enabled:hover,.fa .far-stats button:enabled:hover{background:var(--fa-soft)}
+.fa .far button:disabled{opacity:1;cursor:default;color:var(--fa-text)}
+.fa .far-bar .far-track{grid-column:1/-1}
+.fa .far-description,.fa .far-answer,.fa .far-filters label{gap:6px}
+.fa .far-answer{border-top:1px solid var(--fa-line);padding:16px 0;white-space:pre-wrap}
+.fa .far-answer details{padding-left:12px;border-left:3px solid var(--fa-line)}
+.fa .far summary{cursor:pointer;font-weight:650}
+.fa .far summary svg{vertical-align:middle}
+.fa details.far-panel{display:block}
+.fa .far-filters{margin:14px 0;grid-template-columns:repeat(auto-fit,minmax(min(182px,100%),1fr))}
+@media(max-width:480px){
+.fa .far-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fa .far-actions h3{width:100%}
+.fa .far-stats button{padding:10px}
+}

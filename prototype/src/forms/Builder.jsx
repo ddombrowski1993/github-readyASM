@@ -43,7 +43,13 @@ export default function Builder({doc,onChange}){
   const [drag,grab]=useState(null)
   const history=useRef({past:[],future:[]}).current
   const map=new Map([...sections,...list].map(q=>[q.id,q]))
-  const parents=new Set(list.map(parentId))
+  const parents=new Set()
+  const trails=new Map()
+  for(const q of list){
+    const p=parentId(q)
+    if(p)parents.add(p)
+    trails.set(q.id,trails.has(p)?[...trails.get(p),map.get(p)]:[])
+  }
   const focused=focus&&map.get(focus)?descendants(list,map.get(focus)):null
   function change(value,check=false){
     const next={...doc,...value}
@@ -76,12 +82,7 @@ export default function Builder({doc,onChange}){
     })
   }
   function toggle(id){fold({...folded,[id]:!folded[id]})}
-  function crumbs(q){
-    const path=[]
-    let p=map.get(parentId(q))
-    while(p&&!path.includes(p)){path.unshift(p);p=map.get(parentId(p))}
-    return path
-  }
+  const crumbs=q=>trails.get(q.id)
   function insert(s,items,at){
     const questions=s.questions.slice()
     questions.splice(at,0,...items)
@@ -119,9 +120,9 @@ export default function Builder({doc,onChange}){
     const branch=edit?descendants(list,q):[]
     const end=s.questions.lastIndexOf(branch.filter(x=>s.questions.includes(x)).at(-1))+1
     const after=()=>add(s,end)
-    const next=s.questions[end]
+    const next=edit&&s.questions[end]
     const nextBranch=next ? descendants(s.questions,next) : []
-    const previous=s.questions[i-1]
+    const previous=edit&&s.questions[i-1]
     const prevSibling=previous && [...crumbs(previous),previous].find(p=>parentId(p)===parentId(q))
     const follow=index=>insert(s,[question('yesno','',{when:match(q,index)})],end)
     const patch=value=>{
@@ -135,6 +136,7 @@ export default function Builder({doc,onChange}){
       change({sections:sections.map(x=>x===s?{...s,questions:s.questions.map(item=>item===q?updated:item)}:x)},check)
     }
     const active=selected||path.some(p=>p.id===current)
+    const explanation=explain(q,map)
     return <div key={q.id} style={{'--branch':Math.min(indent,tree?12:4)}} className={'fb-branch'+(indent?' fb-linked':'')+(active?' fb-active':'')}>
       <article id={'fb-'+q.id} className={'fb-card'+(edit?' fb-edit':'')}
         onDragOver={e=>{if(drag)e.preventDefault()}} onDrop={e=>{if(drag){e.preventDefault();move(drag,s,i);grab(null)}}}>
@@ -147,8 +149,13 @@ export default function Builder({doc,onChange}){
           {parents.has(q.id)&&icon('Focus on branch',Focus,()=>{go(q,false);pin(q.id)})}
           {(edit||parents.has(q.id)||folded[q.id])&&icon(folded[q.id]?'Expand':'Collapse',folded[q.id]?ChevronRight:ChevronDown,()=>toggle(q.id))}
         </div>
-        {edit&&path.length>0&&<div className="fb-row fb-crumb">{path.map(p=><button key={p.id} onClick={()=>go(p)}><ArrowUpLeft size={14}/>{p.text||'Parent'}</button>)}</div>}
-        {explain(q,map)&&<small className="fb-when">{explain(q,map)}</small>}
+        {edit&&path.length>0&&<div className="fb-row fb-crumb">
+          {path.length>2&&<select aria-label="Earlier parents" value="" onChange={e=>go(map.get(e.target.value))}>
+            <option value="" disabled>{path.length-2} earlier questions</option>
+            {path.slice(0,-2).map(p=><option key={p.id} value={p.id}>{p.text||'Parent'}</option>)}
+          </select>}
+          {path.slice(-2).map(p=><button key={p.id} onClick={()=>go(p)}><ArrowUpLeft size={14}/>{p.text||'Parent'}</button>)}</div>}
+        {explanation&&<small className="fb-when">{explanation}</small>}
         {edit&&<>
           <Fields q={q} patch={patch} prior={list.slice(0,n)} later={sections.slice(si+1)} follow={follow} quiz={doc.category==='Quiz or Test'}/>
           <div className="fb-row fb-actions">
@@ -184,7 +191,9 @@ export default function Builder({doc,onChange}){
       {focused&&<button onClick={()=>{pin(null);fold({})}}>Show full form</button>}
     </div>
     <div className="fb-card fb-intro">
-      <input aria-label="Form title" placeholder="Untitled form" value={doc.title} maxLength={160} onChange={e=>change({title:e.target.value})}/>
+      <textarea rows={1} aria-label="Form title" placeholder="Untitled form" value={doc.title} maxLength={160}
+        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.target.nextElementSibling.focus()}}}
+        onChange={e=>change({title:e.target.value.replace(/[\r\n]+/g,' ')})}/>
       <textarea aria-label="Description" rows="1" placeholder="Add a description" maxLength={2000} value={doc.description||''} onChange={e=>change({description:e.target.value})}/>
       <div className="fb-row"><small>{doc.category} · {list.length} questions</small>
         <button aria-expanded={settings} onClick={()=>tune(!settings)}><Settings2 size={16}/>Design & settings</button>
