@@ -173,7 +173,24 @@ def periods(d):
         yield tuple(v+delta if v else None for v in [start,due,close])
 
 
-def assignments(db, f, directory, d, enabled, issue):
+def assignments(db, f, directory, d, enabled, issue, actor=None):
+    ctx = None
+    if 'membership' in d:
+        from src import forms_membership as membership
+        require(actor and actor['id']>0)
+        if d['membership']=='areas':
+            require(not issue)
+            return membership.available(db,directory,enabled,d['mode'])
+        if d['membership']=='list':
+            require(not issue)
+            return membership.schedules(db,f['id'],actor['id'],directory,enabled)
+        ctx,d,directory = membership.prepare(db,f,actor['id'],directory,enabled,d)
+        f = dict(f, version=ctx['version'])
+        if not d['people']:
+            require(not issue,'No eligible accounts in this group.',409)
+            return dict(people=0, stores=0, expected=0, duplicates=0, added=0, removed=0,
+                        missing=['No eligible accounts. Check the group and account associations.'],
+                        unlinked=ctx['missing'][:25], unlinkedCount=len(ctx['missing']))
     ids = sorted(set(map(int,d['people'])))
     mode = d['mode']
     require(ids and all(i in directory for i in ids) and mode in ('person','store','pair','unlimited'),
@@ -205,6 +222,8 @@ def assignments(db, f, directory, d, enabled, issue):
         missing.extend('Unavailable store '+str(i) for i in selected-seen)
         require(sites or missing, 'No stores match this selection.',422)
     calendar_rows = list(periods(d))
+    if ctx:
+        calendar_rows = membership.dates(ctx, calendar_rows, ZoneInfo(tz))
     plan = []
     for s in ([None] if mode=="person" else sites):
         assignees = ids
@@ -231,11 +250,14 @@ def assignments(db, f, directory, d, enabled, issue):
     existing = set(db.execute(text("""
         select period,responsibility from public.fa_assignments where form_id=:f and period=any(:periods)
     """),dict(f=f['id'],periods=list({p["period"] for p in plan}))))
-    fresh = [p for p in plan if (p['period'],p['key']) not in existing]
+    details = membership.reconcile(db,f['id'],ctx,plan,existing,missing) if ctx else {}
+    fresh = ctx['fresh'] if ctx else [p for p in plan if (p['period'],p['key']) not in existing]
     # Include dates, organizational snapshots and recipients. IDs are allocated only on confirmation.
-    proof = digest(json.dumps(fresh, default=str, sort_keys=True))
+    proof = digest(json.dumps(ctx or fresh, default=str, sort_keys=True))
     if issue:
         require(not missing and d.get('proof')==proof, 'The assignment list changed. Review the preview again.',409)
+        if ctx:
+            membership.apply(db,f['id'],ctx)
         for offset in range(0,len(fresh),1000):
             batch = [dict(p,id=uid()) for p in fresh[offset:offset+1000]]
             result = db.execute(text("""
@@ -249,4 +271,4 @@ def assignments(db, f, directory, d, enabled, issue):
             """), dict(batch=json.dumps(batch,default=str)))
             require(result.rowcount==len(batch), 'Assignments changed. Review the preview again.',409)
     return dict(people=len({p['u'] for p in plan}), stores=len(sites),expected=len(plan),duplicates=len(plan)-len(fresh),
-                added=len(fresh), missing=missing[:25], proof=proof)
+                added=len(fresh), missing=missing[:25], proof=proof, **details)

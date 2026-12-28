@@ -140,14 +140,114 @@ function StorePicker({people,areas,payload,patch,request,run,busy}){
     </>}
   </div>
 }
+function Membership({kind,options,areas,patch,state,choices}){
+  const values=unique(areas.flatMap(id=>choices[id]||[]).map(p=>p[kind]))
+  if(!options.length)return <small>No available workspaces for this group.</small>
+  return <div className="fd-stack">
+    <div className="fa-row">
+      <b>Choose areas</b>
+      <button onClick={()=>patch({areas:options.map(p=>p.id)})}>Select all {options.length}</button>
+      <button onClick={()=>patch({areas:[]})}>Clear</button>
+    </div>
+    <div className="fd-grid fd-scroll">
+      {options.map(p=><CheckBox key={p.id} checked={areas.includes(p.id)} label={p.name} click={()=>patch({areas:toggle(areas,p.id)})}/>)}
+    </div>
+    {['service','team'].includes(kind)&&<label>{kind==='service'?'Service category':'Team name'}
+      <select value={state.filter||''} disabled={!areas.length} onChange={e=>patch({filter:e.target.value})}>
+        <option value="">{areas.length?'Choose a group':'Select areas first'}</option>
+        {values.map(v=><option key={v}>{v}</option>)}
+      </select>
+    </label>}
+    <small>{kind==='owners'?'All active stores in these portfolios go to their area owners.':'Each active employee needs an associated forms-only sign-in. The preview identifies missing sign-ins.'}</small>
+    {state.frequency!=='once'&&<CheckBox label="Allow membership refresh for future periods" checked={!!state.flexible} click={()=>patch({flexible:!state.flexible})}/>}
+  </div>
+}
+
+function Changes({plan,omit,change}){
+  if(!plan)return null
+  return <>
+    {plan.unlinkedCount>0&&<div className="fd-stack">
+      <div><b>{count(plan.unlinkedCount)} employees without a sign-in</b>
+        {plan.unlinked.map((name,i)=><p key={i}>{name}</p>)}
+        {plan.unlinkedCount>25&&<small>Showing the first 25</small>}
+      </div>
+      <CheckBox label="Exclude these employees and preview again" checked={!!omit} click={change}/>
+    </div>}
+    {['additions','departures'].map(k=>plan[k]?.length>0&&<details key={k}>
+      <summary>{k==='additions'?'New tasks':'Tasks to retire'} · first {plan[k].length}</summary>
+      {plan[k].map((p,i)=><p key={i}>{[p.person,p.store&&'Store '+p.store,p.period].filter(Boolean).join(' · ')}</p>)}
+    </details>)}
+  </>
+}
+
+function RefreshPlans({request,run,busy}){
+  const [schedules,set]=useState(null)
+  const [active,pick]=useState('')
+  const [omit,exclude]=useState(false)
+  const [result,show]=useState(null)
+  function reset(id){pick(id);show(null);exclude(false)}
+  const body={membership:{id:active,omit}}
+  const preview=skip=>run(async()=>{
+    const plan=await request('plan',{membership:{id:active,omit:skip}})
+    exclude(skip);show(plan)
+  })
+  const names={owners:'Store portfolios',employees:'Active employees',team:'Team',service:'Service'}
+  return <details>
+    <summary>Refresh membership</summary>
+    <div className="fd-stack">
+      <small>Only plans you issued with refresh enabled are available. Check changes before applying. Unstarted tasks strictly after today may change. Earlier periods, transferred tasks, drafts and submissions stay as recorded.</small>
+      <div><button disabled={busy} onClick={()=>run(async()=>{
+        const data=await request('plan',{membership:'list'})
+        set(data.schedules);reset(data.schedules[0]?.id||'')
+      })}>Find my plans</button></div>
+      {schedules&&!schedules.length&&<small>No eligible plans for this form.</small>}
+      {!!schedules?.length&&<>
+        <label>Assignment plan<select value={active} onChange={e=>reset(e.target.value)}>
+          {schedules.map(s=><option key={s.id} value={s.id}>{[names[s.kind],s.filter,s.start,frequencies[s.frequency],'Version '+s.version,s.id.slice(-5)].filter(Boolean).join(' · ')}</option>)}
+        </select></label>
+        <small>{schedules.find(s=>s.id===active)?.areas.join(', ')}</small>
+        <div><button disabled={busy} onClick={()=>preview(omit)}>Preview membership changes</button></div>
+      </>}
+      {result&&<div className="fd-stack fd-preview">
+        <b>{count(result.added)} new tasks · {count(result.removed)} tasks to retire</b>
+        <Changes plan={result} omit={omit} change={()=>preview(!omit)}/>
+        {result.missing.map((msg,i)=><p key={i} role="alert">{msg}</p>)}
+        <button disabled={busy||!!result.missing.length||!result.added&&!result.removed} className="primary" onClick={()=>run(async()=>{
+          const applied=await request('assign',{...body,proof:result.proof})
+          reset(active)
+          return count(applied.added)+' new tasks added. '+count(applied.removed)+' future tasks retired.'
+        })}>Confirm membership changes</button>
+      </div>}
+    </div>
+  </details>
+}
+
 function Assign({form,run,request,busy,refresh}){
   const [state,set]=useState({people:[],mode:'person',frequency:'once',timezone:'America/New_York',count:2,days:14,late:true,reminder:3})
   const [plan,preview]=useState(null)
+  const [eligible,showEligible]=useState({areas:[],choices:{}})
   const {mode,frequency}=state,sites=['store','pair'].includes(mode)
   const areas=state.areas??unique(form.people.filter(p=>state.people.includes(p.id)).map(p=>p.area)).filter(i=>form.people.some(p=>p.id===i&&p.hasStores))
+  const options=form.people.filter(p=>mode==='store'?p.hasStores:p.hasEmployees??p.hasStores)
+  const kind=state.audience
+  const flexible=kind&&frequency!=='once'&&state.flexible
   const payload={...state,areas,stores:sites?state.stores||[]:[]}
-  function patch(v){preview(null);set({...state,...v})}
-  const select=(k,label,options)=><label>{label}<select value={state[k]} onChange={e=>patch({[k]:e.target.value})}>
+  if(kind)payload.membership={kind,filter:state.filter,flexible,omit:state.omit}
+  const disabled=busy||(kind?!areas.length||(['team','service'].includes(kind)&&!state.filter):!state.people.length||(sites&&!areas.length))
+  function patch(v){
+    preview(null)
+    if(v.mode||'audience' in v){
+      set({...state,areas:undefined,people:[],stores:[],filter:'',flexible:false,audience:'',omit:false,...v})
+    }else set({...state,omit:false,...('areas' in v?{filter:''}:{}),...v})
+  }
+  const select=(k,label,options)=><label>{label}<select value={state[k]??''} onChange={e=>{
+    const value=e.target.value
+    if(k==='audience'&&value)run(async()=>{
+      const loaded=await request('plan',{membership:'areas',mode})
+      showEligible(loaded);patch({audience:value})
+    })
+    else patch({[k]:value})
+  }}>
     {Object.entries(options).map(([id,name])=><option key={id} value={id}>{name}</option>)}
   </select></label>
   const field=(k,label,type)=><label>{label}<input type={type} value={state[k]??''} onChange={e=>patch({[k]:e.target.value})}/></label>
@@ -157,8 +257,14 @@ function Assign({form,run,request,busy,refresh}){
     {select('mode','How many responses?',modes)}
     {mode==='store'&&<small>Each store goes to its selected owner or one selected participant in that area.</small>}
     {mode==='pair'&&<small>Every selected person receives every selected store.</small>}
+    {!!options.length&&['store','person'].includes(mode)&&
+      select('audience','Choose recipients',mode==='store'?
+        {'':'Selected people',owners:'By current store ownership'}:
+        {'':'Selected people',employees:'All active employees in selected areas',team:'Current team members',service:'Current service category'})}
+    {kind?<Membership choices={eligible.choices} options={options.filter(p=>eligible.areas.includes(p.id))} kind={kind} patch={patch} areas={areas} state={state}/>:<>
     <People people={form.people} ids={state.people} owner={form.owner} select={people=>patch({people,areas:undefined,stores:[]})}/>
     {sites&&<StorePicker key={state.people.join()} areas={areas} people={form.people} payload={payload} patch={patch} request={request} run={run} busy={busy}/>}
+    </>}
     {mode!=='unlimited'?<>
       <div className="fd-grid">
         {select('frequency','Frequency',frequencies)}
@@ -174,12 +280,17 @@ function Assign({form,run,request,busy,refresh}){
         </div>
         <CheckBox checked={state.late} click={()=>patch({late:!state.late})} label="Allow late work until submissions close"/>
       </details>
-      <small>All periods use today’s membership and version. Adjust unstarted tasks in Responsibilities. Up to 50,000 tasks per batch.</small>
+      <small> {flexible?'Use Responsibilities → Refresh membership to check future periods manually. The version and area boundaries stay fixed.':'All periods use today’s membership and version. Adjust unstarted tasks in Responsibilities.'} Up to 50,000 tasks per batch.</small>
     </>:<small>Grants direct response access without deadlines or completion targets.</small>}
-    <div><button disabled={busy||!state.people.length||(sites&&!areas.length)} onClick={()=>run(async()=>preview(await request('plan',payload)))}>Preview assignments</button></div>
+    <div><button disabled={disabled} onClick={()=>run(async()=>preview(await request('plan',payload)))}>Preview assignments</button></div>
     {plan&&<div className="fd-preview fd-stack">
       <b>{count(plan.people)} people · {count(plan.stores)} stores · {count(plan.expected)} expected responses</b>
       {mode!=='unlimited'&&<p>{count(plan.added)} new tasks · {count(plan.duplicates)} duplicates prevented</p>}
+      <Changes plan={plan} omit={state.omit} change={()=>run(async()=>{
+        const omit=!state.omit
+        const updated=await request('plan',{...payload,membership:{...payload.membership,omit}})
+        set({...state,omit});preview(updated)
+      })}/>
       {plan.missing.length>0&&<div role="alert">{plan.missing.map((m,i)=><p key={i}>{m}</p>)}</div>}
       <button disabled={busy||!!plan.missing.length||(!plan.added&&mode!=='unlimited')} className="primary" onClick={()=>run(async()=>{
         const result=await request('assign',{...payload,proof:plan.proof})
@@ -199,6 +310,7 @@ function Tasks({form,request,run,busy}){
     })
   }
   return <div className="fd-stack">
+    {!form.portal&&<RefreshPlans request={request} run={task=>run(async()=>{const message=await task();if(message)set(null);return message})} busy={busy}/>}
     <div className="fa-row">
       <input className="fd-grow" placeholder="Search person or store" aria-label="Search assignments" value={search} onChange={e=>{find(e.target.value);set(null)}}/>
       <button disabled={busy} onClick={()=>load(0)}>View assignments</button>

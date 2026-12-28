@@ -78,3 +78,18 @@ create table if not exists public.fa_turnover (
 create table if not exists public.fa_followups(
  response_id text primary key references public.fa_responses, area_id int not null, followup_id int not null
 );
+
+-- Opt-in plans use an explicit, bounded set of areas. Reconciliation is a
+-- deliberate action by the original issuer with current assignment privileges.
+create table if not exists public.fa_membership (
+ id text primary key, form_id text not null, issuer int not null, version int not null,
+ settings jsonb not null, created_at timestamptz not null default now(),
+ foreign key(form_id,version) references public.fa_versions
+);
+create index if not exists fa_membership_issuer on public.fa_membership(form_id,issuer);
+create index if not exists fa_membership_jobs on public.fa_assignments(form_id,(info->>'membership'))
+ where info ? 'membership';
+create table if not exists public.fa_membership_history (
+ assignment_id text primary key, membership text references public.fa_membership,
+ retired_at timestamptz not null default now(), snapshot jsonb not null
+);
