@@ -11,7 +11,7 @@ async function check(browser, width, height) {
   const errors = [], media = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', request => {
-    if (request.url().includes('/showcase/')) media.push(new URL(request.url()).pathname)
+    if (request.url().includes('/showcase/')) media.push(new URL(request.url()))
   })
   const button = name => page.getByRole('button', {name})
   const start = button(/Play Discover Field Planner/)
@@ -30,7 +30,10 @@ async function check(browser, width, height) {
   await page.goto(origin)
   await start.waitFor()
   await page.locator('.showcase-preview img').evaluate(image => image.decode())
-  assert.deepEqual(media, ['/showcase/preview.webp'])
+  assert.deepEqual(media.map(url => url.pathname), ['/showcase/preview.webp'])
+  const version = media[0].searchParams.get('v')
+  assert(version)
+  assert((await start.innerText()).includes('5:55'))
   assert.equal(await page.locator('video').count(), 0)
   await checkWidth()
   for (const name of ['Sign in', 'Create an account', 'Recover an account']) assert(await button(name).isVisible())
@@ -43,22 +46,32 @@ async function check(browser, width, height) {
     return v.currentTime > .1 && !v.paused && v.textTracks[0]?.cues?.length
   })
   assert(await video.evaluate(v => v.controls && v.playsInline && v.videoWidth === 1920
-    && Math.abs(v.duration - 240) < .1 && v.textTracks[0].mode === 'showing'))
+    && Math.abs(v.duration - 355) < .1 && v.textTracks[0].mode === 'showing'))
   assert(await player.evaluate(d => d.scrollWidth <= d.clientWidth))
-  await video.evaluate(v => { v.pause(); v.currentTime = 195 })
-  await waitForMedia(() => {
-    const v = document.querySelector('video')
-    return !v.seeking && v.readyState >= 2 && v.textTracks[0].activeCues[0]?.text.includes('Regional service managers')
-  })
+  const assets = await player.locator('video, track, a').evaluateAll(elements =>
+    elements.flatMap(el => [el.src || el.href, el.poster].filter(Boolean)))
+  assert.equal(assets.length, 6)
+  assert(assets.every(url => new URL(url).searchParams.get('v') === version))
+  for (const [seconds, expected] of [[4, 'Designed for the managers of maintenance.'],
+    [260, 'regional service manager'], [350, 'One platform.']]) {
+    await video.evaluate((v, time) => { v.pause(); v.currentTime = time }, seconds)
+    await waitForMedia(() => {
+      const v = document.querySelector('video')
+      return !v.seeking && v.readyState >= 2 && v.textTracks[0].activeCues.length > 0
+    })
+    const caption = await video.evaluate(v => v.textTracks[0].activeCues[0].text)
+    assert(caption.replace(/\s+/g, ' ').includes(expected), caption)
+  }
   assert.equal((await page.request.get(origin + '/api/session')).status(), 401)
   assert.equal((await page.request.get(origin + '/api/workspaces/3/profile')).status(), 401)
   await video.evaluate(v => v.requestFullscreen())
   assert(await video.evaluate(v => document.fullscreenElement === v))
   await page.evaluate(() => document.exitFullscreen())
   const filename = mobile ? 'field-planner-720p.mp4' : 'field-planner.mp4'
+  const link = player.getByRole('link', {name: mobile ? 'Smaller MP4' : 'Download MP4'})
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    activate(player.getByRole('link', {name: mobile ? 'Smaller MP4' : 'Download MP4'})),
+    activate(link),
   ])
   assert.equal(download.suggestedFilename(), filename)
   assert.equal(await download.failure(), null)
@@ -67,11 +80,23 @@ async function check(browser, width, height) {
   const actual = readFileSync(await download.path())
   const original = readFileSync(join(process.env.FIELD_PLANNER_BROWSER_DIST, 'showcase', filename))
   assert(actual.equals(original))
+  assert((await link.getAttribute('title')).includes((original.length / 1e6).toFixed(1) + ' MB'))
+  if (mobile) {
+    // Decode the separate download too. The inline player uses the full HD source.
+    await video.evaluate(async (v, url) => {
+      v.src = url
+      await v.play()
+    }, await link.getAttribute('href'))
+    await waitForMedia(() => {
+      const v = document.querySelector('video')
+      return v.currentTime > .1 && v.videoWidth === 1280 && Math.abs(v.duration - 355) < .1
+    })
+  }
   if (mobile) await activate(button('Close video'))
   else await page.keyboard.press('Escape')
   await player.waitFor({state: 'detached'})
   assert.equal(await identifier.inputValue(), 'outside')
-  await page.route('**/showcase/*.mp4', route => route.abort())
+  await page.route(/\/showcase\/[^?]+\.mp4(?:\?.*)?$/, route => route.abort())
   await activate(start)
   await player.getByRole('alert').waitFor()
   await activate(button('Close video'))

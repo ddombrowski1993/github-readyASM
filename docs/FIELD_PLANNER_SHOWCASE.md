@@ -1,147 +1,98 @@
 # Discover Field Planner
 
-[Full HD video](../prototype/public/showcase/field-planner.mp4) · [Smaller MP4 for email](../prototype/public/showcase/field-planner-720p.mp4) · [English captions](../prototype/public/showcase/field-planner.vtt) · [Cover image](../prototype/public/showcase/field-planner.jpg)
+[Full HD MP4 · 37.2 MB](../prototype/public/showcase/field-planner.mp4) · [720p MP4 · 16.7 MB](../prototype/public/showcase/field-planner-720p.mp4) · [English captions](../prototype/public/showcase/field-planner.vtt) · [Poster](../prototype/public/showcase/field-planner.jpg)
 
-**4 minutes · English · 1080p and 720p**
+**5 minutes 55 seconds** · English · 595 words · 121 words per minute during narration
 
-This public tour follows a fictional 30-store district. The regional service manager (RSM) also has access to an 18-store district. Forecasts, reports, map locations, and people are demonstration examples. Results illustrate specific workflows and do not measure customer outcomes.
+A maintenance manager follows Harbor Market through a two-month schedule, an equipment check and a return visit. At **4:15**, a regional service manager sees how two authorized areas fit together and follows the outstanding work down to an individual technician.
 
-For the RSM roll-up, jump to **3:14**. The example shows both districts, compares unfinished PMT stops and follows open equipment orders into one area. The roll-up includes only areas the manager is authorized to see.
+The example uses fictional people, stores, work orders, reports and weather. Lake District has 30 stores and North Shore has 18. The counts illustrate the demonstration data only. The application uses imported reports. Map lines indicate sequence and estimated distances. OpenStreetMap contributors provide the underlying map data.
 
-## Narration
+## Presentation stills
 
-**00:00 · Introducing Field Planner**
+[Territory](showcase/territory.jpg) · [January and February route](showcase/schedule.jpg) · [Store evidence](showcase/evidence.jpg) · [July priority](showcase/priority.jpg) · [Mobile check-in](showcase/mobile.jpg) · [Regional comparison](showcase/regional.jpg) · [Technician detail](showcase/technician.jpg)
 
-Introducing Field Planner. Built for maintenance managers, it brings store management, technician scheduling, and work tracking together in one place.
+## Final narration
 
-**00:09 · Store management and workbook imports**
+### 0:00 · Your entire field operation. One platform.
 
-Take this district of thirty stores. Import an existing workbook, and Field Planner matches the columns and flags records for review.
+Welcome to Field Planner. Designed for the managers of maintenance.
 
-**00:18 · Store and employee profiles**
+Imagine every store, technician, and territory in one place. Interactive maps show who's responsible for each location.
 
-Search for a store to see who services it. Open the technician's profile to check their team and workload.
+Plan months of preventive maintenance. See which jobs still need attention. Review technician activity and give leadership a clear view across multiple areas.
 
-**00:24 · Bulk territory assignments**
+Spend less time managing spreadsheets, and more time managing your operation.
 
-On the map, switch between service teams. Draw around a group of stores and review the proposed assignments together.
+### 0:38 · See your entire territory
 
-**00:31 · Automated PMT scheduling**
+It starts with something you already have. Your store list. Field Planner matches spreadsheet columns and checks each row before you import it. Thirty stores become a searchable directory.
 
-Those assignments feed directly into preventive maintenance scheduling. Field Planner uses store locations, technician availability, and monthly targets to build a draft. Here, two technicians cover all thirty stores in two months.
+Open Harbor Market to see which technicians cover this store.
 
-**00:45 · Reverse and custom routes**
+### 1:01 · Build and balance your team
 
-Review the route on the map. Reverse the order, or arrange stops around a local constraint.
+Maya Reed covers fifteen stores in the Lake District. Select stores on the map to review assignments by team. Planning a new hire? Compare workloads in a scenario before changing live assignments.
 
-**00:51 · Publishing**
+Area managers can also review store transfers before approving them.
 
-Publish the plan when you're ready, and return to the saved schedule as the month unfolds.
+### 1:26 · Plan months of work with confidence
 
-**00:57 · Brand Enhancement and Calibration**
+Those assignments feed directly into preventive maintenance scheduling. Field Planner considers monthly targets, availability, and store locations as it builds a draft. Two technicians. Thirty stores. Two months.
 
-Brand Enhancement teams and Calibration technicians have their own schedules, with daily limits and a clear view of capacity.
+Follow Maya's route. Blue marks January. Green marks February. The numbers show the visit order. Review one month, reverse the route, or set your own sequence.
 
-**01:04 · Completion evidence**
+Then publish the schedule and share it with your team. Brand Enhancement and Calibration each have their own planning tools.
 
-A scheduled stop tells you where someone was expected. Did every piece of equipment get serviced?
+### 2:11 · Know what was completed
 
-**01:10 · Equipment reporting**
+A schedule shows what was planned. What actually got done? Import the equipment report. See what's done and what's open. Compare technicians, equipment categories, or reporting periods.
 
-Import the latest equipment report to see what's complete and what's still open, by technician and by store.
+Match that evidence to the schedule. At Harbor Market, one of two orders is complete. The coffee machine order is still open. Missing data alone wouldn't tell you that.
 
-**01:17 · Partially completed stores**
+If a canceled order needs another visit, review it and prioritize that store for the next cycle.
 
-Here, one of two orders is complete. The manager can see exactly why this store still needs attention.
+### 2:54 · Understand time in the field
 
-**01:23 · Schedule reconciliation**
+Imported work orders reveal open jobs and recurring service requests. Compare driving time, mileage, and time at stores using an uploaded GPS report. Check repeat visits against assignments and schedules.
 
-Compare that evidence with the published schedule. Check for gaps and review any assignment changes before making a correction.
+An unexpected stop could be a coverage call. Location data gives you context for a conversation.
 
-**01:31 · Carryover and priorities**
+### 3:23 · Stay ahead of the unexpected
 
-When the cycle ends, carry unfinished work forward. Give those stores priority as you build the next PMT route.
+See today's priorities and follow-ups on your dashboard. When someone calls off, check which visits need coverage. In this forecast, twenty-two stores could see at least two inches of snow.
 
-**01:38 · Staffing scenarios**
+Select a city to coordinate plowing.
 
-Considering a new hire? Compare workloads in a planning scenario while your live assignments stay in place.
+### 3:45 · Take Field Planner with you
 
-**01:44 · ASM transfers**
+Planning your own visits? Find stores you haven't visited recently and select them on the map. Start from home or a hotel. Compare route estimates and save your preferred order. Open Field Mode on your phone for navigation and visit notes.
 
-When a store changes hands, both area managers can review the impact before the transfer goes through.
+Check off a store. Your next stop appears. Unexpected visits are easy to record, too.
 
-**01:50 · Compare work order reports**
+### 4:15 · From one district to an entire region
 
-Compare uploaded work order reports to see what's changed since the last update.
+One area manager sees thirty stores. What about the regional service manager? Two authorized areas bring forty-eight stores into one view. Each workspace keeps its own permissions. Compare workloads and scheduling progress. Lake District has ten stops without a recorded completion. North Shore has eight.
 
-**01:56 · Work order details**
+For equipment, start at the director level. Open the region to compare areas. Thirteen of fifty orders are open. Six are in North Shore.
 
-Filter by technician, store, or category, and open the individual order behind a trend.
+Select the area, then the technician, to find the equipment involved. Leadership can see where support would help, right down to an individual responsibility.
 
-**02:01 · GPS activity**
+### 5:07 · Ready for your team
 
-An imported GPS report puts driving time, mileage and time at stores side by side.
+Save a report configuration and share a consistent leadership summary in Excel or PDF. Put frequent tasks on your dashboard. Guided setup, written instructions, and contextual help are built in.
 
-**02:08 · Repeat visits and assignments**
+Narrated lessons let people learn at their own pace.
 
-Spot repeat visits and stops outside a technician's usual assignments.
+### 5:31 · Your entire field operation. One platform.
 
-**02:13 · GPS and scheduled work**
+From one store to an entire region, Field Planner connects the people and responsibilities behind your operation. Spend less time organizing work and more time leading your team. Field Planner. Your entire field operation. One platform.
 
-Compare activity with the schedule, including days when the available data can't confirm a visit.
+## Presentation notes
 
-**02:19 · Dashboard and favorites**
+- The schedule lists Harbor Market as stop 13 for the cycle and stop 5 for February. The dashed lines show visit order.
+- The accepted coffee machine order is evidence of open work. A separate reviewed cancellation gives the store priority in July. Absence of a report would not establish that work was missed.
+- The managed areas have 42 scheduled PMT stops and 24 recorded completions. The remaining 18 split into 10 for Lake District and 8 for North Shore.
+- The regional equipment snapshot contains 50 orders, including 13 outstanding. Six are in North Shore. The technician view breaks those six down into five ice maker orders and one coffee equipment order.
 
-Back on the dashboard, check today's priorities, return to unfinished work, and keep frequent tasks one tap away.
-
-**02:26 · Call-offs and time away**
-
-When someone calls off or takes time away, check which scheduled visits may need coverage.
-
-**02:32 · Snow plow watch**
-
-In this forecast, twenty-two of our thirty stores could see at least two inches of snow. Select a city to see which lots may need plowing.
-
-**02:40 · Personal route planning**
-
-Heading into the field yourself? Add stores by number or address, or bring in a list.
-
-**02:45 · Rethink Route**
-
-Set your starting point and destination. Generate a route, then preview an alternative before deciding whether to use it.
-
-**02:53 · Mobile Field Mode**
-
-Save your route and open Field Mode on your phone. The next stop stays in view as you check off visits.
-
-**02:59 · Quick visits and history**
-
-Make an unexpected stop? Record it in seconds. Planned and unplanned visits appear together in your history.
-
-**03:06 · Landscaping, deferred work and follow-ups**
-
-Track landscaping assignments, send deferred work back to a technician, and give follow-ups an owner and a due date.
-
-**03:14 · RSM roll-up**
-
-Regional service managers get a roll-up across their authorized areas. Here, that’s forty-eight stores across two districts. Which team has the most unfinished work?
-
-**03:24 · Regional equipment review**
-
-Thirteen equipment orders are still open across the region. Select North Shore to see the six that need attention there.
-
-**03:31 · Access and controls**
-
-Administrators control account access and manage which tools are available.
-
-**03:36 · Reports and exports**
-
-Save your reporting preferences for the next review. Share an Excel workbook, a PDF, or an interactive route map.
-
-**03:44 · Setup and training**
-
-Guided setup, help beside the controls, and a library of narrated lessons make it easy to get started.
-
-**03:51 · Explore Field Planner**
-
-Spend less time gathering information and more time managing your operation. Explore Field Planner.
+Both MP4s include selectable English subtitles. The public player uses the matching WebVTT track. The voice track contains 294.4 seconds of narration with 60.6 seconds of additional pauses and visual holds.

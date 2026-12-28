@@ -1,277 +1,302 @@
 WEBVTT
 
-00:00:00.595 --> 00:00:02.259 line:5%
-Introducing Field Planner.
+00:00:00.870 --> 00:00:03.090
+Welcome to Field Planner.
 
-00:00:02.319 --> 00:00:06.400 line:3%
-Built for maintenance managers, it brings store management,
+00:00:03.090 --> 00:00:05.941
+Designed for the
+managers of maintenance.
 
-00:00:06.400 --> 00:00:09.383 line:3%
-technician scheduling, and work tracking together in one place.
+00:00:06.855 --> 00:00:11.704
+Imagine every store, technician,
+and territory in one place.
 
-00:00:09.783 --> 00:00:11.994
-Take this district of thirty stores.
+00:00:12.570 --> 00:00:16.958
+Interactive maps show who's
+responsible for each location.
 
-00:00:12.054 --> 00:00:14.120
-Import an existing workbook,
+00:00:18.051 --> 00:00:21.110
+Plan months of preventive maintenance.
 
-00:00:14.120 --> 00:00:17.754
-and Field Planner matches the
-columns and flags records for review.
+00:00:21.110 --> 00:00:23.754
+See which jobs still need attention.
 
-00:00:18.154 --> 00:00:20.418
-Search for a store to
-see who services it.
+00:00:24.558 --> 00:00:27.040
+Review technician activity
 
-00:00:20.478 --> 00:00:24.093
-Open the technician's profile to
-check their team and workload.
+00:00:27.040 --> 00:00:31.202
+and give leadership a clear
+view across multiple areas.
 
-00:00:24.493 --> 00:00:26.897
-On the map, switch between service teams.
+00:00:31.986 --> 00:00:35.010
+Spend less time managing spreadsheets,
 
-00:00:26.957 --> 00:00:30.977
-Draw around a group of stores and review
-the proposed assignments together.
+00:00:35.010 --> 00:00:37.787
+and more time managing your operation.
 
-00:00:31.377 --> 00:00:35.461
+00:00:38.590 --> 00:00:41.740
+It starts with something
+you already have.
+
+00:00:41.740 --> 00:00:43.386
+Your store list.
+
+00:00:44.210 --> 00:00:46.940
+Field Planner matches
+spreadsheet columns
+
+00:00:46.940 --> 00:00:50.225
+and checks each row
+before you import it.
+
+00:00:51.120 --> 00:00:54.636
+Thirty stores become a
+searchable directory.
+
+00:00:55.720 --> 00:01:00.606
+Open Harbor Market to see which
+technicians cover this store.
+
+00:01:01.720 --> 00:01:05.860
+Maya Reed covers fifteen
+stores in the Lake District.
+
+00:01:06.793 --> 00:01:11.708
+Select stores on the map to
+review assignments by team.
+
+00:01:12.620 --> 00:01:14.620
+Planning a new hire?
+
+00:01:14.620 --> 00:01:19.404
+Compare workloads in a scenario
+before changing live assignments.
+
+00:01:20.346 --> 00:01:25.832
+Area managers can also review store
+transfers before approving them.
+
+00:01:26.598 --> 00:01:31.857
 Those assignments feed directly into
 preventive maintenance scheduling.
 
-00:00:35.521 --> 00:00:38.280
-Field Planner uses store locations,
+00:01:32.536 --> 00:01:36.680
+Field Planner considers
+monthly targets, availability,
 
-00:00:38.280 --> 00:00:41.665
-technician availability, and
-monthly targets to build a draft.
+00:01:36.680 --> 00:01:40.289
+and store locations
+as it builds a draft.
 
-00:00:41.725 --> 00:00:45.140
-Here, two technicians cover all
-thirty stores in two months.
+00:01:41.033 --> 00:01:44.439
+Two technicians.
+Thirty stores. Two months.
 
-00:00:45.540 --> 00:00:47.097
-Review the route on the map.
+00:01:45.320 --> 00:01:48.870
+Follow Maya's route. Blue marks January.
 
-00:00:47.157 --> 00:00:50.975
-Reverse the order, or arrange
-stops around a local constraint.
+00:01:48.870 --> 00:01:50.740
+Green marks February.
 
-00:00:51.375 --> 00:00:53.340
-Publish the plan when you're ready,
+00:01:50.740 --> 00:01:52.943
+The numbers show the visit order.
 
-00:00:53.340 --> 00:00:56.547
-and return to the saved
-schedule as the month unfolds.
+00:01:54.165 --> 00:01:59.574
+Review one month, reverse the
+route, or set your own sequence.
 
-00:00:56.947 --> 00:00:59.720
-Brand Enhancement teams
-and Calibration technicians
+00:02:00.114 --> 00:02:04.512
+Then publish the schedule
+and share it with your team.
 
-00:00:59.720 --> 00:01:04.374
-have their own schedules, with daily
-limits and a clear view of capacity.
+00:02:05.303 --> 00:02:10.503
+Brand Enhancement and Calibration
+each have their own planning tools.
 
-00:01:04.774 --> 00:01:07.716
-A scheduled stop tells you
-where someone was expected.
+00:02:11.420 --> 00:02:14.340
+A schedule shows what was planned.
 
-00:01:07.776 --> 00:01:10.066
-Did every piece of
-equipment get serviced?
+00:02:14.340 --> 00:02:16.366
+What actually got done?
 
-00:01:10.466 --> 00:01:13.480
-Import the latest equipment
-report to see what's complete
+00:02:17.090 --> 00:02:22.327
+Import the equipment report.
+See what's done and what's open.
 
-00:01:13.480 --> 00:01:16.875
-and what's still open,
-by technician and by store.
+00:02:22.999 --> 00:02:27.756
+Compare technicians, equipment
+categories, or reporting periods.
 
-00:01:17.275 --> 00:01:19.514
-Here, one of two orders is complete.
+00:02:28.620 --> 00:02:31.790
+Match that evidence to the schedule.
 
-00:01:19.574 --> 00:01:23.268
-The manager can see exactly why
-this store still needs attention.
+00:02:31.790 --> 00:02:35.638
+At Harbor Market, one of
+two orders is complete.
 
-00:01:23.668 --> 00:01:26.223
-Compare that evidence with
-the published schedule.
+00:02:36.955 --> 00:02:40.410
+The coffee machine order is still open.
 
-00:01:26.283 --> 00:01:30.626
-Check for gaps and review any assignment
-changes before making a correction.
+00:02:40.410 --> 00:02:43.628
+Missing data alone
+wouldn't tell you that.
 
-00:01:31.026 --> 00:01:34.001
-When the cycle ends, carry
-unfinished work forward.
+00:02:44.520 --> 00:02:47.970
+If a canceled order needs another visit,
 
-00:01:34.061 --> 00:01:37.865
-Give those stores priority as
-you build the next PMT route.
+00:02:47.970 --> 00:02:52.686
+review it and prioritize that
+store for the next cycle.
 
-00:01:38.265 --> 00:01:39.738
-Considering a new hire?
+00:02:54.920 --> 00:03:00.803
+Imported work orders reveal open
+jobs and recurring service requests.
 
-00:01:39.798 --> 00:01:41.900
-Compare workloads in a planning scenario
+00:03:01.751 --> 00:03:04.600
+Compare driving time, mileage,
 
-00:01:41.900 --> 00:01:44.394
-while your live
-assignments stay in place.
+00:03:04.600 --> 00:03:09.030
+and time at stores using
+an uploaded GPS report.
 
-00:01:44.794 --> 00:01:47.680
-When a store changes
-hands, both area managers
+00:03:09.920 --> 00:03:13.767
+Check repeat visits against
+assignments and schedules.
 
-00:01:47.680 --> 00:01:50.543
-can review the impact before
-the transfer goes through.
+00:03:14.770 --> 00:03:18.260
+An unexpected stop could
+be a coverage call.
 
-00:01:50.943 --> 00:01:53.040
-Compare uploaded work order reports
+00:03:18.260 --> 00:03:22.307
+Location data gives you
+context for a conversation.
 
-00:01:53.040 --> 00:01:55.629
-to see what's changed
-since the last update.
+00:03:23.370 --> 00:03:27.486
+See today's priorities and
+follow-ups on your dashboard.
 
-00:01:56.029 --> 00:01:59.200
-Filter by technician, store, or category,
+00:03:28.570 --> 00:03:32.689
+When someone calls off,
+check which visits need coverage.
 
-00:01:59.200 --> 00:02:01.542
-and open the individual
-order behind a trend.
+00:03:34.470 --> 00:03:38.360
+In this forecast,
+twenty-two stores could see
 
-00:02:01.942 --> 00:02:05.800
-An imported GPS report puts driving time,
+00:03:38.360 --> 00:03:40.630
+at least two inches of snow.
 
-00:02:05.800 --> 00:02:08.074
-mileage and time at stores side by side.
+00:03:41.670 --> 00:03:44.678
+Select a city to coordinate plowing.
 
-00:02:08.474 --> 00:02:12.985
-Spot repeat visits and stops outside
-a technician's usual assignments.
+00:03:45.662 --> 00:03:48.000
+Planning your own visits?
 
-00:02:13.385 --> 00:02:16.040
-Compare activity with the schedule,
+00:03:48.000 --> 00:03:53.400
+Find stores you haven't visited
+recently and select them on the map.
 
-00:02:16.040 --> 00:02:19.176
-including days when the available
-data can't confirm a visit.
+00:03:54.169 --> 00:03:56.980
+Start from home or a hotel.
 
-00:02:19.576 --> 00:02:22.600
-Back on the dashboard,
-check today's priorities,
+00:03:56.980 --> 00:04:00.496
+Compare route estimates and
+save your preferred order.
 
-00:02:22.600 --> 00:02:26.475
-return to unfinished work, and
-keep frequent tasks one tap away.
+00:04:01.264 --> 00:04:06.799
+Open Field Mode on your phone
+for navigation and visit notes.
 
-00:02:26.875 --> 00:02:29.600
-When someone calls off
-or takes time away,
+00:04:07.670 --> 00:04:11.280
+Check off a store.
+Your next stop appears.
 
-00:02:29.600 --> 00:02:31.940
-check which scheduled
-visits may need coverage.
+00:04:11.280 --> 00:04:14.713
+Unexpected visits are
+easy to record, too.
 
-00:02:32.340 --> 00:02:35.120
-In this forecast, twenty-two
-of our thirty stores
+00:04:15.721 --> 00:04:19.360
+One area manager sees thirty stores.
 
-00:02:35.120 --> 00:02:37.107
-could see at least two inches of snow.
+00:04:19.360 --> 00:04:21.921
+What about the regional service manager?
 
-00:02:37.167 --> 00:02:40.097
-Select a city to see which
-lots may need plowing.
+00:04:22.587 --> 00:04:27.360
+Two authorized areas bring
+forty-eight stores into one view.
 
-00:02:40.497 --> 00:02:42.262
-Heading into the field yourself?
+00:04:27.360 --> 00:04:30.338
+Each workspace keeps
+its own permissions.
 
-00:02:42.322 --> 00:02:45.373
-Add stores by number or
-address, or bring in a list.
+00:04:31.013 --> 00:04:34.190
+Compare workloads and
+scheduling progress.
 
-00:02:45.773 --> 00:02:48.150
-Set your starting point and destination.
+00:04:34.190 --> 00:04:38.590
+Lake District has ten stops
+without a recorded completion.
 
-00:02:48.210 --> 00:02:50.840
-Generate a route, then
-preview an alternative
+00:04:38.590 --> 00:04:40.525
+North Shore has eight.
 
-00:02:50.840 --> 00:02:52.742
-before deciding whether to use it.
+00:04:41.268 --> 00:04:44.220
+For equipment, start
+at the director level.
 
-00:02:53.142 --> 00:02:56.128
-Save your route and open
-Field Mode on your phone.
+00:04:44.220 --> 00:04:47.097
+Open the region to compare areas.
 
-00:02:56.188 --> 00:02:59.203
-The next stop stays in view
-as you check off visits.
+00:04:47.857 --> 00:04:51.070
+Thirteen of fifty orders are open.
 
-00:02:59.603 --> 00:03:01.313
-Make an unexpected stop?
+00:04:51.070 --> 00:04:53.403
+Six are in North Shore.
 
-00:03:01.373 --> 00:03:02.794
-Record it in seconds.
+00:04:54.175 --> 00:04:59.293
+Select the area, then the technician,
+to find the equipment involved.
 
-00:03:02.854 --> 00:03:06.249
-Planned and unplanned visits
-appear together in your history.
+00:05:00.170 --> 00:05:03.290
+Leadership can see where
+support would help,
 
-00:03:06.649 --> 00:03:11.120
-Track landscaping assignments, send
-deferred work back to a technician,
+00:05:03.290 --> 00:05:06.638
+right down to an
+individual responsibility.
 
-00:03:11.120 --> 00:03:13.571
-and give follow-ups an
-owner and a due date.
+00:05:07.770 --> 00:05:10.160
+Save a report configuration
 
-00:03:13.971 --> 00:03:18.375
-Regional service managers get a
-roll-up across their authorized areas.
+00:05:10.160 --> 00:05:15.207
+and share a consistent leadership
+summary in Excel or PDF.
 
-00:03:18.435 --> 00:03:21.250
-Here, that’s forty-eight
-stores across two districts.
+00:05:16.320 --> 00:05:19.237
+Put frequent tasks on your dashboard.
 
-00:03:21.310 --> 00:03:23.587
-Which team has the most unfinished work?
+00:05:20.445 --> 00:05:25.557
+Guided setup, written instructions,
+and contextual help are built in.
 
-00:03:24.127 --> 00:03:27.611
-Thirteen equipment orders are
-still open across the region.
+00:05:26.244 --> 00:05:30.910
+Narrated lessons let people
+learn at their own pace.
 
-00:03:27.671 --> 00:03:30.965
-Select North Shore to see the
-six that need attention there.
+00:05:31.596 --> 00:05:34.580
+From one store to an entire region,
 
-00:03:31.505 --> 00:03:36.095
-Administrators control account access
-and manage which tools are available.
+00:05:34.580 --> 00:05:39.758
+Field Planner connects the people and
+responsibilities behind your operation.
 
-00:03:36.635 --> 00:03:39.606
-Save your reporting preferences
-for the next review.
+00:05:40.429 --> 00:05:45.293
+Spend less time organizing work
+and more time leading your team.
 
-00:03:39.666 --> 00:03:43.707
-Share an Excel workbook, a PDF,
-or an interactive route map.
+00:05:46.120 --> 00:05:47.370
+Field Planner.
 
-00:03:44.247 --> 00:03:46.980
-Guided setup, help beside the controls,
-
-00:03:46.980 --> 00:03:50.571
-and a library of narrated lessons
-make it easy to get started.
-
-00:03:51.111 --> 00:03:53.200
-Spend less time gathering information
-
-00:03:53.200 --> 00:03:55.847
-and more time managing your operation.
-
-00:03:55.907 --> 00:03:57.408
-Explore Field Planner.
+00:05:47.370 --> 00:05:51.420
+Your entire field
+operation. One platform.
