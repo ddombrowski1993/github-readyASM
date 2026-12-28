@@ -114,7 +114,7 @@ def details(db,f,a,enabled,rights,areas,d):
 
 def audience(directory,enabled):
     return [dict({k:v for k,v in p.items() if k not in ('slug','employee')},
-                 hasStores=bool(p.get('slug') and enabled['Stores'])) for p in directory.values()]
+                 hasEmployees=bool(p.get('slug') and enabled['Employees']),hasStores=bool(p.get('slug') and enabled['Stores'])) for p in directory.values()]
 
 
 def library(db,a,enabled,d,external):
@@ -165,7 +165,7 @@ def library(db,a,enabled,d,external):
 
 def dispatch(req,db,d,action,file):
     enabled=modules.read(db)
-    require(enabled[modules.FORMS])
+    require(enabled[modules.FORMS], 'Forms & Assessments is currently disabled by an administrator.')
     if not db.scalar(text("select to_regclass('public.fa_settings')")):
         if action=='notice':
             return {}
@@ -301,7 +301,7 @@ def dispatch(req,db,d,action,file):
                 (select 1 from public.fa_responses where assignment_id=:j)"""),
                 dict(f=fid,j=d['id'],u=p['id'],n=p['name'])).rowcount,'Only unstarted assignments can move.',409)
             return {'ok':True}
-        return access.assignments(db,f,directory,d,enabled,action=='assign')
+        return access.assignments(db,f,directory,d,enabled,action=='assign',actor=a)
     if action=='grant':
         require(owned)
         directory=access.people(db,a,enabled)
@@ -345,10 +345,12 @@ def dispatch(req,db,d,action,file):
     if action=='history':
         return collection.version(db,fid,int(d['version']))
     if action=='preview':
-        from src.forms_reports import preview_report
+        from src.forms_reports import preview_report, _details, _questions
         validate(d['doc'])
         result=evaluate(d['doc'],d['data'],not d.get('export'))
-        return preview_report(d['doc'],result,d['export']) if d.get('export') in ('pdf','xlsx') else result
+        if d.get('export') in ('pdf','xlsx'):
+            return preview_report(d['doc'],result,d['export'])
+        return dict(result,fields=list(_details(_questions(d['doc']),result)))
     if (action=='draft' and d.get('requestId') and f['revision']==d['revision']+1
             and f['last_save']==d['requestId'] and f['draft']==d['doc']):
         return dict(revision=f['revision'])
@@ -388,7 +390,7 @@ def transaction(req, action, data, file):
 
 
 async def endpoint(req):
-    action=req.path_params['action']
+    action=req.path_params.get('action')
     file=None
     if req.method=='POST':
         require_origin(req)
@@ -411,7 +413,7 @@ async def endpoint(req):
             cap={'submit':20,'upload':60,'start':40}.get(action,180)
             limit_auth_attempts(req.app.state,'collect-'+action,req.client.host if req.client else '',cap,cap*50)
     else:
-        require(action in ('file','portal-file'))
+        action='portal-file' if req.url.path.startswith('/api/forms/portal-file/') else 'file'
         if action=='portal-file':
             req.scope['headers'].append((b'x-forms-portal',b'1'))
         data={}
@@ -419,4 +421,5 @@ async def endpoint(req):
 
 
 routes=[Route('/api/forms/{action}',endpoint,methods=['POST']),
-        Route('/api/forms/{action}/{identifier}',endpoint)]
+        Route('/api/forms/file/{identifier}',endpoint),
+        Route('/api/forms/portal-file/{identifier}',endpoint)]

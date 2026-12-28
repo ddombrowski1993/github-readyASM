@@ -93,13 +93,14 @@ function Studio({initial,library,api,back,duplicate,entry}){
             <button onClick={()=>{if(window.confirm('Archive this form and stop submissions?'))action('state',{state:'archive'})}}>Archive</button>
           </div></details>}
         </div>
-        {edit&&<div hidden={tab!=='Build'}><Builder doc={doc} onChange={value=>{
+        {edit&&<div hidden={tab!=='Build'}><Builder role={library.user.role} doc={doc} onChange={value=>{
           update(value);set(f=>({...f,dirty:true}));writer.edit({doc:value})
         }}/></div>}
         {tab!=='Build'&&<h2>{doc?.title||form.title||'Untitled form'}</h2>}
         {tab==='Assign & Share'&&assign&&<>
           {published&&form.owned&&<div hidden={!links}><Links form={form} request={request} refresh={refresh} external={library.external}/></div>}
           <Distribution form={form} request={request} refresh={refresh}/>
+          {published&&<Reminder form={form}/>}
         </>}
         {tab==='Results'&&reports(form)&&<Results form={form} request={request}/>}
         {tab==='Versions'&&edit&&<div className="fa-stack">
@@ -112,6 +113,22 @@ function Studio({initial,library,api,back,duplicate,entry}){
       </div>
     </div>
   </>
+}
+
+function Reminder({form}){
+  const [portal,usePortal]=useState(false),[done,mark]=useState(false)
+  const address=location.origin+(portal?'/#portal':'/?page=Forms%20%26%20Assessments')
+  const text='Please complete “'+form.title+'” by the due date shown under Assigned to Me. Sign in at '+address
+  return <details className="fa-box"><summary>Draft a reminder</summary>
+    <div className="fa-stack">
+      <label><input type="checkbox" checked={portal} onChange={e=>{usePortal(e.target.checked);mark(false)}}/> Use forms-only sign-in</label>
+      <textarea rows={3} readOnly onFocus={e=>e.target.select()} value={text}/>
+      <div className="fa-row"><button onClick={async()=>{try{await navigator.clipboard.writeText(text);mark(true)}catch{mark('failed')}}}>
+        {done==='failed'?'Select and copy the reminder above':done?'Copied':'Copy reminder'}</button>
+        <a href={'mailto:?subject=Form%20reminder&body='+encodeURIComponent(text)}>Open email draft</a>
+      </div>
+    </div>
+  </details>
 }
 
 function Home({navigate,portal,initial}){
@@ -160,7 +177,7 @@ function Home({navigate,portal,initial}){
   if(receipt)return <Confirmation result={receipt}><button onClick={()=>showReceipt(null)}>Back to assignments</button></Confirmation>
   if(studio)return <Studio key={studio.form.id} initial={studio.form} entry={studio.entry} library={lib} api={request} back={back}
     duplicate={doc=>create({...doc,title:doc.title+' · Copy'})}/>
-  if(fill)return <Participate context={fill} back={back} portal={portal}/>
+  if(fill)return <Participate role={lib.user.role} context={fill} back={back} portal={portal}/>
   const mine=tab===tabs[0],assigned=tab===tabs[1],library=tab===tabs[4],choose=tab==='Create New',dup=tab==='Duplicate Existing Form',access=tab==='Access'
   const matches=v=>v?.toLowerCase().includes(q.trim().toLowerCase())
   const list=lib.items.filter(f=>matches(f.title||'Untitled form')&&

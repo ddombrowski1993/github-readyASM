@@ -45,13 +45,22 @@ export function Preview({doc,request,back}){
     </div>
     {error&&<p role="alert">{error}</p>}
     <div className="fa-device" style={{maxWidth:{Mobile:375,Tablet:768,Desktop:1050}[width]}}>
-      {result?<Confirmation result={result}><button onClick={()=>show(null)}>Test another path</button></Confirmation>:
+      {result?<><Confirmation result={result}><button onClick={()=>show(null)}>Test another path</button></Confirmation>
+        <details className="fa-box"><summary>Reviewer preview</summary>
+          {result.fields.map(f=><div className="fa-review" key={f.id}>
+            <b>{f.flag?'Flagged · ':''}{f.label}</b>
+            <p>{f.value!==''?String(f.value):f.files.map(a=>a.name).join(', ')||'Unanswered'}</p>
+            {f.note&&<small>{f.note}</small>}
+            {f.items.map((r,i)=><p key={r.id}>{'Item '+(i+1)+' · '+r.fields.map(x=>x.label+' '+(x.value!==''?String(x.value):x.files.map(a=>a.name).join(', '))).join(' · ')}</p>)}
+          </div>)}
+        </details></>:
         <Runner preview key={key} doc={doc} onChange={set} data={data} onExit={back} onSubmit={()=>run()}/>}
     </div>
   </div>
 }
 
-function Fill({session,context,request,back,restart,portal}){
+const Lesson=React.lazy(()=>import('./Lesson'))
+function Fill({session,context,request,back,restart,portal,role}){
   const [data,set]=useState(session.data),[identity,identify]=useState(session.identity),[directory,load]=useState({})
   const [error,fail]=useState(''),[busy,lock]=useState(false),[result,show]=useState(null)
   const [changed,change]=useState(false)
@@ -74,7 +83,7 @@ function Fill({session,context,request,back,restart,portal}){
       if(!await writer.flush())return
       if(exit){back();return}
       pending.current ||= nonce()
-      const ack=await request('submit',{...base,requestId:pending.current,revision:writer.w.revision,data:answersOnly(value),identity})
+      const ack=await request('submit',{...base,website:context.website,requestId:pending.current,revision:writer.w.revision,data:answersOnly(value),identity})
       show(ack);window.scrollTo(0,0)
     }catch(e){fail(e.message);if(e.status)pending.current=null}
     finally{lock(false)}
@@ -103,6 +112,8 @@ function Fill({session,context,request,back,restart,portal}){
     </div>
     {['name','email','employee'].filter(k=>session.settings[k]).map(k=><label key={k}>{({name:'Your name',email:'Email address',employee:'Employee identifier'})[k]}
       <input type={k==='email'?'email':'text'} value={identity[k]||''} maxLength={180} onChange={e=>update(data,{...identity,[k]:e.target.value})}/></label>)}
+    {session.lesson&&role&&<React.Suspense fallback={null}><Lesson role={role} value={session.lesson}/></React.Suspense>}
+    {session.guest&&<div className="fa-trap" aria-hidden="true"><label>Leave this field blank<input tabIndex={-1} autoComplete="off" name="website" onChange={e=>context.website=e.target.value}/></label></div>}
     <Runner doc={session.doc} data={data} seed={session.id} deadline={session.deadline} directory={directory}
       fileUrl={session.guest?undefined:id=>'/api/forms/'+(portal?'portal-':'')+'file/'+id}
       onChange={value=>update(value)} upload={upload} saving={busy} onSubmit={value=>send(value)}
@@ -134,7 +145,7 @@ export function SignIn({onDone,portal=true}){
   </form>
 }
 
-export default function Participate({context,back,portal=false}){
+export default function Participate({context,back,portal=false,role}){
   const [session,open]=useState(),[error,fail]=useState(),[limited,set]=useState(portal)
   const request=client(limited)
   const config=useRef({...context})
@@ -163,5 +174,5 @@ export default function Participate({context,back,portal=false}){
   if(error?.status===401)return <SignIn portal={false} onDone={mode=>{set(mode);start(false,mode)}}/>
   if(error)return <div className="fa-box fa-stack"><p role="alert">{error.status===404?'This link is unavailable or has expired.':error.message}</p>
     {back&&<button onClick={back}>Back to forms</button>}<button onClick={()=>start()}>Try again</button></div>
-  return session?<Fill key={session.id+':'+session.revision} session={session} back={back} request={request} restart={edit=>start(edit,limited,true)} context={config.current} portal={limited}/>:<p>Opening form…</p>
+  return session?<Fill key={session.id+':'+session.revision} session={session} role={role} back={back} request={request} restart={edit=>start(edit,limited,true)} context={config.current} portal={limited}/>:<p>Opening form…</p>
 }

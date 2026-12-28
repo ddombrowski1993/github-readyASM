@@ -37,3 +37,6 @@
 .fa .far-actions h3{width:100%}
 .fa .far-stats button{padding:10px}
 }
+.fa .far-suggest{padding:12px;border-radius:10px;background:var(--fa-soft);color:var(--fa-accent)}
+.fa .far-panel>form>p{margin-top:14px}
+.fa .far-panel>form textarea{display:block;margin:6px 0 14px}

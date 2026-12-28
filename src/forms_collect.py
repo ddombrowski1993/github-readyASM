@@ -197,7 +197,7 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
     if action=='start':
         return dict(id=r['id'],doc=public_doc(doc,directory=bool(user and user_id>0 and not link)), revision=r['revision'],attempt=r['attempt'],deadline=deadline,
             data={k:r['data'].get(k,{}) for k in ('answers','notes')},identity=r['identity'],settings=dict(opts,edit=bool(opts.get('edit') and not doc.get('maxAttempts') and not doc.get('timeLimit'))),
-            guest=not user, tracking=bool(link and link['recipient']),edit=submitted,store=job and job['store'])
+            lesson=doc.get('lesson') if user and user_id>0 and not link else None, guest=not user, tracking=bool(link and link['recipient']),edit=submitted,store=job and job['store'])
     if action=='upload':
         return evidence(db,r,file,d['name'])
     require(d.get('revision')==r['revision'],'This response changed elsewhere. Reopen before continuing.',409)
