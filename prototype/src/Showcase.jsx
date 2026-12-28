@@ -29,7 +29,7 @@ function ShowcasePlayer({onClose}) {
     {unavailable && <p role="alert">Playback is unavailable. Try the MP4 download or close this video to sign in.</p>}
     <footer>
       <a href={movie} download title="Full HD, 1080p, 36 MB"><Download size={16} aria-hidden="true" />Download MP4</a>
-      <a href="/showcase/field-planner-720p.mp4" download title="720p, 16 MB">Smaller MP4</a>
+      <a href="/showcase/field-planner-720p.mp4" download title="720p, 17 MB">Smaller MP4</a>
       <a href={captions} download title="English WebVTT">Captions</a>
     </footer>
   </dialog>

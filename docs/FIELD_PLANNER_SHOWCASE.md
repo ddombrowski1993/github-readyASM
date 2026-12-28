@@ -10,103 +10,99 @@ For the RSM roll-up, jump to **3:14**. The example shows both districts, compare
 
 ## Narration
 
-**00:00 · One district**
+**00:00 · Introducing Field Planner**
 
-Thirty stores. A full schedule. And the forecast just changed. Which locations need attention first?
+Introducing Field Planner. Built for maintenance managers, it brings store management, technician scheduling, and work tracking together in one place.
 
-**00:07 · Start the day**
+**00:09 · Store management and workbook imports**
 
-With Field Planner, maintenance managers can see the whole district and make a plan for the day.
+Take this district of thirty stores. Import an existing workbook, and Field Planner matches the columns and flags records for review.
 
-**00:13 · Dashboard and favorites**
+**00:18 · Store and employee profiles**
 
-Start with today's priorities, pick up unfinished work, and keep your most frequent tasks one tap away.
+Search for a store to see who services it. Open the technician's profile to check their team and workload.
 
-**00:20 · Workbook imports**
-
-Start with the store workbook you already use. Field Planner matches columns and flags records to check before you save.
-
-**00:27 · Store and employee profiles**
-
-Search once to open a store, see its assignments, or check a technician's workload and team.
-
-**00:33 · ASM transfers**
-
-When a district changes hands, both managers can review the transfer and see what needs attention.
-
-**00:39 · Bulk territory assignments**
+**00:24 · Bulk territory assignments**
 
 On the map, switch between service teams. Draw around a group of stores and review the proposed assignments together.
 
-**00:46 · Staffing scenarios**
+**00:31 · Automated PMT scheduling**
 
-Considering a new hire? Compare workloads in a planning scenario while your live assignments stay in place.
+Those assignments feed directly into preventive maintenance scheduling. Field Planner uses store locations, technician availability, and monthly targets to build a draft. Here, two technicians cover all thirty stores in two months.
 
-**00:53 · Preventive maintenance schedules**
-
-For preventive maintenance, choose the months you want to cover. Field Planner uses technician targets, store locations and availability to build a draft.
-
-**01:02 · Reverse and custom routes**
+**00:45 · Reverse and custom routes**
 
 Review the route on the map. Reverse the order, or arrange stops around a local constraint.
 
-**01:08 · Publishing**
+**00:51 · Publishing**
 
 Publish the plan when you're ready, and return to the saved schedule as the month unfolds.
 
-**01:14 · Brand Enhancement and Calibration**
+**00:57 · Brand Enhancement and Calibration**
 
 Brand Enhancement teams and Calibration technicians have their own schedules, with daily limits and a clear view of capacity.
 
-**01:22 · Completion evidence**
+**01:04 · Completion evidence**
 
 A scheduled stop tells you where someone was expected. Did every piece of equipment get serviced?
 
-**01:28 · Equipment reporting**
+**01:10 · Equipment reporting**
 
 Import the latest equipment report to see what's complete and what's still open, by technician and by store.
 
-**01:35 · Partially completed stores**
+**01:17 · Partially completed stores**
 
 Here, one of two orders is complete. The manager can see exactly why this store still needs attention.
 
-**01:41 · Schedule reconciliation**
+**01:23 · Schedule reconciliation**
 
 Compare that evidence with the published schedule. Check for gaps and review any assignment changes before making a correction.
 
-**01:49 · Carryover and priorities**
+**01:31 · Carryover and priorities**
 
 When the cycle ends, carry unfinished work forward. Give those stores priority as you build the next PMT route.
 
-**01:56 · Compare work order reports**
+**01:38 · Staffing scenarios**
+
+Considering a new hire? Compare workloads in a planning scenario while your live assignments stay in place.
+
+**01:44 · ASM transfers**
+
+When a store changes hands, both area managers can review the impact before the transfer goes through.
+
+**01:50 · Compare work order reports**
 
 Compare uploaded work order reports to see what's changed since the last update.
 
-**02:01 · Work order details**
+**01:56 · Work order details**
 
 Filter by technician, store, or category, and open the individual order behind a trend.
 
-**02:07 · GPS activity**
+**02:01 · GPS activity**
 
 An imported GPS report puts driving time, mileage and time at stores side by side.
 
-**02:14 · Repeat visits and assignments**
+**02:08 · Repeat visits and assignments**
 
 Spot repeat visits and stops outside a technician's usual assignments.
 
-**02:19 · GPS and scheduled work**
+**02:13 · GPS and scheduled work**
 
 Compare activity with the schedule, including days when the available data can't confirm a visit.
 
-**02:25 · Call-offs and time away**
+**02:19 · Dashboard and favorites**
+
+Back on the dashboard, check today's priorities, return to unfinished work, and keep frequent tasks one tap away.
+
+**02:26 · Call-offs and time away**
 
 When someone calls off or takes time away, check which scheduled visits may need coverage.
 
-**02:31 · Snow plow watch**
+**02:32 · Snow plow watch**
 
 In this forecast, twenty-two of our thirty stores could see at least two inches of snow. Select a city to see which lots may need plowing.
 
-**02:39 · Personal route planning**
+**02:40 · Personal route planning**
 
 Heading into the field yourself? Add stores by number or address, or bring in a list.
 
@@ -114,7 +110,7 @@ Heading into the field yourself? Add stores by number or address, or bring in a 
 
 Set your starting point and destination. Generate a route, then preview an alternative before deciding whether to use it.
 
-**02:52 · Mobile Field Mode**
+**02:53 · Mobile Field Mode**
 
 Save your route and open Field Mode on your phone. The next stop stays in view as you check off visits.
 
