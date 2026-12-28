@@ -86,3 +86,31 @@ def test_today_and_health_do_not_count_archived_copies(api_environment):
         progress = read("progress")["progress"]
         assert (today["total"], duplicates["total"], sum(r["count"] for r in progress)) == (1, 0, 1)
         assert today["rows"][0]["status"] == "Scheduled"
+
+
+def test_asm_review_separates_upcoming_work_from_history(api_environment):
+    from test_asm_ownership import enroll, action, confirm, login as asm_login
+
+    enroll(api_environment)
+    with api_environment.begin() as db:
+        db.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedule_items set schedule_date=current_date+5;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                                       pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,current_date+5,1,1,1,2,'PMT','Scheduled',false,now(),now()),
+                   (1,current_date+5,1,1,1,1,'PMT','Archived',false,now(),now()),
+                   (1,current_date+5,1,1,1,1,'PMT','Completed',false,now(),now())
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        batch = confirm(client, asm_login(client, "outside"), "request", owner=3, numbers=["4101"])["batch"]
+        src = asm_login(client, "member")
+        review = action(client, src, "approve", batch=batch).json()
+        row = review["rows"][0]
+        assert row["scheduled"] == 4
+        assert "1 upcoming stop" in row["work"]
+        with api_environment.begin() as db:
+            db.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=2")
+        assert action(client, src, "approve", batch=batch, confirm=True, review=review["review"]).status_code == 409
+        fresh = action(client, src, "approve", batch=batch).json()
+        assert "2 upcoming stops" in fresh["rows"][0]["work"]

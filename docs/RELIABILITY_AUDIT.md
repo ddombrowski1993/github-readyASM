@@ -7,13 +7,13 @@ Started 27 December 2026 on `field-planner-2.0`. GitHub checkpoint `checkpoint/f
 | Area | Evidence planned | Status |
 | --- | --- | --- |
 | Reproducible build | Tracked files in clean directories, lockfile install, production Vite compilation | Baseline passed, identical entry asset from both builds |
-| Accounts and access | Registration, recovery, session expiry, roles, settings, managed workspaces, module visibility and navigation | Baseline running |
-| Inventory and staffing | Repeated workbooks, employees, assignments, ASM handoffs, maps, scenarios, concurrency | Baseline running |
-| Scheduling and operations | PMT, BET, Calibration, route order, drafts, publishing, absences, history, calendar boundaries | Baseline running |
-| Field workflows | Site Visits, saved routes, Field Mode, tasks, deferred work, landscaping, weather, snow and GPS | Baseline running |
-| Reporting | Dashboard, leadership, equipment, orders, carryover, calculations, exported bytes | Baseline running |
-| Compatibility | Existing and fresh schemas, repeated migrations, backup, release checks, API, legacy navigation | Under review |
-| Help and training | Contextual links, video controls, captions, desktop and touch | Baseline running |
+| Accounts and access | Registration, recovery, session expiry, roles, settings, managed workspaces, module visibility and navigation | In progress |
+| Inventory and staffing | Repeated workbooks, employees, assignments, ASM handoffs, maps, scenarios, concurrency | All 13 ASM checks passed, remaining directory cases in progress |
+| Scheduling and operations | PMT, BET, Calibration, route order, drafts, publishing, absences, history, calendar boundaries | In progress |
+| Field workflows | Site Visits, saved routes, Field Mode, tasks, deferred work, landscaping, weather, snow and GPS | In progress |
+| Reporting | Dashboard, leadership, equipment, orders, carryover, calculations, exported bytes | In progress |
+| Compatibility | Existing and fresh schemas, repeated migrations, backup, release checks, API, legacy navigation | Restore, storage readiness, database guards and connection recovery passed |
+| Help and training | Contextual links, video controls, captions, desktop and touch | In progress |
 
 The baseline contains 737 collected cases. Each browser test uses a local React build. PostgreSQL tests use disposable socket-only instances with isolated fixture databases. Unit fixtures also use temporary SQLite and in-memory data. No production credentials or operational databases are needed. A passing build alone is insufficient evidence of working workflows.
 
@@ -46,3 +46,13 @@ A published PMT stop and a Calibration stop appeared as seven items needing resc
 ### R6 · High · Rescheduled work missing from absence review
 
 Call-Off & PTO and staff and store summaries omitted live stops marked Rescheduled from their shared list of upcoming work. A mixed fixture returned zero for all three views. They now each show the one affected stop, excluding a draft, cancelled work, finished work and an unrelated technician on the following day. The other workspace remained inaccessible. The dashboard, detail, directory, section tools and affected schedule regression run passed 17 cases.
+
+### R10 · Medium · ASM handoff overstated upcoming work
+
+The ownership preview tracked four scheduled records and labeled three upcoming even though one was draft, one archived and one completed. It now consults the source or destination workspace's current schedule condition for upcoming work only. All four records still contribute to the historical total and existing request fingerprint. Publishing the draft raised the count to two and invalidated the stale confirmation.
+
+## Additional release checks
+
+The API refused startup with an omitted API database URL even when a generic database URL was available. SQLite, another database identity and a non-local HTTP origin were also rejected. The health response exposed the expected 12-character build identifier with a test deployment variable. A second health check succeeded after deliberately terminating the idle test connection, and the pool had no checked out connections at shutdown.
+
+All 13 ASM regression cases passed. The live public geocoding and weather smoke test used only the Seattle library address and public city names. The 100,002-row XLSX round trip passed, including the final work order identifier.

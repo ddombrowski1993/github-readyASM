@@ -10,6 +10,7 @@ from sqlalchemy import text
 from src import asm_ownership as ownership
 from src.auth import _safe_identifier
 from src.react_territories import TerritoryConflict
+from src.schedule_views import current_schedule_condition
 from src.store_metros import group_stores
 
 LOCATION = (
@@ -154,9 +155,12 @@ def snapshot(session, user, numbers, lock):
     if len(original) != len(numbers) or len(set(ownership.key(r["store_number"]) for r in rows)) != len(rows):
         raise TerritoryConflict("Multiple local records match this number. Review ownership first.")
     ids = [r["id"] for r in rows]
+    current = current_schedule_condition("si", f'"{schema}".pmt_schedule_runs')
     jobs = fetch(
-        f"""select id,store_id,status,schedule_date,work_type,employee_id,team_id,updated_at
-                     from "{schema}".schedule_items where store_id=any(:ids) order by id""",
+        f"""select id,store_id,status,schedule_date,work_type,employee_id,team_id,updated_at,
+                   (schedule_date >= current_date {current}
+                    and lower(trim(coalesce(status,''))) not in ('completed','cancelled','canceled','closed')) as upcoming
+              from "{schema}".schedule_items si where store_id=any(:ids) order by id""",
         ids=ids,
     )
     staff = fetch(f"""select id,employee_number,role,full_name,active from "{schema}".employees order by id""")
@@ -165,12 +169,11 @@ def snapshot(session, user, numbers, lock):
     counts, impact = {}, {}
     for job in jobs:
         counts[job["store_id"]] = counts.get(job["store_id"], 0) + 1
-    tables = set(session.scalars(text("select tablename from pg_tables where schemaname=:s"), {"s":schema}))
-    today = session.scalar(text("select current_date"))
-    for job in jobs:
-        if job["schedule_date"] >= today and str(job["status"]).lower() not in ("completed","cancelled","canceled","closed"):
+        # Preserve the original fingerprint of all saved jobs for outstanding requests.
+        if job.pop("upcoming"):
             counts_by_type = impact.setdefault(job["store_id"], {})
             counts_by_type["upcoming stops"] = counts_by_type.get("upcoming stops",0)+1
+    tables = set(session.scalars(text("select tablename from pg_tables where schemaname=:s"), {"s":schema}))
     evidence = []
     for table, title, condition in (
         ("deferred_work_orders", "open deferred orders", "completed_date is null"),

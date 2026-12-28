@@ -70,3 +70,39 @@ def test_browser_calendar_and_interrupted_visits(personal, monkeypatch):
         assert db.execute(text("""select v.comments, v.visit_date::text, c.owner_id
             from fp_member.personal_checkins c join fp_member.site_visits v on v.id=c.visit_id
             order by v.id""")).all() == [("Saved once", "2028-02-29", 3)]
+
+
+def test_api_database_identity_and_health(api_environment, react_test_url, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.build_info import build_identifier
+    from src.react_api import create_app
+
+    monkeypatch.setenv("DATABASE_URL", react_test_url)
+    for variable, value, message in (
+        ("FIELD_PLANNER_API_DATABASE_URL", "", "explicit API PostgreSQL"),
+        ("FIELD_PLANNER_API_DATABASE_URL", "sqlite:///:memory:", "explicit API PostgreSQL"),
+        ("FIELD_PLANNER_DATABASE_INSTANCE_ID", "other-instance", "identity mismatch"),
+        ("FIELD_PLANNER_API_ORIGIN", "http://field-planner.example.test", "HTTPS"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setenv(variable, value)
+            with pytest.raises(RuntimeError, match=message), TestClient(create_app()):
+                pytest.fail("Unsafe database or origin accepted")
+
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "ad014b55f119434a")
+    build_identifier.cache_clear()
+    try:
+        app = create_app()
+        with TestClient(app) as client:
+            response = client.get("/api/health")
+            assert response.json() == {"status": "ok"}
+            assert response.headers["X-Field-Planner-Build"] == "ad014b55f119"
+            # Drop an idle socket from this disposable pool and check the next request.
+            with app.state.engine.connect() as conn:
+                pid = conn.scalar(text("select pg_backend_pid()"))
+            with api_environment.begin() as db:
+                assert db.scalar(text("select pg_terminate_backend(:pid)"), {"pid": pid})
+            assert client.get("/api/health").json() == {"status": "ok"}
+        assert app.state.engine.pool.checkedout() == 0
+    finally:
+        build_identifier.cache_clear()
