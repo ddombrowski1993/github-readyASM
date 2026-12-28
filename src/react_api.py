@@ -35,6 +35,7 @@ from src.auth import (
 )
 from src.database import dashboard_counts, provision_react_workspace
 from src import react_workflows as workflows
+from src.manager_rollup import distinguish_areas
 from src import react_territories as territories
 from src.react_undo import track_schedule_changes
 from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning, react_pmt_manage
@@ -523,6 +524,8 @@ def commit_settings_maintenance(request, payload):
 
 
 def settings_managed_summary(request):
+    from src.schedule_views import current_stop_condition
+
     user = claims_actor(request)
     choices = request.state.modules
     if not choices[modules.MANAGER] and user["account_role"] != "Admin":
@@ -532,7 +535,7 @@ def settings_managed_summary(request):
     definitions = {
         "stores": ("stores", "active is true"),
         "employees": ("employees", "active is true"),
-        "open_stops": ("schedule_items", "status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')"),
+        "open_stops": ("schedule_items", "status in ('Scheduled','In Progress','Needs Rescheduled','Rescheduled','Rain Delay')"),
         "open_followups": ("followups", "status not in ('Completed','Cancelled')"),
         "deferred_orders": ("deferred_work_orders", "status in ('Available','Assigned','In Progress')"),
     }
@@ -546,11 +549,14 @@ def settings_managed_summary(request):
             slug = account["account_slug"] or ""
             schema = _safe_identifier("fp_" + slug)
             tables = set(inspector.get_table_names(schema=schema)) if slug else set()
-            columns = [
-                f'(select count(*) from "{schema}"."{table}" where {condition}) as {field}'
-                if table in tables else f"null as {field}"
-                for field, (table, condition) in definitions.items()
-            ]
+            columns = []
+            for field, (table, condition) in definitions.items():
+                if table not in tables or (field == "open_stops" and not {"pmt_schedule_runs", "schedules"} <= tables):
+                    columns.append(f"null as {field}")
+                    continue
+                if field == "open_stops":
+                    condition += current_stop_condition(schema)
+                columns.append(f'(select count(*) from "{schema}"."{table}" si where {condition}) as {field}')
             counts = connection.execute(text("select " + ", ".join(columns))).mappings().one() if columns else {}
             rows.append({**account, **dict(counts), "workspace_ready": "stores" in tables})
     return safe_json({"rows": rows})
@@ -2061,7 +2067,7 @@ def weather_forecast(request):
             raise ApiError(400, "Choose a snow outlook from 1 to 14 days.")
     stores, teams, unavailable = [], [], []
     for row in accounts:
-        label = " ".join(filter(None, [row["first_name"], row["last_name"]])) or row["username"]
+        label = row.get("_area_label") or " ".join(filter(None, [row["first_name"], row["last_name"]])) or row["username"]
         if not row["account_slug"]:
             unavailable.append(label)
             continue
@@ -4669,13 +4675,14 @@ def work_order_register(request):
 def managed_account_details(engine, user):
     permitted = {row["id"] for row in allowed_accounts(engine, user)}
     with engine.connect() as connection:
-        return [dict(row) for row in connection.execute(text("""
+        rows = connection.execute(text("""
             select id, first_name, last_name, email, account_slug, manager_user_id,
                    to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
                    to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state,
                    to_jsonb(u)->>'zip_code' as zip, coalesce(account_role, 'User') as role
             from public.app_users u where id = any(:permitted) order by id
-        """), {"permitted": sorted(permitted)}).mappings()]
+        """), {"permitted": sorted(permitted)}).mappings().all()
+    return distinguish_areas(rows)
 
 
 def managed_register_scope(request, user, accounts=None):
@@ -4683,6 +4690,8 @@ def managed_register_scope(request, user, accounts=None):
 
     if accounts is None:
         accounts = managed_account_details(request.app.state.engine, user)
+    else:
+        accounts = distinguish_areas(accounts)
     selected = request.query_params.get("reporting_manager")
     if selected is None:
         return accounts, user["id"]

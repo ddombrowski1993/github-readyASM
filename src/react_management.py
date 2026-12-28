@@ -6,10 +6,13 @@ import pandas as pd
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.asm_ownership import key as store_key
 from src.auth import accessible_accounts
 from src.database import _quote_identifier
 from src.equipment_reporting import CLOSED, ELIGIBLE, OPEN
-from src.manager_rollup import _account_label, _rollup_manager_label, manager_rollup_totals, workspace_operational_counts
+from src.manager_rollup import (
+    INVALID_STORE_POINT, _account_label, _rollup_manager_label, manager_rollup_totals, workspace_operational_counts,
+)
 from src.react_workflows import workspace_session
 
 REQUIRED = {
@@ -49,7 +52,7 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                     continue
                 counts = workspace_operational_counts(account, session, schema, tables=tables, current_only=True)
                 # IDs are local to each schema. Compare business numbers only, never names or local IDs.
-                numbers = session.execute(text("""
+                numbers = session.execute(text(f"""
                     select 'stores', store_number from stores where active is true
                     union all select 'employees', employee_number from employees where active is true
                     union all select 'off', e.employee_number from employees e
@@ -60,7 +63,7 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                         )
                     union all select 'deferred', work_order_number from deferred_work_orders where status='Available'
                     union all select 'missing', store_number from stores where active is true
-                        and (latitude is null or longitude is null)
+                        and ({INVALID_STORE_POINT})
                     union all select 'unassigned', store_number from stores where active is true
                         and assigned_brand_team_id is null and assigned_brand_employee_id is null and assigned_pmt_team_id is null
                         and assigned_calibration_team_id is null and assigned_pmt_employee_id is null
@@ -71,6 +74,8 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                 for group, value in numbers:
                     key = (value or "").strip().casefold()
                     if key:
+                        if group in {"stores", "missing", "unassigned"}:
+                            key = store_key(key)
                         area_numbers[group].add(key)
                     else:
                         blanks[group] += 1
@@ -132,7 +137,7 @@ def managed_pmt_trend(engine, accounts, user_id, month):
             continue
         seen.add(slug)
         for period, number, local_id, visits, done, missed in rows:
-            key = (number or "").strip().casefold() or (slug, local_id)
+            key = store_key(number) if (number or "").strip() else (slug, local_id)
             entry = periods[period].setdefault(key, [0, 0, False])
             entry[0] += visits
             entry[1] += done

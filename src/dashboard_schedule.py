@@ -113,11 +113,14 @@ def included_dates_text(df, date_column="schedule_date"):
     return ", ".join(f"{value.strftime('%a')} {value.strftime('%b')} {value.day}" for value in dates)
 
 
-def schedule_activity(query, today):
+def schedule_activity(query, today, *, current_only=False):
+    from src.schedule_views import CURRENT_SCHEDULE
+
+    current = CURRENT_SCHEDULE if current_only else ""
     week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=7)
     daily_work = query(
-        """
+        f"""
         select
             sum(case when work_type = 'Brand Enhancement' and schedule_date = :today and status in ('Scheduled','In Progress') then 1 else 0 end) as brand_today,
             sum(case when work_type = 'Calibration' and schedule_date = :today and status in ('Scheduled','In Progress') then 1 else 0 end) as calibration_today,
@@ -131,19 +134,20 @@ def schedule_activity(query, today):
                 or coalesce(rain_delay, false) = true
                 or (original_schedule_date is not null and original_schedule_date <> schedule_date and status <> 'Completed')
             ) then 1 else 0 end) as calibration_delayed
-        from schedule_items
+        from schedule_items si where true {current}
         """,
         {"today": today},
     )
     daily_row = daily_work.fillna(0).iloc[0].to_dict() if not daily_work.empty else {}
     weekly_items = query(
-        """
+        f"""
         select si.work_type, si.status, si.schedule_date, coalesce(sc.notes, '') as schedule_notes
         from schedule_items si
         left join schedules sc on sc.id = si.schedule_id
         where si.schedule_date >= :week_start
           and si.schedule_date < :week_end
           and si.work_type in ('Brand Enhancement', 'Calibration', 'Deferred Work Order')
+          {current}
         """,
         {"week_start": week_start, "week_end": week_end},
     )

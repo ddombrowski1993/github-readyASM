@@ -11,6 +11,7 @@ from src.react_undo import track_directory_changes
 from src import react_store_types as types
 from src.geocoding import geocode_address, local_coordinate_estimate
 from src.imports import clean_store_number, import_stores
+from src.manager_rollup import unmappable_stores
 from src.models import AuditLog, Store
 from src.react_territories import TerritoryConflict
 from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
@@ -84,7 +85,7 @@ def managed_assignment_map(engine, accounts, user_id, query, params):
     choices["colors"] = {owner: stable_color(owner) for owner in choices["owner"]}
     status = params.get("status")
     if status == "missing":
-        matches &= frame[["latitude", "longitude"]].isna().any(axis=1)
+        matches &= unmappable_stores(frame)
     elif status in ("assigned", "unassigned"):
         matches &= assigned[assignment].eq(status == "assigned")
     if query and not frame.empty:
@@ -108,7 +109,7 @@ def managed_store_queue(engine, accounts, user_id, query, params):
     choices = {key: [] for key in filters}
     if frame.empty:
         return frame, totals, choices
-    missing = frame[["latitude", "longitude"]].isna().any(axis=1)
+    missing = unmappable_stores(frame)
     assignments = frame[["assigned_pmt", "assigned_brand", "assigned_calibration",
                          "pmt_team", "brand_team", "calibration_team"]]
     assigned = assignments.fillna("").apply(lambda column: column.str.strip().ne("")).any(axis=1)

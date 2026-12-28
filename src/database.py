@@ -936,7 +936,9 @@ def dashboard_counts(*, engine=None, schema=None):
             ) absent on absent.employee_id=e.id
             where e.active=true group by e.role
         """), {"today": today}).mappings().all()
-        activity = schedule_activity(lambda sql, params: pd.read_sql_query(text(sql), conn, params=params), today)
+        activity = schedule_activity(
+            lambda sql, params: pd.read_sql_query(text(sql), conn, params=params), today, current_only=schema is not None
+        )
     counts = {key: int(row[key] or 0) for key in row.keys()}
     counts["active_off_today"] = sum(item["off"] for item in staffing)
     counts["coverage"] = []

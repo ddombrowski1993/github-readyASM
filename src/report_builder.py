@@ -10,7 +10,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from src.geo_coverage import geographic_coverage_summary
-from src.manager_rollup import manager_rollup_totals
+from src.manager_rollup import manager_rollup_totals, unmappable_stores
 from src.pdf_reports import ReportDetails, fit_pdf_table
 
 
@@ -282,7 +282,7 @@ def pmt_backlog_df(rollup=False, *, query, current_only=False):
 
 
 def schedule_df(start, end, rollup=False, *, query, current_only=False):
-    from src.schedule_views import current_schedule_condition
+    from src.schedule_views import CURRENT_SCHEDULE
 
     return query(
         f"""
@@ -294,7 +294,7 @@ def schedule_df(start, end, rollup=False, *, query, current_only=False):
         left join employees e on e.id = si.employee_id
         left join teams t on t.id = si.team_id
         where si.schedule_date between :start and :end
-        {current_schedule_condition("si") if current_only else ""}
+        {CURRENT_SCHEDULE if current_only else ""}
         order by si.schedule_date, si.work_type, t.team_name, e.full_name, si.sequence_number
         """,
         {"start": start, "end": end},
@@ -359,9 +359,12 @@ def followups_df(start=None, end=None, rollup=False, *, query, individual_id=Non
     )
 
 
-def deferred_df(start=None, end=None, rollup=False, *, query, individual_id=None):
+def deferred_df(start=None, end=None, rollup=False, *, query, individual_id=None, current_only=False):
     date_filter = "and coalesce(d.completed_date, d.due_date, d.date_created) between :start and :end" if start and end else ""
     type_select = "'Other' as work_order_type" if rollup else "coalesce(d.work_order_type, 'Other') as work_order_type"
+    if rollup and current_only:
+        # Some older PostgreSQL workspaces predate the type column.
+        type_select = "coalesce(nullif(trim(to_jsonb(d)->>'work_order_type'), ''), 'Other') as work_order_type"
     completed_team_select = "'' as completed_team" if rollup else "ct.team_name as completed_team"
     completed_team_join = "" if rollup else "left join teams ct on ct.id = d.completed_team_id"
     params = {"start": start, "end": end}
@@ -435,7 +438,8 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     emps = employees_df(rollup=rollup, query=query)
     individual_id = filters.get("individual_id")
     fups = followups_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.FOLLOW) else pd.DataFrame()
-    dwos = deferred_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.DEFERRED) else pd.DataFrame()
+    dwos = deferred_df(start, end, rollup=rollup, query=query, individual_id=individual_id,
+                       current_only=current_only) if enabled(modules.DEFERRED) else pd.DataFrame()
     pto = pto_df(start, end, rollup=rollup, query=query) if enabled(modules.ATTENDANCE) else pd.DataFrame()
     pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
     pmt_backlog = pmt_backlog_df(rollup=rollup, query=query, current_only=current_only) if enabled(modules.CARRYOVER) else pd.DataFrame()
@@ -487,7 +491,11 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     total_dwos = len(dwos)
     completed_dwos = metric_value(dwos, lambda df: df["status"].eq("Completed"))
     dwo_completion_rate = round((completed_dwos / total_dwos) * 100, 1) if total_dwos else 0
-    missing_coords = metric_value(stores, lambda df: df["latitude"].isna() | df["longitude"].isna())
+    missing = stores
+    if not stores.empty:
+        invalid = unmappable_stores(stores) if current_only else stores[["latitude", "longitude"]].isna().any(axis=1)
+        missing = stores[invalid]
+    missing_coords = len(missing)
     unassigned = metric_value(stores, lambda df: df[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1))
 
     # Names are local to a workspace. A matching team or technician name
@@ -529,7 +537,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         pmt_backlog_summary["Avg_Priority"] = pmt_backlog_summary["Avg_Priority"].fillna(0).round(1)
 
     exceptions = {
-        "Missing Coordinates": stores[stores["latitude"].isna() | stores["longitude"].isna()] if not stores.empty else pd.DataFrame(),
+        "Missing Coordinates": missing,
         "Unassigned Stores": stores[stores[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1)] if not stores.empty else pd.DataFrame(),
         "Overdue Follow-Ups": fups[(~fups["status"].isin(["Completed", "Cancelled"])) & date_before_today(fups["due_date"], today)] if not fups.empty and "due_date" in fups.columns else pd.DataFrame(),
         "Deferred WOs Past Due": dwos[(~dwos["status"].isin(["Completed", "Cancelled"])) & date_before_today(dwos["due_date"], today)] if not dwos.empty and "due_date" in dwos.columns else pd.DataFrame(),

@@ -1,4 +1,5 @@
 import sqlite3
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -9,7 +10,37 @@ from src.dashboard_schedule import LATEST_UNSCHEDULED_SQL
 
 
 def _account_label(account):
-    return f"{account.get('first_name', '')} {account.get('last_name', '')}".strip() or account.get("email", "")
+    return account.get("_area_label") or (
+        f"{account.get('first_name') or ''} {account.get('last_name') or ''}".strip() or account.get("email", "")
+    )
+
+
+def distinguish_areas(accounts):
+    """Keep name-based groupings and owner filters unique within the authorized tree."""
+    labels = [" ".join(filter(None, (row.get("first_name"), row.get("last_name")))).strip()
+              or row.get("username") or f"Area #{row['id']}" for row in accounts]
+    counts = Counter(label.casefold() for label in labels)
+    used = set(counts)
+    result = []
+    for row, label in zip(accounts, labels):
+        if counts[label.casefold()] > 1:
+            label = f"{label} · #{row['id']}"
+            while label.casefold() in used:
+                label += "·"
+            used.add(label.casefold())
+            result.append({**row, "_area_label": label})
+        else:
+            result.append(dict(row))
+    return result
+
+
+# Use the same limits as GeographicMap for managed readiness and exception lists.
+INVALID_STORE_POINT = "latitude is null or longitude is null or abs(latitude)>90 or abs(longitude)>180"
+
+
+def unmappable_stores(frame):
+    return ~(pd.to_numeric(frame["latitude"], errors="coerce").between(-90, 90)
+             & pd.to_numeric(frame["longitude"], errors="coerce").between(-180, 180)).fillna(False)
 
 
 def _rollup_manager_label(account, current_user_id, users_by_id):
@@ -210,6 +241,7 @@ def _operational_counts(account, scalar, rows, table_exists, *, today=None, curr
     )
     counts["Missing Coordinates"] = scalar(
         "stores",
+        f"select count(*) from stores where active is true and ({INVALID_STORE_POINT})" if current_only else
         "select count(*) from stores where active is true and (latitude is null or longitude is null)",
     )
     inactive_scheduled = scalar(

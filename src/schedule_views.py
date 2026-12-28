@@ -335,7 +335,21 @@ def current_schedule_condition(alias="si", runs="pmt_schedule_runs"):
 """
 
 
-CURRENT_SCHEDULE = current_schedule_condition()
+def current_stop_condition(schema=None):
+    """Live stop counts must also respect the parent schedule, including non-PMT work."""
+    prefix = ""
+    if schema:
+        from src.database import _quote_identifier
+        prefix = _quote_identifier(schema) + "."
+    return current_schedule_condition(runs=prefix + "pmt_schedule_runs") + f"""
+    and not exists (
+        select 1 from {prefix}schedules parent where parent.id = si.schedule_id
+        and lower(trim(coalesce(parent.status, ''))) in {INACTIVE_RUN_STATUSES}
+    )
+"""
+
+
+CURRENT_SCHEDULE = current_stop_condition()
 
 
 def current_rollup_tables(schema):
@@ -346,7 +360,7 @@ def current_rollup_tables(schema):
     current = current_schedule_condition(runs=f"{area}.pmt_schedule_runs")
     return f"""
         with schedule_items as (
-            select si.* from {area}.schedule_items si where true {current}
+            select si.* from {area}.schedule_items si where true {current_stop_condition(schema)}
         ), pmt_schedule_backlog as (
             select si.* from {area}.pmt_schedule_backlog si where true {current}
         ), pmt_schedule_runs as (
@@ -601,7 +615,7 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
         left join teams t on t.id = si.team_id
         where si.schedule_date between :start and :end {CURRENT_SCHEDULE}
         order by si.schedule_date, si.work_type, si.sequence_number, si.id
-    """, {"schedule_items", "pmt_schedule_runs", "stores", "employees", "teams"}, {"start": start, "end": end})
+    """, {"schedule_items", "schedules", "pmt_schedule_runs", "stores", "employees", "teams"}, {"start": start, "end": end})
     totals = {"completed": 0, "reschedule": 0, "areas": 0, "breakdown": [], "unavailable": unavailable}
     service = params.get("work_type")
     if service in {"Calibration", "Brand Enhancement"} and not params.get("format"):
@@ -613,7 +627,7 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
                    count(*) filter (where status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
                        or rain_delay or (original_schedule_date <> schedule_date and status <> 'Completed')) as delayed
             from schedule_items si where work_type = :service {CURRENT_SCHEDULE}
-        """, {"schedule_items", "pmt_schedule_runs"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6), "service": service})
+        """, {"schedule_items", "schedules", "pmt_schedule_runs"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6), "service": service})
         totals["calibration" if service == "Calibration" else "brand"] = {
             key: int(summary[key].sum()) if not summary.empty else None
             for key in ("today", "completed", "remaining", "delayed")
