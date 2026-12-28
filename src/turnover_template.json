@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "order": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "46", "11", "45", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "41", "43", "47", "48", "49", "50"],
+  "sections": [
+    {
+      "title": "Store & participation",
+      "questions": [
+        {"id": "1", "text": "Store number", "source": "Store Number", "type": "store"},
+        {"id": "2", "text": "Store address", "source": "Store Address", "type": "address"},
+        {"id": "3", "text": "Is the store franchise or corporate?", "source": "Is the store Franchise or Corporate", "type": "choice", "options": ["Franchise", "Corporate"]},
+        {"id": "4", "text": "Has the franchise opted into landscaping?", "source": "If Franchise - opted into landscaping", "type": "choice", "options": ["Yes", "No"], "when": ["3", "Franchise"]},
+        {"id": "5", "text": "Has the franchise opted into pest control?", "source": "If Franchise - opted into pest", "type": "choice", "options": ["Yes", "No"], "when": ["3", "Franchise"]},
+        {"id": "6", "text": "Has the franchise opted into non-equipment maintenance?", "source": "If Franchise - opted into non-equipment maintenance", "type": "choice", "options": ["Yes", "No"], "when": ["3", "Franchise"]}
+      ]
+    },
+    {
+      "title": "Grounds & landscaping",
+      "questions": [
+        {"id": "12", "text": "Number of trees, excluding palms", "source": "Number of trees (non palms)", "type": "quantity"},
+        {"id": "13", "text": "Number of palm trees", "source": "Number of palms", "type": "quantity"},
+        {"id": "14", "text": "Are the trees staked?", "source": "Are trees staked", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "15", "text": "Is there a retention pond on site?", "source": "Retention pond onsite", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "16", "text": "Retention pond location", "source": "Retention pond details (if Yes)", "type": "choice", "options": ["Front", "Back", "Side", "Multiple"], "when": ["15", "Yes"]},
+        {"id": "17", "text": "Is there a side lot?", "source": "Side lot", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "18", "text": "Side lot location", "source": "Side lot details (if Yes)", "type": "choice", "options": ["Left", "Right", "Rear"], "when": ["17", "Yes"]},
+        {"id": "19", "text": "Does the property have mulch or rock?", "source": "Mulch or Rock", "type": "choice", "options": ["Mulch", "Rock"]},
+        {"id": "20", "text": "Does the property have irrigation?", "source": "Irrigation", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "21", "text": "Irrigation status", "source": "Irrigation status (if Yes)", "type": "choice", "options": ["Started", "Shutdown"], "when": ["20", "Yes"]}
+      ]
+    },
+    {
+      "title": "Exterior equipment & utilities",
+      "questions": [
+        {"id": "10", "text": "CO2 tank location", "type": "choice", "options": ["Inside", "Outside"]},
+        {"id": "46", "text": "Is the outside CO2 tank caged or secured?", "source": "If CO2 is outside, is there a cage or secured", "type": "choice", "options": ["Yes", "No"], "when": ["10", "Outside"]},
+        {"id": "11", "text": "CO2 provider", "type": "choice", "options": ["Airgas", "NuCO2", "Reliant", "Other"]},
+        {"id": "45", "text": "Is there a CO2 monitoring device?", "source": "Is there a CO2 monitoring device", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "29", "text": "Number of HVAC units", "type": "quantity"},
+        {"id": "30", "text": "HVAC unit location", "source": "HVAC location", "type": "choice", "options": ["Roof", "Ground", "Mixed"]},
+        {"id": "38", "text": "Does the site have canopy suppression?", "source": "Canopy suppression", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "41", "text": "Number of fire extinguishers outside", "type": "quantity"},
+        {"id": "50", "text": "Does this site have backflows?", "type": "choice", "options": ["Yes", "No"]}
+      ]
+    },
+    {
+      "title": "Water & environmental systems",
+      "questions": [
+        {"id": "7", "text": "Does the store have a grease trap?", "source": "Does store have a grease trap", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "8", "text": "Grease trap type", "source": "Grease trap type (if Yes)", "type": "choice", "options": ["Internal", "External"], "when": ["7", "Yes"]},
+        {"id": "9", "text": "Grease trap size", "source": "Grease trap size (if Yes)", "type": "choice", "options": ["Small", "Medium", "Large"], "when": ["7", "Yes"]},
+        {"id": "31", "text": "Is there a potable well on site?", "source": "Potable well onsite", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "48", "text": "Potable wells on site?", "source": "Potable wells onsite", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "32", "text": "Does the property have a stormwater system?", "source": "Stormwater system", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "33", "text": "Stormwater requirements", "source": "Stormwater requirements (if Yes)", "type": "choice", "options": ["Inspection", "Permits", "Maintenance"], "when": ["32", "Yes"]},
+        {"id": "34", "text": "Does the property have a wastewater system?", "source": "Wastewater system", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "35", "text": "Wastewater requirements", "source": "Wastewater requirements (if Yes)", "type": "choice", "options": ["Inspection", "Permits", "Maintenance"], "when": ["34", "Yes"]},
+        {"id": "36", "text": "Does the property have a septic system?", "source": "Septic", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "37", "text": "Septic requirements", "source": "Septic requirements (if Yes)", "type": "choice", "options": ["Inspection", "Pumping", "Permits"], "when": ["36", "Yes"]},
+        {"id": "49", "text": "Does the site have an oil-water separator?", "source": "Oil water separator", "type": "choice", "options": ["Yes", "No"]}
+      ]
+    },
+    {
+      "title": "Interior equipment & restaurant",
+      "questions": [
+        {"id": "22", "text": "Does the store have a restaurant?", "source": "Restaurant", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "23", "text": "Restaurant type", "source": "Restaurant type (if Yes)", "type": "choice", "options": ["Quick Serve", "Full Kitchen"], "when": ["22", "Yes"]},
+        {"id": "24", "text": "Does the store have a hood?", "source": "Hood", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "25", "text": "Does the store have a kitchen suppression system?", "source": "Kitchen suppression system", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "26", "text": "Does the store have a fryer?", "source": "Fryer", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "28", "text": "Does the store have an elevator?", "source": "Elevator", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "47", "text": "Does the store have water filtration?", "source": "Water filtration", "type": "choice", "options": ["Yes", "No"]}
+      ]
+    },
+    {
+      "title": "Fire & life safety",
+      "questions": [
+        {"id": "27", "text": "Does the store have a fire monitoring or alarm system?", "source": "Fire monitoring or alarm system", "type": "choice", "options": ["Yes", "No"]},
+        {"id": "39", "text": "Number of fire extinguishers inside", "type": "quantity"},
+        {"id": "43", "text": "Number of emergency exit signs", "type": "quantity"}
+      ]
+    }
+  ]
+}
