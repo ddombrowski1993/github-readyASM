@@ -70,3 +70,17 @@ The separate Chromium workflow in `tests/test_forms_invite_browser.py` passed on
 3. The [restricted coordinator at 390 px](screens/portal-review.png) signed in, reviewed the original turnover survey including the note for question 50, downloaded both original Excel and PDF formats and signed out. Neither this context nor the guest context had the Field Planner sidebar or dashboard header.
 
 The initial run waited for an exact label on a nested select. The corrected browser locator uses its accessible combobox role. No application rule or result assertion was relaxed.
+
+## Close, replace, edit and revoke
+
+The [private guest browser replay](../../tests/browser/forms_guest.cjs) checked continuation in the same tab and denial in another tab. Canceling a fresh start preserved the prior draft. Confirming it opened an empty response. Editing the new submission updated the existing record and retained the earlier snapshot. A separate recipient remained at review while the owner revoked that invitation. Submit and reload both returned unavailable, with no false confirmation. The final stored population contained a superseded draft, one submitted editable response and one incomplete revoked invitation.
+
+The browser workflow also checked that the guest made only collection requests and that browser storage did not contain the fictional names and response text. Previously confirmed answers remain on the server. Guest continuation after losing the private session is deliberately limited. A shared device and tab can still expose information if left open.
+
+## Recurring membership
+
+A [separate Chromium workflow](../../tests/browser/forms_refresh.cjs) used a PMT group, explicitly excluded an employee who had no sign-in, issued two dates, replaced an associated account in the fixture and published a revision. The issuer reviewed and confirmed the proposed changes. Two tasks were retired, two created and the next preview identified zero additional changes. The active and retired snapshots retained version 1 and their two original dates. See [membership preview](screens/refresh.png). Missing-association exclusions require a fresh confirmation on later refreshes.
+
+## Direct links and review
+
+The integrated Chromium and WebKit replays opened an assignment link in another signed-in tab. The form opened without general navigation. The response appeared once in Results after the connection and acknowledgement test. A separate rooftop inspection exercised a review filter followed by a choice bar. Returning from the [filtered record](screens/drilldown.png) kept the review filter. Closing the Follow-Up editor created no record. [Explicit confirmation](screens/followup.png) produced one linked task. Reopening the submission displayed that same task. The service test also checked audit history, disabled modules and reviewer scope.
