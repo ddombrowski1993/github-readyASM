@@ -42,8 +42,36 @@ const assert = require('node:assert/strict')
       await page.getByLabel('Annual tools').selectOption('year')
       await button('Plan Visits').click()
       assert.equal(await daily.inputValue(),'4')
+      const attempts=[]
+      if (user==='member') {
+        await page.route('**/site-visits/plan',async route=>{
+          attempts.push(route.request().postDataJSON().request_id)
+          if (attempts.length > 1) return route.continue()
+          const saved=await route.fetch()
+          assert.equal(saved.status(),200)
+          await route.fulfill({status:200,contentType:'application/json',body:'{"count":'})
+        })
+        await button('Create visit plan').click()
+        await page.getByText(/could not confirm/i).waitFor()
+        const accept=dialog=>dialog.accept()
+        page.on('dialog',accept)
+        await page.reload()
+        page.off('dialog',accept)
+        await daily.fill('4')
+      }
       await button('Create visit plan').click()
-      await page.getByText(/Planned 1 site visit/).waitFor()
+      await page.getByText(user==='member'?/already planned 1 site visit/:/Planned 1 site visit/).waitFor()
+      if (user==='member') {
+        assert.ok(attempts[0] && attempts.length===2 && attempts[0]===attempts[1])
+        await daily.fill('4')
+        const confirm=page.waitForEvent('dialog')
+        const submit=button('Create visit plan').click()
+        const prompt=await confirm
+        assert.match(prompt.message(),/Create another plan/)
+        await prompt.dismiss()
+        await submit
+        assert.equal(attempts.length,2)
+      }
       await page.getByLabel('Annual tools').selectOption('list')
       await button('Reschedule store 101').click()
       const day = page.getByLabel('New scheduled date')

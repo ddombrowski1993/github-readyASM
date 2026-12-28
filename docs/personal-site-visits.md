@@ -6,6 +6,8 @@ Open **Additional Tools → Site Visits** in the workspace that owns the stores.
 
 **Year plan** measures coverage of the active stores in this workspace. Two completed visits to one active store this year count once toward coverage. If that store closes or transfers out, its visits remain in the original workspace’s history and no longer reduce the number of active stores left to visit. **Planned future** counts upcoming appointments at active stores. Use **Visit list** to review earlier records.
 
+If **Create visit plan** loses its confirmation, check **Visit list** first. To retry, use the same tab, workspace, start date, daily count, number of days and weekdays. With browser session storage available, this also works after a reload. If the request already succeeded, you’ll see the original count. Confirm another plan with the same settings only when you intend to schedule more visits. A new tab or changed settings can create a separate plan.
+
 For group selection, unfinished store lists, personal route defaults and quick check-ins from the dashboard, see [Using Field Planner each day](everyday-field-planner.md) and [video 46](../prototype/public/training/46.mp4).
 
 ## Plan a route

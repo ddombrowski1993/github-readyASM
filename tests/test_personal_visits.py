@@ -43,6 +43,46 @@ def login(client, user):
     assert client.post("/api/login", json=dict(identifier=user, password="test-password")).is_success
 
 
+def test_annual_plan_attempts_are_scoped_and_retry_safe(personal):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    url = BASE + "plan"
+    plan = dict(start="2028-02-29", workdays=["Tuesday"], days=1, visits_per_day=2,
+                request_id=str(uuid4()))
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as first, \
+            TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as other:
+        login(first, "member")
+        login(other, "member")
+        barrier = Barrier(2)
+
+        def submit(client):
+            barrier.wait(timeout=15)
+            return client.post(url, json=plan)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(submit, [first, other]))
+        assert all(r.status_code in (200, 409) for r in results)
+        assert sum(r.json() == {"count": 2} for r in results) == 1
+        assert first.post(url, json=plan).json() == {"count": 2, "replayed": True}
+        assert first.post(url, json=dict(plan, days=2)).status_code == 409
+        assert first.post(url, json=dict(plan, request_id="invalid")).status_code == 400
+        with personal.connect() as db:
+            assert db.scalar(text("select count(*) from fp_member.site_visits where status='Planned'")) == 2
+        assert first.post(url, json=dict(plan, request_id=str(uuid4()))).json() == {"count": 2}
+        login(other, "admin")
+        assert other.post(url, json=plan).json() == {"count": 2}
+        # Complete the second fixture's write path before testing a cross-workspace UUID.
+        with personal.begin() as db:
+            db.execute(text("""create table fp_outside.undo_snapshots (
+                id serial primary key, action_label varchar(255), table_names text, snapshot_json text, created_at timestamp
+            )"""))
+        assert other.post(url.replace("/3/", "/4/"), json=plan).json() == {"count": 1}
+        with personal.connect() as db:
+            assert db.scalar(text("select count(*) from fp_member.site_visits where status='Planned'")) == 6
+            assert db.scalar(text("select count(*) from fp_member.audit_log where action_type like 'visit plan receipt %'")) == 3
+
+
 def test_annual_coverage_follows_active_stores_without_erasing_history(personal, monkeypatch):
     from datetime import date
 

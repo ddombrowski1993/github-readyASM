@@ -7,6 +7,7 @@ import { Download, MapPin, CalendarDays } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
 import { useDraftGuard } from './draftGuard'
+import { PreferenceOwner } from './preferences'
 import { Grid, Pager, useReportOrder } from './workflows'
 
 const fields = {
@@ -182,6 +183,8 @@ function VisitReport({ workspace, retain, base, visitBase, view, revision, onExp
 }
 
 function VisitForm({ retain, dirty, collapse, base, planning, revision, onSaved, onExpired }) {
+  const owner = React.useContext(PreferenceOwner)
+  const attempt = React.useRef(null)
   const { data, error } = useResource(base + '?revision=' + revision, onExpired)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
@@ -201,10 +204,21 @@ function VisitForm({ retain, dirty, collapse, base, planning, revision, onSaved,
     if (busy || (visit && !saved)) return
     const form = new FormData(event.currentTarget)
     const payload = Object.fromEntries(form)
+    let key
     if (planning) {
       payload.workdays = form.getAll('workdays')
       payload.visits_per_day = Number(payload.visits_per_day)
       payload.days = Number(payload.days)
+      key = JSON.stringify(['pending-visit-plan',owner,base,payload])
+      const prior = attempt.current?.key === key ? attempt.current : null
+      if (prior?.busy) return
+      if (prior?.saved && !window.confirm('This plan was saved. Create another plan with the same settings?')) return
+      // A lost reply can follow a commit. Reuse that attempt even after a tab reload.
+      let id = prior?.saved ? null : prior?.id
+      try { id ||= sessionStorage.getItem(key) } catch {}
+      payload.request_id = id || crypto.randomUUID()
+      attempt.current = {key, id:payload.request_id, busy:true}
+      try { sessionStorage.setItem(key, payload.request_id) } catch {}
     } else {
       payload.visit_id = visit ? Number(visit) : null
       payload.store_id = payload.store_id ? Number(payload.store_id) : null
@@ -214,13 +228,20 @@ function VisitForm({ retain, dirty, collapse, base, planning, revision, onSaved,
     setBusy(true)
     try {
       const result = await post(base, payload)
-      setNotice({ text: planning ? `Planned ${result.count} site visits.` : 'Site visit saved.' })
+      if (planning) {
+        attempt.current.saved = true
+        try { sessionStorage.removeItem(key) } catch {}
+      }
+      setNotice({ text: planning ? result.replayed
+        ? `This request already planned ${result.count} site visits. Check Visit list for changes.`
+        : `Planned ${result.count} site visits.` : 'Site visit saved.' })
       setVisit('')
       onSaved()
     } catch (error) {
       if (error.status === 401) onExpired()
       else setNotice({ error: true, text: error.message })
     } finally {
+      if (planning) attempt.current.busy = false
       setBusy(false)
     }
   }

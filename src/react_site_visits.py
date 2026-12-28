@@ -1,6 +1,8 @@
 """Workspace-scoped Site Visit planning and completion."""
 from datetime import date
 from io import BytesIO
+import json
+from uuid import UUID
 
 import pandas as pd
 from sqlalchemy import select, text
@@ -151,13 +153,36 @@ def parse_date(value):
     return date.fromisoformat(value)
 
 
-def create_plan(session, data, actor, today):
+def create_plan(session, data, actor, today, *, owner_id=None):
     start = parse_date(data.get("start"))
     per_day, days, workdays = data.get("visits_per_day"), data.get("days"), data.get("workdays")
     if type(per_day) is not int or not 1 <= per_day <= 20 or type(days) is not int or not 1 <= days <= 260:
         raise ValueError("Choose 1 to 20 visits per day and 1 to 260 work days.")
     if not isinstance(workdays, list) or not workdays or any(day not in WEEKDAYS for day in workdays):
         raise ValueError("Select at least one work day.")
+    receipt = None
+    if "request_id" in data:
+        try:
+            identifier = UUID(str(data["request_id"]))
+        except ValueError:
+            raise ValueError("Reload the visit planner before saving.") from None
+        if not owner_id:
+            raise ValueError("Sign in again before planning visits.")
+        receipt = f"visit plan receipt {owner_id} {identifier}"
+        inputs = [start.isoformat(), per_day, days, sorted(set(workdays))]
+        # Scope both the lock and the receipt to the authenticated workspace.
+        # The receipt commits with the appointments and survives later edits.
+        if not session.scalar(text("""
+            select pg_try_advisory_xact_lock(hashtext(current_schema()), hashtext(:receipt))
+        """), {"receipt": receipt}):
+            raise TerritoryConflict("This visit plan is still saving. Check Visit list before retrying.")
+        previous = session.scalar(select(AuditLog.description).where(
+            AuditLog.table_name == "site_visits", AuditLog.action_type == receipt))
+        if previous:
+            saved = json.loads(previous)
+            if saved["inputs"] != inputs:
+                raise TerritoryConflict("This attempt used different settings. Review Visit list before planning again.")
+            return {"count": saved["count"], "replayed": True}
     try:
         dates = plan_visit_dates(start, workdays, days)
     except OverflowError:
@@ -170,6 +195,9 @@ def create_plan(session, data, actor, today):
     if stores:
         session.add(AuditLog(action_type="site visit plan created", table_name="site_visits",
                              description=f"{len(stores)} visits planned by {actor}."))
+    if receipt:
+        session.add(AuditLog(action_type=receipt, table_name="site_visits",
+                             description=json.dumps({"inputs": inputs, "count": len(stores)})))
     return {"count": len(stores)}
 
 

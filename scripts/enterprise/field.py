@@ -80,7 +80,7 @@ def handoff(client, uid, operation, **options):
 
 
 def repeat_plan(app):
-    """Characterize same-day annual planning on a fresh branch, separate from the lifecycle."""
+    """Check retries of the same annual planning attempt on a fresh branch."""
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
@@ -88,7 +88,8 @@ def repeat_plan(app):
     first, second = (lab.login(app,"asm01") for _ in range(2))
     if lab.checked(first.get(path+"list"))["total"]:
         raise ValueError("Repeat-submit trial requires a fresh branch")
-    arguments = dict(start="2027-01-04",days=1,visits_per_day=2,workdays=["Monday"])
+    arguments = dict(start="2027-01-04",days=1,visits_per_day=2,workdays=["Monday"],
+                     request_id=str(uuid5(NAMESPACE_URL, "2027-01-04#annual")))
     def submit(client):
         r = client.post(path+"plan",json=arguments)
         return dict(status=r.status_code, receipt=r.json())
@@ -99,8 +100,11 @@ def repeat_plan(app):
         return dict(rows=len(appointments), store_days=len(keys), repeats=sum(n-1 for n in keys.values()))
 
     sequential = [submit(first),submit(first)]
+    assert [r["status"] for r in sequential] == [200, 200]
+    assert [r["receipt"] for r in sequential] == [{"count":2}, {"count":2, "replayed":True}]
     after = state()
-    arguments.update(start="2027-01-11")
+    assert after == dict(rows=2, store_days=2, repeats=0)
+    arguments.update(start="2027-01-11", request_id=str(uuid5(NAMESPACE_URL, "2027-01-11#annual")))
     barrier = Barrier(2)
     def together(client):
         barrier.wait(timeout=15)
@@ -108,7 +112,13 @@ def repeat_plan(app):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         concurrent = list(pool.map(together,[first,second]))
-    return dict(sequential=sequential, after_sequential=after, concurrent=concurrent, final=state())
+    assert sum(r == dict(status=200,receipt={"count":2}) for r in concurrent) == 1
+    assert all(r["status"] == 409 or r["receipt"].get("count") == 2 for r in concurrent)
+    recovered = submit(second)
+    assert recovered == dict(status=200,receipt={"count":2,"replayed":True})
+    final = state()
+    assert final == dict(rows=4, store_days=4, repeats=0)
+    return dict(sequential=sequential, after_sequential=after, concurrent=concurrent, recovered=recovered, final=final)
 
 
 def territories(engine):
@@ -211,7 +221,10 @@ def run(app):
         if month==1:
             completed = set()
             assert get("year")["metrics"]["visited"]==0
-            assert post("plan",start=stamp,days=1,visits_per_day=3,workdays=["Monday","Tuesday","Wednesday","Thursday","Friday"])["count"]==3
+            annual = dict(start=stamp,days=1,visits_per_day=3,workdays=["Monday","Tuesday","Wednesday","Thursday","Friday"],
+                          request_id=str(uuid5(NAMESPACE_URL, stamp+"#annual")))
+            assert post("plan", **annual) == {"count":3}
+            assert post("plan", **annual) == {"count":3, "replayed":True}
         current = get("personal?day="+stamp)
         appointments = current["appointments"]
         if appointments:

@@ -14,21 +14,25 @@ createdb -h "$ROOT" -p 5432 -T national nationalfield
 python3 -m scripts.enterprise.field "$ROOT" /tmp/field.json --database nationalfield
 ```
 
-The runner accepts only a lab database named with the `nationalfield` prefix. The observed successful run used `nationalfield4`, after two driver setup issues and a rehearsal of a rejected inbound handoff. Each retry began with a fresh copy. The trial uses the default seed 20270101. It passes dates to the real Site Visits API and adjusts its calendar date for annual calculations. PostgreSQL audit timestamps and elapsed durations run on real time. No geocoder, public map, directions or road service was contacted.
+The runner accepts only a lab database named with the `nationalfield` prefix. The final two-year replay used `nationalfield5`, after two driver setup issues, a rehearsal of a rejected inbound handoff and both visit corrections. Each retry began with a fresh copy. The trial uses the default seed 20270101. It passes dates to the real Site Visits API and adjusts its calendar date for annual calculations. PostgreSQL audit timestamps and elapsed durations run on real time. No geocoder, public map, directions or road service was contacted.
 
-### Open risk when retrying annual plans
+### Retrying annual plans
 
-**High operational impact, unresolved.** A second, independent branch tested the annual **Plan Visits** action with one workday and two visits per day. On January 4, 2027, two consecutive identical API submissions both returned HTTP 200 and a receipt for two. The visit list then contained four appointments for the same two store-day pairs. For January 11, two separate sessions under the same ASM account submitted the second plan concurrently and both received the same success receipt. The list ended with eight rows across four distinct store-day pairs.
+**High operational impact, corrected and retested.** A second, independent branch tested the annual **Plan Visits** action with one workday and two visits per day. On January 4, 2027, two consecutive identical API submissions both returned HTTP 200 and a receipt for two. The visit list then contained four appointments for the same two store-day pairs. For January 11, two separate sessions under the same ASM account submitted the second plan concurrently and both received the same success receipt. The list ended with eight rows across four distinct store-day pairs.
 
-The annual planner excludes completed visits. It accepts a new request for an already planned store and has no request identifier to distinguish a retry. The browser disables the form during submission but that cannot resolve an uncertain reply or an overlapping session. After an interruption, check **Visit list** before submitting again. For development, use a persistent per-attempt identifier and return the original receipt on retry. Confirm the treatment of deliberate repeat appointments before introducing any broader uniqueness rule. No scheduling policy was changed. The separate personal check-in path rejected duplicate request IDs on every monthly trial.
+The planner had no way to tell an interrupted save from an intentional new visit. React now supplies an attempt identifier. The API serializes that attempt for the authenticated user and workspace and commits a receipt in the existing audit table with the appointments. Retrying the same settings returns the saved count. It rejects changed settings with the same identifier. There is no schema change.
+
+The repeated January 4 request now returned the original count with two rows retained. On January 11 the second session received HTTP 409 while the first saved. Its retry received the saved count. Four appointments remained for four distinct store-day pairs. Both January plans in the 24-month replay also returned the original count on retry. A Chromium regression interrupted a successful reply, reloaded the tab, retried the original settings and dismissed the prompt to make another plan. The PostgreSQL regression checks that separate attempts are still allowed.
+
+A separate tab can initiate a different request. An older client omitting the optional identifier still creates a new plan on each submission. The guard does not impose a one-visit-per-day rule. Check **Visit list** before starting a new plan after an interruption. The separate personal check-in path rejected duplicate request IDs on every monthly trial.
 
 ```bash
-createdb -h "$ROOT" -p 5432 -T nationalfield nationalfieldretry
+createdb -h "$ROOT" -p 5432 -T national nationalfieldretry
 python3 -m scripts.enterprise.field "$ROOT" /tmp/visit-retry.json \
   --database nationalfieldretry --retry-check
 ```
 
-This characterization outputs both receipts and persisted row counts. Review the reported repeats even when the command exits successfully. The template must still be a pristine seeded copy with no local visits.
+The retry probe asserts receipt contents and persisted appointment counts. The template must still be a pristine seeded copy with no local visits.
 
 ## Results
 
