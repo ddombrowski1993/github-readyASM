@@ -6775,6 +6775,10 @@ def run_hybrid_browser(tmp_path, script, *, timeout=180, startup_timeout=40):
         for source in Path(folder).iterdir():
             if source.suffix in (".py", ".mjs"):
                 shutil.copy(source, tmp_path / source)
+    shutil.copy("src/turnover_template.json", tmp_path / "src")
+    (tmp_path / "database_migrations").mkdir()
+    for migration in ("gps.sql", "react_personal_visits.sql", "react_turnover_v1.sql"):
+        shutil.copy(Path("database_migrations") / migration, tmp_path / "database_migrations")
     shutil.copy("app.py", tmp_path)
     (tmp_path / "prototype/src").mkdir(parents=True)
     for catalog in Path("prototype/src").glob("*.json"):
@@ -11213,7 +11217,7 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
     from starlette.testclient import TestClient
     from streamlit.delta_generator import DeltaGenerator
     from streamlit.testing.v1 import AppTest
-    from src import bet_service_map, bet_service_store, utils
+    from src import bet_service_map, bet_service_store, bet_service_ui, utils
     from src.bet_services import ServiceActor, working_today
     from src.react_api import create_app
     from src.react_workflows import workspace_session
@@ -11312,6 +11316,8 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
 
     monkeypatch.setattr(bet_service_store, "bet_service_session", legacy_session)
     monkeypatch.setattr(bet_service_store, "current_service_actor", lambda: ServiceActor(3, "member Sample", "User"))
+    # The UI imports this function directly and may already be loaded by a previous test.
+    monkeypatch.setattr(bet_service_ui, "current_service_actor", bet_service_store.current_service_actor)
     monkeypatch.setattr(utils, "require_login", lambda: True)
     monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
     for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
