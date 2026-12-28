@@ -2,14 +2,24 @@ import React, { useState } from 'react'
 import { Users, UserPlus, CalendarCheck, ChevronLeft, ChevronRight, MapPin, Check } from 'lucide-react'
 import './distribution.css'
 
-const permissions = {
+export const permissions = {
   edit: 'Edit questionnaire',
   assign: 'Assign forms',
   respond: 'Respond on demand',
   review: 'Review individual responses',
   aggregate: 'See combined results',
   export: 'Export authorized results',
-  copy: 'Copy as template',
+  copy: 'Copy including keys',
+  view: 'View questionnaire',
+  questions: 'Edit questions and sections',
+  settings: 'Change form settings',
+  logic: 'Edit branching and rules',
+  scoring: 'Edit scoring and answer keys',
+  publish: 'Publish versions',
+  retire: 'Archive and restore',
+  share: 'Manage library and response links',
+  manage: 'Manage collaborators',
+  visibility: 'Manage results access',
 }
 const frequencies = {
   once: 'Once',
@@ -38,7 +48,7 @@ function CheckBox({ label, checked, click }) {
     </label>
   )
 }
-function People({ people, ids, select, owner }) {
+export function People({ people, ids, select, owner }) {
   const [group, preset] = useState('')
   const [search, find] = useState('')
   const [page, to] = useState(0)
@@ -171,7 +181,24 @@ function Grants({ form, request, refresh, run, busy }) {
   const [ids, select] = useState([])
   const [rights, allow] = useState([])
   const [regional, scope] = useState(false)
-  const people = form.people.filter((p) => p.id !== form.owner)
+  const people = form.people.filter((p) => p.id !== form.owner && p.id !== form.actor)
+  const presets = {
+    Viewer: ['view'],
+    Respondent: ['respond'],
+    Editor: ['questions', 'logic', 'settings'],
+    'Results reviewer': ['review', 'aggregate'],
+    'Assignment manager': ['assign'],
+  }
+  const canGive = (k) =>
+    (k !== 'copy' || form.canDelegateCopy) &&
+    (!form.regional || !['review', 'aggregate', 'export'].includes(k)) &&
+    (form.owned || form.rights.includes(k)) &&
+    (['review', 'aggregate', 'export'].includes(k)
+      ? form.rights.includes('visibility')
+      : form.rights.includes('manage')) &&
+    (!form.locked || ['review', 'aggregate', 'export', 'view', 'assign', 'respond'].includes(k)) &&
+    (!ids.some((i) => people.find((p) => p.id === i)?.role === 'Respondent') ||
+      ['review', 'aggregate', 'export', 'respond'].includes(k))
   const reportsOnly = rights.every((r) => ['review', 'aggregate', 'export'].includes(r))
   const allowedScope =
     reportsOnly && ids.every((i) => ['Manager', 'Admin'].includes(people.find((p) => p.id === i)?.role))
@@ -220,23 +247,47 @@ function Grants({ form, request, refresh, run, busy }) {
                 Edit
               </button>
             )}
-            <button disabled={busy} onClick={() => save([g.user_id], [], false)}>
-              Remove
-            </button>
+            {g.user_id !== form.actor && g.rights.every(canGive) && (
+              <button disabled={busy} onClick={() => save([g.user_id], [], false)}>
+                Remove
+              </button>
+            )}
           </div>
         ))}
       </div>
       <People people={people} ids={ids} select={select} owner={form.owner} />
-      <div className="fd-grid">
-        {Object.entries(permissions).map(([id, name]) => (
-          <CheckBox
-            key={id}
-            checked={rights.includes(id)}
-            click={() => allow(toggle(rights, id))}
-            label={name}
-          />
-        ))}
+      <div className="fa-row">
+        {Object.entries(presets)
+          .filter(([, items]) => items.every(canGive))
+          .map(([label, items]) => (
+            <button
+              key={label}
+              aria-pressed={rights.length === items.length && items.every((k) => rights.includes(k))}
+              onClick={() => {
+                allow(items)
+                scope(false)
+              }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
+      <details>
+        <summary>Customize permissions{rights.length ? ' · ' + rights.length : ''}</summary>
+        <div className="fd-grid">
+          {Object.entries(permissions)
+            .filter(([id]) => canGive(id) || rights.includes(id))
+            .map(([id, name]) => (
+              <CheckBox
+                key={id}
+                checked={rights.includes(id)}
+                click={() => allow(toggle(rights, id))}
+                label={name}
+              />
+            ))}
+        </div>
+      </details>
+      {!!rights.length && <small>{rights.map((k) => permissions[k]).join(' · ')}</small>}
       {exportOnly && <small>Add individual or combined result access to enable export.</small>}
       {regional && !allowedScope && (
         <small>For regional access select only managers or admins and result permissions.</small>
@@ -248,8 +299,8 @@ function Grants({ form, request, refresh, run, busy }) {
           label="Limit results to each manager’s reporting area"
         />
       )}
-      {rights.some((k) => ['edit', 'copy'].includes(k)) && (
-        <small>Editors and template recipients can see grading keys.</small>
+      {rights.some((k) => ['edit', 'copy', 'scoring'].includes(k)) && (
+        <small>This selection includes access to grading keys.</small>
       )}
       <div>
         <button
@@ -906,9 +957,10 @@ function Tasks({ form, request, run, busy }) {
   )
 }
 
-export default function Distribution({ form, request, refresh }) {
-  const can = form.owned || form.rights.includes('assign')
-  const [tab, go] = useState(!form.owned || form.status === 'published' ? 'assign' : 'grant')
+export default function Distribution({ form, request, refresh, access }) {
+  const can = form.rights.includes('assign'),
+    manage = form.rights.some((k) => ['manage', 'visibility'].includes(k))
+  const [tab, go] = useState(!access && can && (!manage || form.status === 'published') ? 'assign' : 'grant')
   const [message, say] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
@@ -926,13 +978,13 @@ export default function Distribution({ form, request, refresh }) {
     }
   }
   const props = { form, request, refresh, busy, run }
-  if (!can && !form.owned) return null
+  if (!can && !manage) return null
   return (
     <div className="fd-stack fa-box fd">
       <div className="fa-row">
         {[
           ['assign', 'Assign', UserPlus, can],
-          ['grant', 'Permissions', Users, form.owned],
+          ['grant', 'Permissions', Users, manage],
           ['tasks', 'Responsibilities', CalendarCheck, can && form.status === 'published'],
         ].map(
           ([id, label, Icon, visible]) =>
@@ -955,7 +1007,7 @@ export default function Distribution({ form, request, refresh }) {
       </div>
       <fieldset disabled={busy}>
         {tab === 'assign' && <Assign {...props} />}
-        {tab === 'grant' && form.owned && <Grants {...props} />}
+        {tab === 'grant' && manage && <Grants {...props} />}
         {tab === 'tasks' && <Tasks {...props} />}
       </fieldset>
       {error && <p role="alert">{error}</p>}

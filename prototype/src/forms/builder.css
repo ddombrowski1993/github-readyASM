@@ -333,3 +333,26 @@
     min-height: 68px;
   }
 }
+
+.fa .fb .fb-section h3 {
+  margin: 0;
+  flex: 1;
+  font-size: 18px;
+}
+.fa .fb .fb-summary {
+  display: grid;
+  gap: 6px;
+}
+.fa .fb .fb-summary h3 {
+  margin: 0;
+  line-height: 1.4;
+  font-size: 18px;
+}
+.fa .fb .fb-access {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--fa-accent);
+  background: var(--fa-soft);
+  line-height: 1.5;
+}

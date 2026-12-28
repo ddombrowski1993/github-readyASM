@@ -451,12 +451,14 @@ export default function Results({ form, request }) {
         <>
           <div className="far-actions">
             {individual &&
-              ['Summary', 'Records', 'Groups', 'Map'].map((k) => (
-                <button key={k} aria-pressed={view === k} onClick={() => change(k)}>
-                  {k === 'Map' && <MapPinned size={16} />}
-                  {k}
-                </button>
-              ))}
+              ['Summary', 'Records', 'Groups', 'Map']
+                .filter((k) => k !== 'Map' || form.maps !== false)
+                .map((k) => (
+                  <button key={k} aria-pressed={view === k} onClick={() => change(k)}>
+                    {k === 'Map' && <MapPinned size={16} />}
+                    {k}
+                  </button>
+                ))}
             {individual && (
               <select
                 aria-label="Response status"

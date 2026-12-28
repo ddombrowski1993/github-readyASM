@@ -70,7 +70,7 @@ function Handoff({ accounts, run, request, refresh }) {
       ) : (
         <>
           <label>
-            Recent surveys (last 100)
+            Recent surveys (last 100) and earlier shares
             <select value={survey} onChange={(e) => pick(e.target.value)}>
               {record.items.map((r) => (
                 <option value={r.id} key={r.id}>

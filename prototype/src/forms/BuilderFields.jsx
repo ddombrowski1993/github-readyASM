@@ -45,7 +45,7 @@ export function ImagePicker({ label, value, change }) {
       bitmap.close()
       let src = canvas.toDataURL('image/jpeg', 0.8)
       if (src.length > 290000) src = canvas.toDataURL('image/jpeg', 0.55)
-      if (src.length > 290000 || !src.startsWith('data:image/jpeg,')) throw Error()
+      if (src.length > 290000 || !src.startsWith('data:image/jpeg;base64,')) throw Error()
       if (input.isConnected) send.current(src)
     } catch {
       window.alert('Choose a smaller JPG, PNG or WebP image up to 12 MB.')
@@ -163,7 +163,7 @@ function Scoring({ q, patch }) {
   )
 }
 
-export function Fields({ q, patch, prior, later, follow, quiz = false }) {
+export function Fields({ q, patch, prior, later, follow, can, protectedItem, allowType, quiz = false }) {
   const nested = !follow
   function change(type) {
     if (
@@ -197,164 +197,190 @@ export function Fields({ q, patch, prior, later, follow, quiz = false }) {
       patch={(v) => patch({ [k]: v[k].split('\n') })}
     />
   )
-  const addable = ['choice', 'multi', 'dropdown', 'matrix', 'ranking'].includes(q.type)
+  const addable = !protectedItem && ['choice', 'multi', 'dropdown', 'matrix', 'ranking'].includes(q.type)
   const bounds = numeric(q) || ['repeat', 'measurement'].includes(q.type)
-  const scoring = !nested && !info(q) && !['repeat', 'calculated'].includes(q.type)
+  const scoring = can.scoring && !nested && !info(q) && !['repeat', 'calculated'].includes(q.type)
   const numericSources = prior.filter(numeric)
   return (
     <>
-      <div className="fb-row">
-        <select aria-label="Question type" value={q.type} onChange={(e) => change(e.target.value)}>
-          {Object.entries(kinds).map(([label, types]) => (
-            <optgroup label={label} key={label}>
-              {Object.entries(types)
-                .filter(([type]) => !nested || (!info({ type }) && !['repeat', 'calculated'].includes(type)))
-                .map(([type, name]) => (
-                  <option key={type} value={type}>
-                    {name}
-                  </option>
+      {can.questions ? (
+        <>
+          <div className="fb-row">
+            {allowType && (
+              <select aria-label="Question type" value={q.type} onChange={(e) => change(e.target.value)}>
+                {Object.entries(kinds).map(([label, types]) => (
+                  <optgroup label={label} key={label}>
+                    {Object.entries(types)
+                      .filter(([type]) => type !== 'calculated' || can.logic)
+                      .filter(
+                        ([type]) => !nested || (!info({ type }) && !['repeat', 'calculated'].includes(type)),
+                      )
+                      .map(([type, name]) => (
+                        <option key={type} value={type}>
+                          {name}
+                        </option>
+                      ))}
+                  </optgroup>
                 ))}
-            </optgroup>
-          ))}
-        </select>
-        {!info(q) && q.type !== 'calculated' && (
-          <Toggle checked={q.required} onChange={(required) => patch({ required })}>
-            Required
-          </Toggle>
-        )}
-      </div>
-      {q.type !== 'divider' && (
-        <textarea
-          className="fb-title"
-          aria-label="Question text"
-          rows="2"
-          placeholder={info(q) ? 'Write your message' : 'Ask a question'}
-          value={q.text}
-          maxLength={2000}
-          onChange={(e) => patch({ text: e.target.value })}
-        />
-      )}
-      {fieldType(q) && <small>Suggestions depend on the respondent’s directory permissions.</small>}
-      {(options.length > 0 || addable) && (
-        <div className="fb-grid">
-          {options.map((o, i) => (
-            <div className="fb-row fb-choice" key={o.id}>
-              <span>{i + 1}</span>
-              <input
-                aria-label={'Choice ' + (i + 1)}
-                maxLength={200}
-                value={o.label}
-                onFocus={(e) => {
-                  if (/^Option [0-9]+$/.test(o.label)) e.target.select()
-                }}
-                onChange={(e) =>
-                  patch({ options: options.map((x) => (x === o ? { ...x, label: e.target.value } : x)) })
-                }
-              />
-              {addable && (
-                <button
-                  disabled={options.length <= 2}
-                  aria-label={'Remove ' + o.label}
-                  onClick={() =>
-                    patch({
-                      options: options.filter((x) => x !== o),
-                      correct: q.correct?.filter((x) => x !== o.id),
-                    })
-                  }
-                >
-                  <X size={16} />
-                </button>
+              </select>
+            )}
+            {!info(q) && q.type !== 'calculated' && (
+              <Toggle checked={q.required} onChange={(required) => patch({ required })}>
+                Required
+              </Toggle>
+            )}
+          </div>
+          {q.type !== 'divider' && (
+            <textarea
+              className="fb-title"
+              aria-label="Question text"
+              rows="2"
+              placeholder={info(q) ? 'Write your message' : 'Ask a question'}
+              value={q.text}
+              maxLength={2000}
+              onChange={(e) => patch({ text: e.target.value })}
+            />
+          )}
+          {fieldType(q) && <small>Suggestions depend on the respondent’s directory permissions.</small>}
+          {(options.length > 0 || addable) && (
+            <div className="fb-grid">
+              {options.map((o, i) => (
+                <div className="fb-row fb-choice" key={o.id}>
+                  <span>{i + 1}</span>
+                  <input
+                    aria-label={'Choice ' + (i + 1)}
+                    maxLength={200}
+                    value={o.label}
+                    onFocus={(e) => {
+                      if (/^Option [0-9]+$/.test(o.label)) e.target.select()
+                    }}
+                    onChange={(e) =>
+                      patch({ options: options.map((x) => (x === o ? { ...x, label: e.target.value } : x)) })
+                    }
+                  />
+                  {addable && (
+                    <button
+                      disabled={options.length <= 2}
+                      aria-label={'Remove ' + o.label}
+                      onClick={() =>
+                        patch({
+                          options: options.filter((x) => x !== o),
+                          correct: q.correct?.filter((x) => x !== o.id),
+                        })
+                      }
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                  {!nested && can.logic && selectable(q) && (
+                    <button
+                      className="fb-follow"
+                      aria-label={'Add Follow-Up to ' + o.label}
+                      onClick={() => follow(i)}
+                    >
+                      <CornerDownRight size={16} />
+                      Add Follow-Up
+                    </button>
+                  )}
+                </div>
+              ))}
+              {addable && options.length < 100 && (
+                <div>
+                  <button
+                    onClick={() => patch({ options: [...options, choice('Option ' + (options.length + 1))] })}
+                  >
+                    <Plus size={16} />
+                    Add choice
+                  </button>
+                </div>
               )}
-              {!nested && selectable(q) && (
-                <button
-                  className="fb-follow"
-                  aria-label={'Add Follow-Up to ' + o.label}
-                  onClick={() => follow(i)}
-                >
-                  <CornerDownRight size={16} />
-                  Add Follow-Up
-                </button>
-              )}
-            </div>
-          ))}
-          {addable && options.length < 100 && (
-            <div>
-              <button
-                onClick={() => patch({ options: [...options, choice('Option ' + (options.length + 1))] })}
-              >
-                <Plus size={16} />
-                Add choice
-              </button>
             </div>
           )}
+          {q.type === 'matrix' && list('rows', 'Rows')}
+          {q.type === 'measurement' && list('units', 'Units')}
+        </>
+      ) : (
+        <div className="fb-summary">
+          {q.text && <h3 className="fb-title">{q.text}</h3>}
+          {q.description && <p>{q.description}</p>}
+          {q.image && <img alt="Supporting image" src={q.image} />}
+          {!scoring && options.length > 0 && <small>{options.map((o) => o.label).join(' · ')}</small>}
         </div>
       )}
-      {q.type === 'matrix' && list('rows', 'Rows')}
-      {q.type === 'measurement' && list('units', 'Units')}
       {q.type === 'repeat' && (
         <>
-          <label>
-            Number of entries
-            <select
-              value={q.countFrom || ''}
-              onChange={(e) => patch({ countFrom: e.target.value || undefined })}
-            >
-              <option value="">Add entries manually</option>
-              {prior
-                .filter((x) => x.type === 'quantity')
-                .map((x) => (
-                  <option value={x.id} key={x.id}>
-                    From {x.text}
-                  </option>
-                ))}
-            </select>
-          </label>
-          {q.fields.map((f, i) => {
-            function adjust(d) {
-              const fields = q.fields.filter((x) => x !== f)
-              if (d) fields.splice(i + d, 0, f)
-              patch({ fields })
-            }
-            return (
-              <details key={f.id}>
-                <summary>
-                  {i + 1}. {f.text || 'New field'}
-                </summary>
-                <div className="fb-grid">
-                  <Fields
-                    q={f}
-                    prior={[]}
-                    patch={(v) => patch({ fields: q.fields.map((x) => (x === f ? { ...f, ...v } : x)) })}
-                  />
-                  <div className="fb-row">
-                    <button disabled={!i} onClick={() => adjust(-1)} aria-label="Move field up">
-                      <ArrowUp size={16} />
-                    </button>
-                    <button
-                      disabled={i === q.fields.length - 1}
-                      onClick={() => adjust(1)}
-                      aria-label="Move field down"
-                    >
-                      <ArrowDown size={16} />
-                    </button>
-                    <button disabled={q.fields.length < 2} onClick={() => adjust(0)}>
-                      Remove field
-                    </button>
+          {can.logic && (
+            <label>
+              Number of entries
+              <select
+                value={q.countFrom || ''}
+                onChange={(e) => patch({ countFrom: e.target.value || undefined })}
+              >
+                <option value="">Add entries manually</option>
+                {prior
+                  .filter((x) => x.type === 'quantity')
+                  .map((x) => (
+                    <option value={x.id} key={x.id}>
+                      From {x.text}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {can.questions &&
+            q.fields.map((f, i) => {
+              function adjust(d) {
+                const fields = q.fields.filter((x) => x !== f)
+                if (d) fields.splice(i + d, 0, f)
+                patch({ fields })
+              }
+              return (
+                <details key={f.id}>
+                  <summary>
+                    {i + 1}. {f.text || 'New field'}
+                  </summary>
+                  <div className="fb-grid">
+                    <Fields
+                      q={f}
+                      can={can}
+                      allowType={!protectedItem}
+                      protectedItem={protectedItem}
+                      prior={[]}
+                      patch={(v) => patch({ fields: q.fields.map((x) => (x === f ? { ...f, ...v } : x)) })}
+                    />
+                    <div className="fb-row">
+                      <button disabled={!i} onClick={() => adjust(-1)} aria-label="Move field up">
+                        <ArrowUp size={16} />
+                      </button>
+                      <button
+                        disabled={i === q.fields.length - 1}
+                        onClick={() => adjust(1)}
+                        aria-label="Move field down"
+                      >
+                        <ArrowDown size={16} />
+                      </button>
+                      {!protectedItem && (
+                        <button disabled={q.fields.length < 2} onClick={() => adjust(0)}>
+                          Remove field
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </details>
-            )
-          })}
-          <button
-            disabled={q.fields.length >= 30}
-            onClick={() => patch({ fields: [...q.fields, question('text')] })}
-          >
-            <Plus size={16} />
-            Add field to group
-          </button>
+                </details>
+              )
+            })}
+          {can.questions && (
+            <button
+              disabled={q.fields.length >= 30}
+              onClick={() => patch({ fields: [...q.fields, question('text')] })}
+            >
+              <Plus size={16} />
+              Add field to group
+            </button>
+          )}
         </>
       )}
-      {q.type === 'calculated' && (
+      {can.logic && q.type === 'calculated' && (
         <>
           <select
             aria-label="Calculation"
@@ -378,20 +404,21 @@ export function Fields({ q, patch, prior, later, follow, quiz = false }) {
           )}
         </>
       )}
-      {q.type === 'image' && (
+      {can.questions && q.type === 'image' && (
         <ImagePicker label="Image" value={q.image} change={(image) => patch({ image })} />
       )}
-      {bounds && (
+      {can.questions && bounds && (
         <div className="fb-row">
           {field('min', 'Minimum', { number: true })}
           {field('max', 'Maximum', { number: true })}
         </div>
       )}
-      {['photo', 'file'].includes(q.type) &&
+      {can.questions &&
+        ['photo', 'file'].includes(q.type) &&
         field('max', 'Maximum files (1–10)', { number: true, placeholder: '1' })}
       {!nested && (
         <>
-          {!info(q) && (
+          {can.questions && !info(q) && (
             <details>
               <summary>Explanation & image</summary>
               <div className="fb-grid">
@@ -401,17 +428,19 @@ export function Fields({ q, patch, prior, later, follow, quiz = false }) {
             </details>
           )}
           {scoring && (
-            <details open={quiz || undefined}>
+            <details open={quiz || (!can.questions && !can.logic) || undefined}>
               <summary>Scoring & review{q.points ? ' · ' + q.points + ' pt' : ''}</summary>
               <div className="fb-grid">
                 <Scoring q={q} patch={patch} />
               </div>
             </details>
           )}
-          <details>
-            <summary>Conditions & navigation</summary>
-            <Rules q={q} prior={prior} later={later} patch={patch} />
-          </details>
+          {can.logic && (!info(q) || prior.some((x) => !info(x))) && (
+            <details open={(!can.questions && !can.scoring) || undefined}>
+              <summary>Conditions & navigation</summary>
+              <Rules q={q} prior={prior} later={later} patch={patch} />
+            </details>
+          )}
         </>
       )}
     </>

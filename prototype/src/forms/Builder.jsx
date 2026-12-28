@@ -21,7 +21,9 @@ import {
   Maximize,
 } from 'lucide-react'
 import {
+  actions,
   question,
+  tests,
   section,
   duplicate,
   dependencyError,
@@ -36,7 +38,7 @@ import { Fields, Value, ImagePicker } from './BuilderFields'
 import './builder.css'
 
 const Lesson = React.lazy(() => import('./Lesson'))
-function Settings({ doc, patch, role }) {
+function Settings({ doc, patch, role, can }) {
   const val = (k, label, opts = {}) => <Value item={doc} k={k} label={label} patch={patch} {...opts} />
   const select = (k, label, opts) => (
     <label>
@@ -52,49 +54,63 @@ function Settings({ doc, patch, role }) {
   )
   return (
     <div className="fb-grid">
-      <div className="fb-cols">
-        {select('category', 'Category', Object.fromEntries(categories.map((k) => [k, k])))}
-        {select('layout', 'Layout', {
-          continuous: 'Scroll',
-          section: 'One section',
-          question: 'One question',
-          inspection: 'Walkthrough',
-        })}
-        {select('theme', 'Theme', {
-          neutral: 'Neutral',
-          blue: 'Corporate blue',
-          green: 'Forest green',
-          slate: 'Slate',
-          charcoal: 'Charcoal',
-          violet: 'Violet',
-        })}
-        {select('density', 'Spacing', { comfortable: 'Comfortable', compact: 'Compact' })}
-        {select('progress', 'Progress', { bar: 'Progress bar', count: 'Count' })}
-        {val('minutes', 'Estimated minutes', { number: true })}
-      </div>
-      {val('instructions', 'Instructions', { area: true })}
-      {role && role !== 'Portal' && (
-        <React.Suspense fallback={null}>
-          <Lesson role={role} value={doc.lesson} change={(lesson) => patch({ lesson })} />
-        </React.Suspense>
+      {can.settings && (
+        <>
+          <div className="fb-cols">
+            {select('category', 'Category', Object.fromEntries(categories.map((k) => [k, k])))}
+            {select('layout', 'Layout', {
+              continuous: 'Scroll',
+              section: 'One section',
+              question: 'One question',
+              inspection: 'Walkthrough',
+            })}
+            {select('theme', 'Theme', {
+              neutral: 'Neutral',
+              blue: 'Corporate blue',
+              green: 'Forest green',
+              slate: 'Slate',
+              charcoal: 'Charcoal',
+              violet: 'Violet',
+            })}
+            {select('density', 'Spacing', { comfortable: 'Comfortable', compact: 'Compact' })}
+            {select('progress', 'Progress', { bar: 'Progress bar', count: 'Count' })}
+            {val('minutes', 'Estimated minutes', { number: true })}
+          </div>
+          {val('instructions', 'Instructions', { area: true })}
+          {role && role !== 'Portal' && (
+            <React.Suspense fallback={null}>
+              <Lesson role={role} value={doc.lesson} change={(lesson) => patch({ lesson })} />
+            </React.Suspense>
+          )}
+          <ImagePicker label="Cover image" value={doc.cover} change={(cover) => patch({ cover })} />
+          <div className="fb-cols">
+            {val('maxAttempts', 'Maximum attempts', { number: true })}
+            {val('timeLimit', 'Time limit (minutes)', { number: true })}
+          </div>
+          {Object.entries({
+            shuffleQuestions: 'Shuffle questions',
+            shuffleAnswers: 'Shuffle choices',
+          }).map(([k, v]) => (
+            <Toggle key={k} checked={doc[k]} onChange={(b) => patch({ [k]: b })}>
+              {v}
+            </Toggle>
+          ))}
+        </>
       )}
-      <ImagePicker label="Cover image" value={doc.cover} change={(cover) => patch({ cover })} />
-      <div className="fb-cols">
-        {val('passing', 'Passing score (%)', { number: true })}
-        {val('maxAttempts', 'Maximum attempts', { number: true })}
-        {val('timeLimit', 'Time limit (minutes)', { number: true })}
-      </div>
-      {Object.entries({
-        shuffleQuestions: 'Shuffle questions',
-        shuffleAnswers: 'Shuffle choices',
-        release: 'Show score after submission',
-      }).map(([k, v]) => (
-        <Toggle key={k} checked={doc[k]} onChange={(b) => patch({ [k]: b })}>
-          {v}
-        </Toggle>
-      ))}
+      {can.scoring && (
+        <div className="fb-cols">
+          {val('passing', 'Passing score (%)', { number: true })}
+          <Toggle checked={doc.release} onChange={(release) => patch({ release })}>
+            Show score after submission
+          </Toggle>
+        </div>
+      )}
     </div>
   )
+}
+
+function usesLogic(item) {
+  return [...actions, 'jump', 'countFrom', 'operation', 'operands'].some((k) => item[k] != null)
 }
 
 function moved(items, from, to) {
@@ -107,12 +123,34 @@ function moved(items, from, to) {
 const deferredCard = { contentVisibility: 'auto', containIntrinsicBlockSize: 'auto 54px' }
 const deferredConditional = { ...deferredCard, containIntrinsicBlockSize: 'auto 96px' }
 
-export default function Builder({ doc, onChange, role }) {
+export default function Builder({ doc, onChange, role, rights }) {
+  const authorized = (key) => !rights || rights.includes('edit') || rights.includes(key)
+  const can = Object.fromEntries(['questions', 'settings', 'logic', 'scoring'].map((k) => [k, authorized(k)]))
+  const permissions = { questions: 'questions', settings: 'settings', logic: 'branching', scoring: 'scoring' }
+  const allowed = Object.keys(permissions)
+    .filter((k) => can[k])
+    .map((k) => permissions[k])
+
   const { sections } = doc,
     list = sections.flatMap((s) => s.questions)
+  // A limited editor receives no scoring metadata. Keep the IDs, types and
+  // sections of existing questions intact so hidden keys survive a draft save.
+  const [original] = useState(() => new Set([...sections, ...list].map((item) => item.id)))
+  const protectedItem = (item) => !can.scoring && original.has(item.id)
+  const canClone = (items) => can.logic || !items.some(usesLogic)
+  const canRemove = (items) => canClone(items) && !items.some(protectedItem)
+  const references = new Set()
+  if (!can.logic) {
+    for (const item of [...sections, ...list]) {
+      for (const key of actions) tests(item[key]).forEach((c) => references.add(c.id))
+      tests(item.jump?.when).forEach((c) => references.add(c.id))
+      if (item.countFrom) references.add(item.countFrom)
+      item.operands?.forEach((id) => references.add(id))
+    }
+  }
   const [current, set] = useState(list[0]?.id || null)
   const [tree, show] = useState(false),
-    [settings, tune] = useState(false)
+    [settings, tune] = useState(can.settings && !can.questions)
   const [focus, pin] = useState(null),
     [zoom, scale] = useState(1),
     [search, find] = useState('')
@@ -129,6 +167,7 @@ export default function Builder({ doc, onChange, role }) {
   }
   const focused = focus && map.get(focus) ? descendants(list, map.get(focus)) : null
   function change(value, check = false) {
+    if (!allowed.length) return false
     const next = { ...doc, ...value }
     const error = check && dependencyError(next.sections)
     if (error) {
@@ -181,6 +220,8 @@ export default function Builder({ doc, onChange, role }) {
   }
   function move(q, destination, index) {
     const branch = descendants(list, q)
+    if (!can.questions || branch.some((item) => protectedItem(item) && !destination.questions.includes(item)))
+      return
     if (branch.includes(destination.questions[index])) return
     const prefix = destination.questions.slice(0, index).filter((x) => !branch.includes(x))
     const updated = sections.map((s) => {
@@ -279,7 +320,7 @@ export default function Builder({ doc, onChange, role }) {
           className={'fb-card' + (edit ? ' fb-edit' : '')}
           style={edit || list.length < 50 ? undefined : explanation ? deferredConditional : deferredCard}
           onDragOver={(e) => {
-            if (drag) e.preventDefault()
+            if (drag && (can.scoring || s.questions.includes(drag))) e.preventDefault()
           }}
           onDrop={(e) => {
             if (drag) {
@@ -290,17 +331,19 @@ export default function Builder({ doc, onChange, role }) {
           }}
         >
           <div className="fb-row fb-head">
-            <span
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('text/plain', q.id)
-                grab(q)
-              }}
-              onDragEnd={() => grab(null)}
-              title="Drag to another question"
-            >
-              <GripVertical size={18} />
-            </span>
+            {can.questions && (
+              <span
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', q.id)
+                  grab(q)
+                }}
+                onDragEnd={() => grab(null)}
+                title="Drag to another question"
+              >
+                <GripVertical size={18} />
+              </span>
+            )}
             <button
               className="fb-select"
               onClick={() => {
@@ -355,60 +398,72 @@ export default function Builder({ doc, onChange, role }) {
             <>
               <Fields
                 q={q}
+                can={can}
+                protectedItem={protectedItem(q)}
+                allowType={!protectedItem(q) && (can.logic || (!references.has(q.id) && !usesLogic(q)))}
                 patch={patch}
                 prior={list.slice(0, n)}
                 later={sections.slice(si + 1)}
                 follow={follow}
                 quiz={doc.category === 'Quiz or Test'}
               />
-              <div className="fb-row fb-actions">
-                {icon(
-                  'Move up',
-                  ArrowUp,
-                  () =>
-                    move(
-                      q,
-                      s,
-                      prevSibling && s.questions.includes(prevSibling)
-                        ? s.questions.indexOf(prevSibling)
-                        : i - 1,
-                    ),
-                  i === 0 || path.includes(previous),
-                )}
-                {icon(
-                  'Move down',
-                  ArrowDown,
-                  () => move(q, s, s.questions.indexOf(nextBranch.at(-1)) + 1),
-                  !next,
-                )}
-                {icon('Duplicate branch', Copy, () => insert(s, duplicate(branch), end))}
-                {icon('Delete branch', Trash2, () => remove(branch))}
-                {sections.length > 1 && (
-                  <select
-                    aria-label="Move to section"
-                    value=""
-                    onChange={(e) => move(q, map.get(e.target.value))}
-                  >
-                    <option value="" disabled>
-                      Move to section
-                    </option>
-                    {sections
-                      .filter((x) => x !== s)
-                      .map((x) => (
-                        <option value={x.id} key={x.id}>
-                          {x.title}
-                        </option>
-                      ))}
-                  </select>
-                )}
-                {q.when && <button onClick={() => patch({ when: undefined })}>Make main question</button>}
-                <button onClick={() => add(s, i)}>Insert before</button>
-                <button onClick={after}>Insert after</button>
-              </div>
+              {(can.questions || (can.logic && q.when)) && (
+                <div className="fb-row fb-actions">
+                  {can.questions && (
+                    <>
+                      {icon(
+                        'Move up',
+                        ArrowUp,
+                        () =>
+                          move(
+                            q,
+                            s,
+                            prevSibling && s.questions.includes(prevSibling)
+                              ? s.questions.indexOf(prevSibling)
+                              : i - 1,
+                          ),
+                        i === 0 || path.includes(previous),
+                      )}
+                      {icon(
+                        'Move down',
+                        ArrowDown,
+                        () => move(q, s, s.questions.indexOf(nextBranch.at(-1)) + 1),
+                        !next,
+                      )}
+                      {canClone(branch) &&
+                        icon('Duplicate branch', Copy, () => insert(s, duplicate(branch), end))}
+                      {canRemove(branch) && icon('Delete branch', Trash2, () => remove(branch))}
+                      {sections.length > 1 && !branch.some(protectedItem) && (
+                        <select
+                          aria-label="Move to section"
+                          value=""
+                          onChange={(e) => move(q, map.get(e.target.value))}
+                        >
+                          <option value="" disabled>
+                            Move to section
+                          </option>
+                          {sections
+                            .filter((x) => x !== s)
+                            .map((x) => (
+                              <option value={x.id} key={x.id}>
+                                {x.title}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <button onClick={() => add(s, i)}>Insert before</button>
+                      <button onClick={after}>Insert after</button>
+                    </>
+                  )}
+                  {can.logic && q.when && (
+                    <button onClick={() => patch({ when: undefined })}>Make main question</button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </article>
-        {!tree && i !== s.questions.length - 1 && (
+        {can.questions && !tree && i !== s.questions.length - 1 && (
           <button
             className="fb-between"
             aria-label={'Insert question after ' + (n + 1)}
@@ -437,8 +492,8 @@ export default function Builder({ doc, onChange, role }) {
           <Workflow size={17} />
           Tree
         </button>
-        {icon('Undo', Undo2, () => back(), !history.past.length)}
-        {icon('Redo', Redo2, () => back(true), !history.future.length)}
+        {allowed.length > 0 && icon('Undo', Undo2, () => back(), !history.past.length)}
+        {allowed.length > 0 && icon('Redo', Redo2, () => back(true), !history.future.length)}
         {icon('Collapse all', FoldVertical, () => {
           set(null)
           fold({})
@@ -469,38 +524,57 @@ export default function Builder({ doc, onChange, role }) {
         )}
       </div>
       <div className="fb-card fb-intro">
-        <textarea
-          rows={1}
-          aria-label="Form title"
-          placeholder="Untitled form"
-          value={doc.title}
-          maxLength={160}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              e.target.nextElementSibling.focus()
-            }
-          }}
-          onChange={(e) => change({ title: e.target.value.replace(/[\r\n]+/g, ' ') })}
-        />
-        <textarea
-          aria-label="Description"
-          rows="1"
-          placeholder="Add a description"
-          maxLength={2000}
-          value={doc.description || ''}
-          onChange={(e) => change({ description: e.target.value })}
-        />
+        {can.settings ? (
+          <>
+            <textarea
+              rows={1}
+              aria-label="Form title"
+              placeholder="Untitled form"
+              value={doc.title}
+              maxLength={160}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  e.target.nextElementSibling.focus()
+                }
+              }}
+              onChange={(e) => change({ title: e.target.value.replace(/[\r\n]+/g, ' ') })}
+            />
+            <textarea
+              aria-label="Description"
+              rows="1"
+              placeholder="Add a description"
+              maxLength={2000}
+              value={doc.description || ''}
+              onChange={(e) => change({ description: e.target.value })}
+            />
+          </>
+        ) : (
+          <>
+            <h2>{doc.title || 'Untitled form'}</h2>
+            {doc.description && <p>{doc.description}</p>}
+          </>
+        )}
+        {allowed.length < 4 && (
+          <small className="fb-access">
+            {allowed.length ? 'You can edit ' + allowed.join(', ') + '.' : 'View only'}
+            {can.questions &&
+              !can.scoring &&
+              ' Existing question types and choice counts stay fixed to preserve grading.'}
+          </small>
+        )}
         <div className="fb-row">
           <small>
             {doc.category} · {list.length} questions
           </small>
-          <button aria-expanded={settings} onClick={() => tune(!settings)}>
-            <Settings2 size={16} />
-            Design & settings
-          </button>
+          {(can.settings || can.scoring) && (
+            <button aria-expanded={settings} onClick={() => tune(!settings)}>
+              <Settings2 size={16} />
+              {can.settings ? 'Design & settings' : 'Scoring settings'}
+            </button>
+          )}
         </div>
-        {settings && <Settings role={role} doc={doc} patch={change} />}
+        {settings && <Settings role={role} doc={doc} patch={change} can={can} />}
       </div>
       <div className="fb-work" style={{ zoom: tree ? zoom : 1 }}>
         {sections.map((s, i) => {
@@ -523,68 +597,88 @@ export default function Builder({ doc, onChange, role }) {
                   folded[s.id] ? ChevronRight : ChevronDown,
                   () => toggle(s.id),
                 )}
-                <input
-                  aria-label={'Section ' + (i + 1) + ' title'}
-                  value={s.title}
-                  maxLength={160}
-                  onChange={(e) => patch({ title: e.target.value })}
-                />
-                {icon('Section settings', Settings2, () => toggle('edit' + s.id))}
+                {can.questions ? (
+                  <input
+                    aria-label={'Section ' + (i + 1) + ' title'}
+                    value={s.title}
+                    maxLength={160}
+                    onChange={(e) => patch({ title: e.target.value })}
+                  />
+                ) : (
+                  <h3>{s.title}</h3>
+                )}
+                {(can.questions || can.scoring || (can.logic && prior.length > 0)) &&
+                  icon('Section settings', Settings2, () => toggle('edit' + s.id))}
               </div>
               {explain(s, map) && <small className="fb-when">{explain(s, map)}</small>}
               {folded['edit' + s.id] && (
                 <div className="fb-card">
-                  <Value item={s} k="instructions" label="Section instructions" area patch={patch} />
-                  <Value item={s} k="weight" label="Score weight (%)" number patch={patch} />
-                  <Rules q={s} prior={prior} patch={patch} />
-                  <div className="fb-row">
-                    {icon('Move section up', ArrowUp, () => reposition(i - 1), !i)}
-                    {icon('Move section down', ArrowDown, () => reposition(i + 1), i === sections.length - 1)}
-                    {icon('Duplicate section', Copy, () =>
-                      change(
-                        {
-                          sections: [
-                            ...sections.slice(0, i + 1),
-                            duplicate(s.questions, s),
-                            ...sections.slice(i + 1),
-                          ],
-                        },
-                        true,
-                      ),
-                    )}
-                    {icon('Delete section', Trash2, () => remove(s.questions, s), sections.length === 1)}
-                  </div>
+                  {can.questions && (
+                    <Value item={s} k="instructions" label="Section instructions" area patch={patch} />
+                  )}
+                  {can.scoring && <Value item={s} k="weight" label="Score weight (%)" number patch={patch} />}
+                  {can.logic && <Rules q={s} prior={prior} patch={patch} />}
+                  {can.questions && (
+                    <div className="fb-row">
+                      {icon('Move section up', ArrowUp, () => reposition(i - 1), !i)}
+                      {icon(
+                        'Move section down',
+                        ArrowDown,
+                        () => reposition(i + 1),
+                        i === sections.length - 1,
+                      )}
+                      {canClone([s, ...s.questions]) &&
+                        icon('Duplicate section', Copy, () =>
+                          change(
+                            {
+                              sections: [
+                                ...sections.slice(0, i + 1),
+                                duplicate(s.questions, s),
+                                ...sections.slice(i + 1),
+                              ],
+                            },
+                            true,
+                          ),
+                        )}
+                      {canRemove([s, ...s.questions]) &&
+                        icon('Delete section', Trash2, () => remove(s.questions, s), sections.length === 1)}
+                    </div>
+                  )}
                 </div>
               )}
               {(!folded[s.id] || search) && (
                 <>
                   {s.questions.map((q, j) => render(q, s, i, j))}
-                  <button className="fb-add" onClick={() => add(s)}>
-                    <Plus size={17} />
-                    Add Question
-                  </button>
+                  {can.questions && (
+                    <button className="fb-add" onClick={() => add(s)}>
+                      <Plus size={17} />
+                      Add Question
+                    </button>
+                  )}
                 </>
               )}
             </section>
           )
         })}
       </div>
-      <button
-        onClick={() => {
-          const s = section('Section ' + (sections.length + 1))
-          change({ sections: [...sections, s] })
-          go(s, false)
-          requestAnimationFrame(() =>
-            document
-              .getElementById('fb-' + s.id)
-              ?.querySelector('input')
-              ?.select(),
-          )
-        }}
-      >
-        <Plus size={17} />
-        Add Section
-      </button>
+      {can.questions && (
+        <button
+          onClick={() => {
+            const s = section('Section ' + (sections.length + 1))
+            change({ sections: [...sections, s] })
+            go(s, false)
+            requestAnimationFrame(() =>
+              document
+                .getElementById('fb-' + s.id)
+                ?.querySelector('input')
+                ?.select(),
+            )
+          }}
+        >
+          <Plus size={17} />
+          Add Section
+        </button>
+      )}
     </div>
   )
 }

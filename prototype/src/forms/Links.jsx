@@ -12,7 +12,7 @@ function status(link) {
   if (!link.active) return 'Revoked'
   if (link.expires && Date.parse(link.expires) <= Date.now()) return 'Expired'
   if (link.settings.maximum && link.completed >= link.settings.maximum) return 'Full'
-  return link.recipient ? (link.completed ? 'Completed' : 'Waiting') : 'Active'
+  return link.recipient && link.completed != null ? (link.completed ? 'Completed' : 'Waiting') : 'Active'
 }
 export default function Links({ form, request, refresh, external }) {
   const [settings, set] = useState({ audience: 'authenticated' })
@@ -263,7 +263,7 @@ export default function Links({ form, request, refresh, external }) {
                   </b>
                   <small>
                     {link.recipient && audiences[link.audience] + ' · '}Version {link.version} ·{' '}
-                    {link.completed} submitted · Ref {link.id.slice(-6)}
+                    {link.completed != null ? link.completed + ' submitted · ' : ''}Ref {link.id.slice(-6)}
                     {link.expires && ' · Expires ' + new Date(link.expires).toLocaleString()}
                   </small>
                 </div>
