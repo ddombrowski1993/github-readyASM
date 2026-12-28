@@ -180,7 +180,7 @@ def reconcile(db, form, ctx, plan, existing, missing):
             """select j.id,j.period,j.responsibility,j.user_id,j.area_id,j.respondent,j.store,
                 j.info,j.status,exists(select 1 from public.fa_responses r where r.assignment_id=j.id) started
             from public.fa_assignments j where form_id=:f and info ? 'membership'
-              and info->>'membership'=:m and period=any(:periods) order by j.id""",
+              and info->>'membership'=:m and period=any(:periods) order by j.period, j.id""",
             f=form,
             m=ctx["id"],
             periods=sorted({p["period"] for p in plan}),

@@ -400,7 +400,10 @@ function Changes({ plan, omit, change }) {
       {plan.unlinkedCount > 0 && (
         <div className="fd-stack">
           <div>
-            <b>{count(plan.unlinkedCount)} employees without a sign-in</b>
+            <b>
+              {count(plan.unlinkedCount)} {plan.unlinkedCount === 1 ? 'employee' : 'employees'} without a
+              sign-in
+            </b>
             {plan.unlinked.map((name, i) => (
               <p key={i}>{name}</p>
             ))}

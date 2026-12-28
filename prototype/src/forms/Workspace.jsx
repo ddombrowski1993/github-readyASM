@@ -355,7 +355,7 @@ function Reminder({ form }) {
           >
             {done === 'failed' ? 'Select and copy the reminder above' : done ? 'Copied' : 'Copy reminder'}
           </button>
-          <a href={'mailto:?subject=Form%20reminder&body=' + encodeURIComponent(text)}>Open email draft</a>
+          <a href={'mailto:?subject=Form%20reminder&body=' + encodeURIComponent(text)}>Open reminder draft</a>
         </div>
       </div>
     </details>

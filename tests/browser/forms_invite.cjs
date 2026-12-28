@@ -47,7 +47,7 @@ async function run(browser) {
   const url = await owner.getByLabel('Shareable link', { exact: true }).inputValue()
   assert.equal(new URL(url).origin, base)
   assert.ok(new URL(url).hash.startsWith('#collect='))
-  const mail = await owner.locator('a[href^="mailto:"]').getAttribute('href')
+  const mail = await owner.locator('.fd-preview a[href^="mailto:"]').getAttribute('href')
   assert.ok(decodeURIComponent(mail).includes(url))
   await download(owner, 'Download QR code', '.png')
   await owner.close()
