@@ -341,3 +341,71 @@
   padding: 14px 0;
   border-bottom: 1px solid var(--fa-line);
 }
+
+.fa-cards:has(.fa-item) {
+  grid-template-columns: repeat(auto-fill, minmax(min(305px, 100%), 1fr));
+}
+.fa-item-state {
+  width: 100%;
+}
+.fa-item-state .fa-icon {
+  flex: none;
+}
+.fa-item .fa-flag-count {
+  display: block;
+  color: var(--fa-accent);
+  font-weight: 600;
+  margin-top: 4px;
+}
+.fa-actions {
+  margin-left: auto;
+  position: relative;
+}
+.fa-actions summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  letter-spacing: 1px;
+  color: var(--fa-muted);
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.fa-actions summary::-webkit-details-marker {
+  display: none;
+}
+.fa-actions[open] summary,
+.fa-actions summary:hover {
+  background: var(--fa-soft);
+  color: var(--fa-accent);
+}
+.fa-actions[open] {
+  width: 100%;
+}
+.fa-actions[open] summary {
+  margin-left: auto;
+}
+.fa-actions div {
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--fa-line);
+  border-radius: 12px;
+  background: var(--fa-card);
+  box-shadow: var(--shadow);
+}
+.fa-actions div button {
+  border: none;
+  justify-content: flex-start;
+  text-align: left;
+}
+@container (min-width:670px) {
+  .fa-list .fa-item-state,
+  .fa-single .fa-item-state {
+    width: auto;
+    max-width: 240px;
+  }
+  .fa-cards.fa-single:has(.fa-item) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

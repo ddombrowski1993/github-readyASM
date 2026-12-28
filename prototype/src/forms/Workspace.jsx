@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ArrowLeft,
+  FolderOpen,
+  LockKeyhole,
   Plus,
   Files,
   ClipboardCheck,
@@ -26,15 +28,20 @@ import { client, useWriter } from './client'
 import { Confirmation, Preview, Status, SignIn } from './Participate'
 import Participate from './Participate'
 import Builder from './Builder'
-import Distribution from './Distribution'
+import Distribution, { permissions } from './Distribution'
+import { Catalog, Sharing } from './Catalog'
 import Results from './Results'
 import Links from './Links'
 import PortalAdmin from './PortalAdmin'
 import './workspace.css'
 
 const survey = 'New Site Turnover Survey'
-const tabs = ['My Forms', 'Assigned to Me', 'Shared With Me', 'Organization Forms', 'Templates', 'Results']
+const tabs = ['My Forms', 'Assigned to Me', 'Shared With Me', 'Official Forms', 'Templates', 'Results']
 const icons = [FileText, BarChart3, ClipboardCheck, CheckSquare, BookOpen, Users]
+const some = (form, ...rights) => rights.some((k) => form.rights.includes(k))
+const edits = (f) => some(f, 'edit', 'settings', 'questions', 'logic', 'scoring')
+const distributes = (f) => some(f, 'share', 'assign', 'visibility', 'manage')
+const readable = (f) => edits(f) || some(f, 'view', 'publish')
 const reports = (f) => f.version > 0 && f.rights.some((k) => ['aggregate', 'review'].includes(k))
 const date = (value) =>
   new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -51,18 +58,28 @@ function Badge({ category }) {
 function Studio({ initial, library, api, back, duplicate, entry }) {
   const [form, set] = useState(initial),
     [doc, update] = useState(form.doc),
-    [tab, go] = useState(entry)
-  const [preview, test] = useState(),
+    [tab, go] = useState(
+      entry === 'Preview'
+        ? edits(initial)
+          ? 'Build'
+          : 'Versions'
+        : ['Sharing', 'Access'].includes(entry)
+          ? 'Assign & Share'
+          : entry,
+    )
+  const [preview, test] = useState(entry === 'Preview' ? initial.doc : null),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
-  const [links, collect] = useState(entry === 'Assign & Share' && initial.owned)
+  const [links, collect] = useState(entry === 'Assign & Share' && some(initial, 'share'))
   const [publishing, confirm] = useState(false),
     [summary, note] = useState('')
   const scroll = useRef(0)
   const request = (action, d) => api(action, { ...d, form: form.id })
   const writer = useWriter(form.revision, (patch) => request('draft', patch))
-  const edit = form.rights.includes('edit'),
-    assign = form.rights.includes('assign')
+  const edit = edits(form),
+    assign = distributes(form),
+    read = readable(form),
+    share = some(form, 'share')
   const published = form.status === 'published'
   async function run(task) {
     if (busy) return
@@ -101,17 +118,8 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
     edit && 'Build',
     assign && 'Assign & Share',
     reports(form) && 'Results',
-    edit && 'Versions',
+    read && 'Versions',
   ].filter(Boolean)
-  const permissions = {
-    edit: 'Edit questions',
-    assign: 'Issue assignments',
-    respond: 'Respond',
-    review: 'Review responses',
-    aggregate: 'See summaries',
-    export: 'Export',
-    copy: 'Copy questions and keys',
-  }
   return (
     <>
       {preview && (
@@ -138,13 +146,18 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                 {form.version > 0 && form.dirty ? ' · Unpublished edits' : ''}
               </small>
               {edit && <Status writer={writer} />}
-              {edit && (
+              {form.locked && (
+                <small>
+                  <LockKeyhole size={14} /> Locked
+                </small>
+              )}
+              {read && (
                 <button onClick={() => run(() => rehearsal(doc))}>
                   <Eye size={17} />
                   Preview
                 </button>
               )}
-              {published && form.owned && (
+              {published && share && (
                 <button
                   className="primary"
                   onClick={() =>
@@ -158,7 +171,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                   Collect Responses
                 </button>
               )}
-              {form.owned && form.dirty && (
+              {some(form, 'publish') && form.dirty && (
                 <button className="primary" disabled={busy} onClick={() => run(() => confirm(true))}>
                   <Send size={16} />
                   Publish
@@ -174,7 +187,9 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                 Version {form.version + 1} will be available for new assignments. Existing assignments and
                 links keep their original versions.
               </p>
-              <strong>You own this form and can review and export all submissions.</strong>
+              <strong>
+                The owner can review and export all submissions. Publishing keeps new forms private.
+              </strong>
               {Object.entries(permissions).map(([k, label]) => {
                 const names = form.grants
                   .filter((g) => g.rights.includes(k))
@@ -190,9 +205,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                 ) : null
               })}
               {form.approved && (
-                <p>
-                  Form creators can copy these published questions. Grading keys require separate permission.
-                </p>
+                <p>The official release stays on version {form.approved_version} until the next approval.</p>
               )}
               <input
                 aria-label="Version notes"
@@ -206,7 +219,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                 <button
                   disabled={busy}
                   className="primary"
-                  onClick={() => action('publish', { summary }, 'Assign & Share')}
+                  onClick={() => action('publish', { summary }, assign ? 'Assign & Share' : 'Versions')}
                 >
                   Publish version {form.version + 1}
                 </button>
@@ -221,45 +234,49 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                 </button>
               ))}
             </div>
-            {form.owned && (
+            {(some(form, 'retire') || share || (doc && some(form, 'copy'))) && (
               <details className="fa-options">
                 <summary>
                   <Settings size={16} /> Manage
                 </summary>
                 <div className="fa-row">
-                  <button onClick={() => run(() => duplicate(doc))}>Duplicate</button>
-                  <button onClick={() => action('template', { template: !form.template })}>
-                    {form.template ? 'Remove from templates' : 'Save as template'}
-                  </button>
-                  {form.template && library.admin && (
-                    <button
-                      onClick={() => {
-                        if (
-                          form.approved ||
-                          window.confirm(
-                            'Allow all form creators to copy the published questions without grading keys?',
-                          )
-                        )
-                          action('template', { template: true, approved: !form.approved })
-                      }}
-                    >
-                      {form.approved ? 'Withdraw approval' : 'Approve for organization'}
+                  {doc && some(form, 'copy') && (
+                    <button onClick={() => run(() => duplicate(doc))}>Duplicate</button>
+                  )}
+                  {share && form.owned && (
+                    <button onClick={() => action('template', { template: !form.template })}>
+                      {form.template ? 'Remove from templates' : 'Save as template'}
                     </button>
                   )}
-                  {!!form.version && (
+                  {share && (
+                    <button
+                      onClick={() =>
+                        run(() => {
+                          collect(false)
+                          go('Assign & Share')
+                        })
+                      }
+                    >
+                      Library sharing
+                    </button>
+                  )}
+                  {share && !!form.version && (
                     <button onClick={() => action('state', { state: published ? 'close' : 'reopen' })}>
                       {published ? 'Close submissions' : 'Reopen'}
                     </button>
                   )}
-                  <button
-                    onClick={() => {
-                      if (window.confirm('Archive this form and stop submissions?'))
-                        action('state', { state: 'archive' })
-                    }}
-                  >
-                    Archive
-                  </button>
+                  {some(form, 'retire') && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm('Archive this form and stop submissions?'))
+                          action('state', { state: 'archive' })
+                      }}
+                    >
+                      Archive
+                    </button>
+                  )}
                 </div>
+                {form.owned && <small>Form reference · {form.id}</small>}
               </details>
             )}
           </div>
@@ -267,6 +284,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
             <div hidden={tab !== 'Build'}>
               <Builder
                 role={library.user.role}
+                rights={form.rights}
                 doc={doc}
                 onChange={(value) => {
                   update(value)
@@ -279,17 +297,18 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
           {tab !== 'Build' && <h2>{doc?.title || form.title || 'Untitled form'}</h2>}
           {tab === 'Assign & Share' && assign && (
             <>
-              {published && form.owned && (
+              {published && share && (
                 <div hidden={!links}>
                   <Links form={form} request={request} refresh={refresh} external={library.external} />
                 </div>
               )}
-              <Distribution form={form} request={request} refresh={refresh} />
-              {published && <Reminder form={form} />}
+              {share && <Sharing form={form} request={request} refresh={refresh} />}
+              <Distribution access={entry === 'Access'} form={form} request={request} refresh={refresh} />
+              {published && some(form, 'assign') && <Reminder form={form} />}
             </>
           )}
           {tab === 'Results' && reports(form) && <Results form={form} request={request} />}
-          {tab === 'Versions' && edit && (
+          {tab === 'Versions' && read && (
             <div className="fa-stack">
               {!form.history.length && <p>Publish your first version to start a history.</p>}
               {form.history.map((v) => (
@@ -297,6 +316,8 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                   <div>
                     <h3>
                       Version {v.version} · {v.author}
+                      {v.version === form.approved_version ? ' · Official' : ''}
+                      {v.version === form.version ? ' · Published' : ''}
                     </h3>
                     <small>
                       {date(v.published_at)} {v.responses != null && ' · ' + v.responses + ' responses'}
@@ -426,7 +447,10 @@ function Home({ navigate, portal, initial }) {
   }
   async function edit(id, entry) {
     const form = await request('open', { form: id })
-    if (entry === 'Duplicate') return create({ ...form.doc, title: form.doc.title + ' · Copy' })
+    if (entry === 'Duplicate') {
+      if (!form.doc) throw Error('Publish a version before copying this form.')
+      return create({ ...form.doc, title: form.doc.title.slice(0, 243) + ' · Copy' })
+    }
     const ids = [id, ...recent.filter((i) => i !== id)].slice(0, 8)
     try {
       localStorage.setItem(key + '.recent', JSON.stringify(ids))
@@ -436,11 +460,13 @@ function Home({ navigate, portal, initial }) {
       form,
       entry:
         entry ||
-        (form.rights.includes('edit')
+        (edits(form)
           ? 'Build'
-          : form.rights.includes('assign')
+          : distributes(form)
             ? 'Assign & Share'
-            : 'Results'),
+            : readable(form)
+              ? 'Versions'
+              : 'Results'),
     })
   }
   async function create(doc) {
@@ -477,7 +503,7 @@ function Home({ navigate, portal, initial }) {
         library={lib}
         api={request}
         back={back}
-        duplicate={(doc) => create({ ...doc, title: doc.title + ' · Copy' })}
+        duplicate={(doc) => create({ ...doc, title: doc.title.slice(0, 243) + ' · Copy' })}
       />
     )
   if (fill) return <Participate role={lib.user.role} context={fill} back={back} portal={portal} />
@@ -496,14 +522,14 @@ function Home({ navigate, portal, initial }) {
         (mine
           ? f.owned
           : tab === tabs[2]
-            ? !f.owned
+            ? !f.owned && f.direct
             : tab === tabs[3]
               ? f.approved
               : tab === tabs[5]
                 ? reports(f)
                 : dup
-                  ? f.rights.includes('copy') || f.rights.includes('edit')
-                  : library && f.template),
+                  ? (f.owned || f.direct) && some(f, 'copy') && (readable(f) || !!f.version)
+                  : library && f.template && (f.owned || f.direct) && some(f, 'copy')),
     )
     .sort(
       (a, b) =>
@@ -552,14 +578,40 @@ function Home({ navigate, portal, initial }) {
         </div>
       </div>
       <nav className="fa-tabs" aria-label="Forms">
-        {tabs.map((k) => (
-          <button key={k} aria-pressed={tab === k} onClick={() => change(k)}>
-            {k}
-          </button>
-        ))}
+        {tabs
+          .filter((k) => lib.user.creator || ![tabs[3], tabs[4]].includes(k))
+          .map((k) => (
+            <button
+              key={k}
+              aria-pressed={tab === k || (k === tabs[3] && ['pending', 'policies'].includes(tab))}
+              onClick={() => change(k)}
+            >
+              {k}
+            </button>
+          ))}
       </nav>
       {error && <p role="alert">{error.message}</p>}
-      {access ? (
+      {mine && lib.user.creator && (
+        <div className="fa-row fa-between">
+          <small>New forms are private. Choose who can use them in Assign &amp; Share.</small>
+          <button onClick={() => change('shared')}>
+            <FolderOpen size={17} />
+            Shared Forms Library
+          </button>
+        </div>
+      )}
+      {lib.user.creator && [tabs[3], 'shared', 'pending', 'policies'].includes(tab) ? (
+        <Catalog
+          api={request}
+          lib={lib}
+          section={tab === tabs[3] ? 'main' : tab}
+          change={(k) => change(k === 'main' ? tabs[3] : k)}
+          refresh={refresh}
+          edit={edit}
+          attempt={attempt}
+          navigate={navigate}
+        />
+      ) : access ? (
         <PortalAdmin library={lib} request={request} refresh={refresh} />
       ) : choose ? (
         <>
@@ -663,7 +715,15 @@ function Home({ navigate, portal, initial }) {
                         <small>Draft · {date(r.updated_at)}</small>
                       </div>
                       <button
-                        onClick={() => attempt({ form: r.form_id, id: r.id, assignment: r.assignment_id })}
+                        onClick={() =>
+                          attempt({
+                            form: r.form_id,
+                            id: r.id,
+                            assignment: r.assignment_id,
+                            listing: r.listing,
+                            version: r.version,
+                          })
+                        }
                       >
                         Resume draft
                       </button>
@@ -755,20 +815,76 @@ function Home({ navigate, portal, initial }) {
               <div className={'fa-' + layout + (list.length === 1 ? ' fa-single' : '')}>
                 {list.map((f) => {
                   const copy =
-                    (dup ||
-                      library ||
-                      !f.rights.some((k) => ['assign', 'edit', 'review', 'aggregate'].includes(k))) &&
+                    (dup || library || (!distributes(f) && !readable(f) && !reports(f))) &&
                     lib.user.creator &&
-                    (f.rights.includes('copy') || f.rights.includes('edit'))
-                  const editForm = f.rights.includes('edit') || f.rights.includes('assign')
+                    some(f, 'copy') &&
+                    (readable(f) || !!f.version)
+                  const editForm = readable(f) || distributes(f) || some(f, 'retire')
+                  const more =
+                    !dup &&
+                    !library &&
+                    f.status !== 'archived' &&
+                    (readable(f) || some(f, 'manage', 'visibility', 'retire', 'share'))
                   return (
                     <article className="fa-item" key={f.id}>
-                      <div className="fa-row">
+                      <div className="fa-row fa-item-state">
                         <Badge category={f.category} />
                         <span className="fa-pill" data-active={f.status === 'published'}>
                           {f.status}
                         </span>
-                        {!!f.flagged && <small>{f.flagged} for review</small>}
+                        {f.locked && (
+                          <small>
+                            <LockKeyhole size={14} /> Locked
+                          </small>
+                        )}
+                        {f.approved_version && <small>Official · v{f.approved_version}</small>}
+                        {f.shared_version && <small>In library · v{f.shared_version}</small>}
+                        {f.nominated && <small>Pending review</small>}
+                        {more && (
+                          <details
+                            className="fa-actions"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.currentTarget.open = false
+                                e.currentTarget.querySelector('summary').focus()
+                              }
+                            }}
+                          >
+                            <summary aria-label={'More actions for ' + f.title} title="More actions">
+                              •••
+                            </summary>
+                            <div>
+                              {readable(f) && (
+                                <button onClick={() => run(() => edit(f.id, 'Preview'))}>Preview</button>
+                              )}
+                              {some(f, 'share') && f.status === 'published' && (
+                                <button onClick={() => run(() => edit(f.id, 'Sharing'))}>
+                                  Library sharing &amp; approval
+                                </button>
+                              )}
+                              {some(f, 'manage', 'visibility') && (
+                                <button onClick={() => run(() => edit(f.id, 'Access'))}>Manage access</button>
+                              )}
+                              {some(f, 'copy') && (!!f.version || readable(f)) && (
+                                <button onClick={() => run(() => edit(f.id, 'Duplicate'))}>Duplicate</button>
+                              )}
+                              {some(f, 'retire') && (
+                                <button
+                                  onClick={() =>
+                                    run(async () => {
+                                      if (window.confirm('Archive this form and pause submissions?')) {
+                                        await request('state', { form: f.id, state: 'archive' })
+                                        await refresh()
+                                      }
+                                    })
+                                  }
+                                >
+                                  Archive
+                                </button>
+                              )}
+                            </div>
+                          </details>
+                        )}
                       </div>
                       <div className="fa-title">
                         <h3>{f.title || 'Untitled form'}</h3>
@@ -777,10 +893,11 @@ function Home({ navigate, portal, initial }) {
                           {f.responses != null &&
                             ' · ' + f.responses + (f.responses === 1 ? ' response' : ' responses')}
                         </small>
+                        {!!f.flagged && <small className="fa-flag-count">{f.flagged} for review</small>}
                       </div>
                       <div className="fa-row">
                         {f.status === 'archived' ? (
-                          f.owned && (
+                          some(f, 'retire') && (
                             <button
                               onClick={() =>
                                 run(async () => {
@@ -796,7 +913,13 @@ function Home({ navigate, portal, initial }) {
                           <>
                             {editForm && !dup && (
                               <button onClick={() => run(() => edit(f.id))}>
-                                {f.rights.includes('edit') ? 'Edit' : 'Assign'}
+                                {edits(f)
+                                  ? 'Edit'
+                                  : some(f, 'assign')
+                                    ? 'Assign'
+                                    : readable(f)
+                                      ? 'View'
+                                      : 'Manage'}
                               </button>
                             )}
                             {copy && (
@@ -814,7 +937,7 @@ function Home({ navigate, portal, initial }) {
                                 Results
                               </button>
                             )}
-                            {!dup && f.owned && f.status === 'published' && (
+                            {!dup && some(f, 'share') && f.status === 'published' && (
                               <button onClick={() => run(() => edit(f.id, 'Assign & Share'))}>
                                 <Link2 size={15} />
                                 Collect Responses
