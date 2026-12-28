@@ -14,6 +14,7 @@ from time import monotonic
 from threading import Lock
 from urllib.parse import quote, urlsplit
 
+from pandas.errors import DatabaseError as PandasDatabaseError
 from sqlalchemy import create_engine, inspect, text
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
@@ -6069,7 +6070,8 @@ def create_app(frontend=None):
         routes.append(Mount("/", StaticFiles(directory=frontend, html=True), name="frontend"))
     return Starlette(
         routes=routes, lifespan=lifespan,
-        exception_handlers={ApiError: api_error, SQLAlchemyError: database_error},
+        # A report read through pandas can wrap a driver failure with SQL text.
+        exception_handlers={ApiError: api_error, SQLAlchemyError: database_error, PandasDatabaseError: database_error},
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=private_responses)],
     )
 
