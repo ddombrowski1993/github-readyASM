@@ -525,7 +525,15 @@ def _lines(title, data, filters, record):
     for k, label in LABELS.items():
         yield label, str(data["totals"][k]) if data["totals"][k] is not None else "—"
     yield "Completion", "Completed / assigned in the filtered records."
-    for g in data["groups"]:
+    if len(data["groups"]) > 500:
+        yield (
+            "Group limit",
+            (
+                "First 500 groups shown. Totals cover all matching records. "
+                "Narrow the filters to see more groups."
+            ),
+        )
+    for g in data["groups"][:500]:
         yield (
             g["label"],
             f"{g['completed']} of {g['assigned']} completed · {g['overdue']} overdue · {g['submissions']} submitted",

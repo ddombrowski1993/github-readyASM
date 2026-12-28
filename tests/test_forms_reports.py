@@ -161,6 +161,22 @@ def test_forms_reporting(api_environment):
         assert old["Overview"]["B2"].value == doc["title"]
         assert "In service? = Yes" in old["Overview"]["B3"].value
 
+        # Keep the same bounded group list as the screen and disclose the cap.
+        # The detail export must still contain every matching responsibility.
+        db.execute(
+            text("""
+            insert into fa_assignments(id,form_id,version,user_id,respondent,area_id,store,period,
+                info,responsibility)
+            select 'large'||n,'f',1,1,'Fiction',1,'Site'||n,'Large','{}','Site'||n
+              from generate_series(1,501) n
+        """)
+        )
+        grouped = load_workbook(BytesIO(results(export="xlsx", group="store", period="Large").body))
+        overview = dict(grouped["Overview"].values)
+        assert "First 500 groups" in overview["Group limit"]
+        assert len([k for k in overview if str(k).startswith("Site")]) == 500
+        assert len(list(grouped["Version 1"].values)) == 502
+
 
 def test_forms_preview_reports_wrap():
     doc, data = fixture()
