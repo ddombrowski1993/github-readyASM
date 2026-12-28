@@ -1,7 +1,5 @@
 """Bounded ASGI session waves with process and database observations."""
-import json
 import math
-import os
 import shutil
 import threading
 from collections import Counter, defaultdict
@@ -11,7 +9,9 @@ from time import perf_counter, sleep
 
 from sqlalchemy import event
 
-from .lab import checked, login, users
+from starlette.testclient import TestClient
+
+from .lab import ORIGIN, PASSWORD, users
 
 
 def percentile(values, fraction):
@@ -66,12 +66,19 @@ def wave(app, areas, sessions, rounds=6):
         nonlocal active, peak
         i,name = job
         begin = perf_counter()
-        client = login(app,name)
-        results.append(("login", (perf_counter()-begin)*1000,200))
+        client = TestClient(app,base_url=ORIGIN,headers={"Origin": ORIGIN})
+        try:
+            status = client.post("/api/login",json=dict(identifier=name,password=PASSWORD)).status_code
+        except Exception as exc:
+            status = type(exc).__name__
+        results.append(("login", (perf_counter()-begin)*1000,status))
+        if status != 200:
+            client.close()
+            return
         path = f"/api/workspaces/{ids[name]}/"
         for j in range(rounds):
             if stop.is_set():
-                return
+                break
             sleep(.1 + ((i*17+j*31)%55)/100)
             if name.startswith("asm"):
                 endpoint = ("dashboard","store-register?q=Trail","employee-register","store-register",
