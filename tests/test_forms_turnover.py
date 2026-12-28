@@ -1,4 +1,5 @@
 """Compare editable copies with the official turnover questionnaire without a database."""
+
 from copy import deepcopy
 import json
 
@@ -12,8 +13,10 @@ from test_turnover_api import COUNTS, HIDDEN, ORDER, complete, corporate
 from test_turnover_exports import CONDITIONS, complete as completed_workbook
 
 
-WALKTHROUGH = ("1 2 3 4 5 6 12 13 14 15 16 17 18 19 20 21 10 46 11 45 29 30 38 41 50 "
-               "7 8 9 31 48 32 33 34 35 36 37 49 22 23 24 25 26 28 47 27 39 43").split()
+WALKTHROUGH = (
+    "1 2 3 4 5 6 12 13 14 15 16 17 18 19 20 21 10 46 11 45 29 30 38 41 50 "
+    "7 8 9 31 48 32 33 34 35 36 37 49 22 23 24 25 26 28 47 27 39 43"
+).split()
 
 
 def questions(doc):

@@ -1,71 +1,343 @@
-.fa{--fa-bg:var(--base);--fa-card:var(--surface);--fa-text:var(--ink);--fa-muted:var(--muted);--fa-line:color-mix(in srgb,var(--muted) 24%,var(--surface));--fa-accent:var(--mint-text);--fa-soft:var(--mint-bg);color:var(--fa-text);max-width:1260px;margin:0 auto;width:100%;line-height:1.45;min-width:0;container-type:inline-size;overflow-wrap:anywhere}
-.fa [hidden]{display:none!important}
-.fa-alone{padding:clamp(12px,3vw,36px)}
-.fa-alone>.fa-stack{max-width:820px;margin:auto}
-.fa :where(button,input,textarea,select){font:inherit;min-width:0;max-width:100%;border:1px solid var(--fa-line);border-radius:10px;background:var(--fa-card);color:inherit;min-height:40px;padding:9px 12px}
-.fa :where(input:not([type=checkbox],[type=radio]),textarea,select){width:100%}
-.fa :where(input[type=checkbox],input[type=radio]){width:18px;height:18px;min-height:0;accent-color:var(--primary)}
-.fa :where(button),.fa-options summary{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;cursor:pointer;padding:8px 14px;transition:background .14s,border-color .14s}
-.fa svg{flex-shrink:0}
-.fa :where(button:enabled:hover){background:var(--hover);border-color:var(--fa-accent)}
-.fa button.primary{color:white;background:var(--primary);border-color:var(--primary)}
-.fa button.primary:hover{background:var(--primary-hover)}
-.fa :where(button[aria-pressed=true]){background:var(--fa-soft);color:var(--fa-accent);border-color:transparent}
-.fa h1{font-size:clamp(24px,3vw,33px);letter-spacing:-.035em;line-height:1.2}
-.fa h3{font-size:16px}
-.fa small,.fa-status{font-size:13px;color:var(--fa-muted)}
-.fa a{color:var(--fa-accent)}
-.fa :where([role=alert]){color:var(--red-text);padding:12px;background:var(--red-bg);border-radius:10px}
-.fa-stack,.fa-list{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.fa-box,.fa-item,.fa button.fa-choice{padding:20px;background:var(--fa-card);border:1px solid var(--fa-line);border-radius:16px;box-shadow:0 3px 10px #16335406}
-.fa-row,.fa-tabs,.fa-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
-.fa-between{justify-content:space-between}
-.fa-tabs{gap:4px;padding:4px;border-radius:13px;background:var(--track);width:fit-content;max-width:100%}
-.fa-tabs button{background:none;color:var(--fa-muted);border-color:transparent}
-.fa-tabs button[aria-pressed=true]{background:var(--fa-card);color:var(--fa-text);box-shadow:0 2px 5px #11243b13}
-.fa-search{position:relative;min-width:0}
-.fa-search svg{position:absolute;left:12px;top:13px;color:var(--fa-muted)}
-.fa-search input{padding-left:36px}
-.fa .fa-tools select{width:auto}
-.fa-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:14px}
-.fa-item,.fa button.fa-choice{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:14px;justify-content:flex-start}
-.fa button.fa-choice{gap:9px}
-.fa button.fa-choice:hover{border-color:var(--fa-accent);box-shadow:var(--shadow)}
-.fa-choice strong{font-size:16px;letter-spacing:-.015em}
-.fa-choice small{font-weight:400}
-.fa-title{flex:1}
-.fa-icon{width:43px;height:43px;display:grid;place-items:center;background:var(--blue-bg);color:var(--blue-text);border-radius:13px}
-.fa-i2,.fa-i3{background:var(--mint-bg);color:var(--mint-text)}
-.fa-i4,.fa-i5{background:var(--violet-bg);color:var(--violet-text)}
-.fa-pill{font-weight:600;font-size:12px;text-transform:capitalize;background:var(--track);padding:4px 10px;border-radius:20px}
-.fa-pill[data-active=true],.fa button.fa-attention{background:var(--fa-soft);color:var(--fa-accent)}
-.fa-empty,.fa-confirm{text-align:center;justify-items:center;padding:26px 20px;display:grid;gap:10px}
-.fa-empty svg,.fa-confirm svg{color:var(--fa-accent)}
-.fa-confirm{max-width:480px;margin:4vh auto;gap:18px}
-.fa-confirm strong{font-size:22px}
-.fa-confirm label{width:100%;text-align:left}
-.fa-options[open]{width:100%}
-.fa-device{width:100%;margin:0 auto}
-.fa-list{gap:8px}
-@container (min-width:670px){.fa-list>:is(.fa-choice,.fa-item){flex-direction:row;align-items:center}}
-@container (max-width:600px){
-.fa-stack{gap:13px}
-.fa-tabs{width:100%}
-.fa-tabs button{flex:1 0 26%;font-size:13px;padding:7px 6px}
-.fa-box,.fa-item,.fa button.fa-choice{padding:14px}
-.fa :where(button){min-height:44px;padding:8px 11px}
-.fa :where(input,textarea,select){font-size:16px}
-.fa-search{flex:1;flex-basis:150px}
-.fa-tools{flex:1}
-.fa-item .fa-row{gap:6px}
-.fa .fa-tools select{max-width:145px}
+.fa {
+  --fa-bg: var(--base);
+  --fa-card: var(--surface);
+  --fa-text: var(--ink);
+  --fa-muted: var(--muted);
+  --fa-line: color-mix(in srgb, var(--muted) 24%, var(--surface));
+  --fa-accent: var(--mint-text);
+  --fa-soft: var(--mint-bg);
+  color: var(--fa-text);
+  max-width: 1260px;
+  margin: 0 auto;
+  width: 100%;
+  line-height: 1.45;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
 }
-@container (min-width:670px){
-.fa-single{grid-template-columns:minmax(0,1fr)}
-.fa-single>.fa-item{display:grid;grid-template-columns:auto minmax(150px,1fr) auto;align-items:center}
-.fa-single>.fa-item>.fa-row:last-child{justify-content:flex-end}
+.fa [hidden] {
+  display: none !important;
 }
-.fa :where(button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible){outline:3px solid var(--blue-text);outline-offset:2px}
-.fa summary{cursor:pointer;font-weight:600}
-.fa-trap{position:absolute;height:1px;width:1px;clip-path:inset(100%);overflow:hidden}
-.fa-review{padding:14px 0;border-bottom:1px solid var(--fa-line)}
+.fa-alone {
+  padding: clamp(12px, 3vw, 36px);
+}
+.fa-alone > .fa-stack {
+  max-width: 820px;
+  margin: auto;
+}
+.fa :where(button, input, textarea, select) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--fa-line);
+  border-radius: 10px;
+  background: var(--fa-card);
+  color: inherit;
+  min-height: 40px;
+  padding: 9px 12px;
+}
+.fa :where(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  width: 100%;
+}
+.fa :where(input[type='checkbox'], input[type='radio']) {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  accent-color: var(--primary);
+}
+.fa :where(button),
+.fa-options summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 8px 14px;
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+.fa svg {
+  flex-shrink: 0;
+}
+.fa :where(button:enabled:hover) {
+  background: var(--hover);
+  border-color: var(--fa-accent);
+}
+.fa button.primary {
+  color: white;
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.fa button.primary:hover {
+  background: var(--primary-hover);
+}
+.fa :where(button[aria-pressed='true']) {
+  background: var(--fa-soft);
+  color: var(--fa-accent);
+  border-color: transparent;
+}
+.fa h1 {
+  font-size: clamp(24px, 3vw, 33px);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.fa h3 {
+  font-size: 16px;
+}
+.fa small,
+.fa-status {
+  font-size: 13px;
+  color: var(--fa-muted);
+}
+.fa a {
+  color: var(--fa-accent);
+}
+.fa :where([role='alert']) {
+  color: var(--red-text);
+  padding: 12px;
+  background: var(--red-bg);
+  border-radius: 10px;
+}
+.fa-stack,
+.fa-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.fa-box,
+.fa-item,
+.fa button.fa-choice {
+  padding: 20px;
+  background: var(--fa-card);
+  border: 1px solid var(--fa-line);
+  border-radius: 16px;
+  box-shadow: 0 3px 10px #16335406;
+}
+.fa-row,
+.fa-tabs,
+.fa-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.fa-between {
+  justify-content: space-between;
+}
+.fa-tabs {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--track);
+  width: fit-content;
+  max-width: 100%;
+}
+.fa-tabs button {
+  background: none;
+  color: var(--fa-muted);
+  border-color: transparent;
+}
+.fa-tabs button[aria-pressed='true'] {
+  background: var(--fa-card);
+  color: var(--fa-text);
+  box-shadow: 0 2px 5px #11243b13;
+}
+.fa-search {
+  position: relative;
+  min-width: 0;
+}
+.fa-search svg {
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  color: var(--fa-muted);
+}
+.fa-search input {
+  padding-left: 36px;
+}
+.fa .fa-tools select {
+  width: auto;
+}
+.fa-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr));
+  gap: 14px;
+}
+.fa-item,
+.fa button.fa-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 14px;
+  justify-content: flex-start;
+}
+.fa button.fa-choice {
+  gap: 9px;
+}
+.fa button.fa-choice:hover {
+  border-color: var(--fa-accent);
+  box-shadow: var(--shadow);
+}
+.fa-choice strong {
+  font-size: 16px;
+  letter-spacing: -0.015em;
+}
+.fa-choice small {
+  font-weight: 400;
+}
+.fa-title {
+  flex: 1;
+}
+.fa-icon {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  background: var(--blue-bg);
+  color: var(--blue-text);
+  border-radius: 13px;
+}
+.fa-i2,
+.fa-i3 {
+  background: var(--mint-bg);
+  color: var(--mint-text);
+}
+.fa-i4,
+.fa-i5 {
+  background: var(--violet-bg);
+  color: var(--violet-text);
+}
+.fa-pill {
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: capitalize;
+  background: var(--track);
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+.fa-pill[data-active='true'],
+.fa button.fa-attention {
+  background: var(--fa-soft);
+  color: var(--fa-accent);
+}
+.fa-empty,
+.fa-confirm {
+  text-align: center;
+  justify-items: center;
+  padding: 26px 20px;
+  display: grid;
+  gap: 10px;
+}
+.fa-empty svg,
+.fa-confirm svg {
+  color: var(--fa-accent);
+}
+.fa-confirm {
+  max-width: 480px;
+  margin: 4vh auto;
+  gap: 18px;
+}
+.fa-confirm strong {
+  font-size: 22px;
+}
+.fa-confirm label {
+  width: 100%;
+  text-align: left;
+}
+.fa-options[open] {
+  width: 100%;
+}
+.fa-device {
+  width: 100%;
+  margin: 0 auto;
+}
+.fa-list {
+  gap: 8px;
+}
+@container (min-width:670px) {
+  .fa-list > :is(.fa-choice, .fa-item) {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+@container (max-width:600px) {
+  .fa-stack {
+    gap: 13px;
+  }
+  .fa-tabs {
+    width: 100%;
+  }
+  .fa-tabs button {
+    flex: 1 0 26%;
+    font-size: 13px;
+    padding: 7px 6px;
+  }
+  .fa-box,
+  .fa-item,
+  .fa button.fa-choice {
+    padding: 14px;
+  }
+  .fa :where(button) {
+    min-height: 44px;
+    padding: 8px 11px;
+  }
+  .fa :where(input, textarea, select) {
+    font-size: 16px;
+  }
+  .fa-search {
+    flex: 1;
+    flex-basis: 150px;
+  }
+  .fa-tools {
+    flex: 1;
+  }
+  .fa-item .fa-row {
+    gap: 6px;
+  }
+  .fa .fa-tools select {
+    max-width: 145px;
+  }
+}
+@container (min-width:670px) {
+  .fa-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fa-single > .fa-item {
+    display: grid;
+    grid-template-columns: auto minmax(150px, 1fr) auto;
+    align-items: center;
+  }
+  .fa-single > .fa-item > .fa-row:last-child {
+    justify-content: flex-end;
+  }
+}
+.fa
+  :where(
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible
+  ) {
+  outline: 3px solid var(--blue-text);
+  outline-offset: 2px;
+}
+.fa summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fa-trap {
+  position: absolute;
+  height: 1px;
+  width: 1px;
+  clip-path: inset(100%);
+  overflow: hidden;
+}
+.fa-review {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--fa-line);
+}

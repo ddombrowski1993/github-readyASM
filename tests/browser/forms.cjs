@@ -1,31 +1,40 @@
-const {chromium,webkit}=require('playwright')
-const assert=require('node:assert/strict')
-const root='http://127.0.0.1:'+Number(process.argv[2])
-const errors=[]
-const web=process.env.FORMS_WEBKIT==='1'
+const { chromium, webkit } = require('playwright')
+const assert = require('node:assert/strict')
+const root = 'http://127.0.0.1:' + Number(process.argv[2])
+const errors = []
+const web = process.env.FORMS_WEBKIT === '1'
 let p
-async function run(browser){
-  p=await (await browser.newContext({viewport:{width:1440,height:930},hasTouch:true})).newPage()
+async function run(browser) {
+  p = await (await browser.newContext({ viewport: { width: 1440, height: 930 }, hasTouch: true })).newPage()
   p.setDefaultTimeout(25000)
-  p.on('dialog',d=>d.accept())
-  p.on('pageerror',e=>{console.log(e.message);errors.push(e.message)})
-  p.on('response',r=>{if(r.status()>=400&&r.url().includes('/forms/'))console.log('forms',r.url().split('/').at(-1),r.status())})
-  await p.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
-  const button=(name,scope=p)=>scope.getByRole('button',{name,exact:true}).first()
-  const click=async(name,scope=p)=>{await button(name,scope).click()}
-  const label=name=>p.getByLabel(name,{exact:true})
-  async function viewport(width,height=844,dark=false){
-    await p.setViewportSize({width,height})
-    await p.evaluate(d=>document.documentElement.dataset.theme=d?'dark':'light',dark)
+  p.on('dialog', (d) => d.accept())
+  p.on('pageerror', (e) => {
+    console.log(e.message)
+    errors.push(e.message)
+  })
+  p.on('response', (r) => {
+    if (r.status() >= 400 && r.url().includes('/forms/'))
+      console.log('forms', r.url().split('/').at(-1), r.status())
+  })
+  await p.route('**/*', (r) => (new URL(r.request().url()).origin === root ? r.continue() : r.abort()))
+  const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).first()
+  const click = async (name, scope = p) => {
+    await button(name, scope).click()
   }
-  async function shot(name){
+  const label = (name) => p.getByLabel(name, { exact: true })
+  async function viewport(width, height = 844, dark = false) {
+    await p.setViewportSize({ width, height })
+    await p.evaluate((d) => (document.documentElement.dataset.theme = d ? 'dark' : 'light'), dark)
+  }
+  async function shot(name) {
     await p.waitForTimeout(320)
-    const dims=await p.evaluate(()=>[innerWidth,document.documentElement.scrollWidth])
-    console.log(name,dims)
-    if(process.env.FORMS_SHOTS)await p.screenshot({path:process.env.FORMS_SHOTS+'/'+(web?'webkit-':'')+name+'.png'})
-    assert.equal(dims[0],dims[1],name)
+    const dims = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth])
+    console.log(name, dims)
+    if (process.env.FORMS_SHOTS)
+      await p.screenshot({ path: process.env.FORMS_SHOTS + '/' + (web ? 'webkit-' : '') + name + '.png' })
+    assert.equal(dims[0], dims[1], name)
   }
-  const top=()=>p.evaluate(()=>scrollTo(0,0))
+  const top = () => p.evaluate(() => scrollTo(0, 0))
   await p.goto(root)
   await p.locator('[name=identifier]').fill('member')
   await p.locator('[name=password]').fill('test-password')
@@ -38,28 +47,32 @@ async function run(browser){
   await shot('workspace')
   await button('Templates').focus()
   await p.keyboard.press('Enter')
-  await p.getByText('Landscaping Property Assessment',{exact:true}).first().waitFor()
+  await p.getByText('Landscaping Property Assessment', { exact: true }).first().waitFor()
   await viewport(375)
   await shot('templates-mobile')
-  await viewport(1440,930)
+  await viewport(1440, 930)
   await click('Templates')
-  await p.getByText('Landscaping Property Assessment',{exact:true}).first().waitFor()
+  await p.getByText('Landscaping Property Assessment', { exact: true }).first().waitFor()
   await shot('templates')
-  await p.locator('.fa-choice').filter({hasText:'Landscaping Property Assessment'}).first().click()
+  await p.locator('.fa-choice').filter({ hasText: 'Landscaping Property Assessment' }).first().click()
   await label('Form title').waitFor()
   await shot('builder')
   await click('Tree')
   await p.locator('.fb-tree').waitFor()
-  const center=selector=>p.locator(selector).first().evaluate(e=>e.scrollIntoView({block:'center'}))
+  const center = (selector) =>
+    p
+      .locator(selector)
+      .first()
+      .evaluate((e) => e.scrollIntoView({ block: 'center' }))
   await center('.fb-linked')
   await shot('tree')
-  await viewport(320,760,true)
+  await viewport(320, 760, true)
   await center('.fb-linked')
   await shot('tree-320')
   await click('List')
   await click('Forms')
   await click('Create New')
-  await p.locator('.fa-choice').filter({hasText:'Blank Form'}).click()
+  await p.locator('.fa-choice').filter({ hasText: 'Blank Form' }).click()
   await label('Form title').fill('Team visit feedback')
   await label('Question text').fill('Was the visit on schedule?')
   await label('Question type').selectOption('yesno')
@@ -67,9 +80,13 @@ async function run(browser){
   await label('Question text').fill('What delayed the visit?')
   await label('Question type').selectOption('text')
   await shot('nested')
-  await viewport(1280,830)
+  await viewport(1280, 830)
   await shot('editor')
-  for(const q of ['Was equipment available?', 'Were instructions clear?', 'Did the visit meet expectations?']){
+  for (const q of [
+    'Was equipment available?',
+    'Were instructions clear?',
+    'Did the visit meet expectations?',
+  ]) {
     await click('Add Question')
     await label('Question text').fill(q)
     await label('Question type').selectOption('yesno')
@@ -90,7 +107,7 @@ async function run(browser){
   await button('Apply permissions to 0').scrollIntoViewIfNeeded()
   await shot('permissions')
   await click('Assign')
-  await p.locator('.fd-check').filter({hasText:'member Sample'}).first().click()
+  await p.locator('.fd-check').filter({ hasText: 'member Sample' }).first().click()
   await click('Preview assignments')
   await button('Issue assignments').waitFor()
   await center('.fd-preview')
@@ -100,12 +117,12 @@ async function run(browser){
   await click('Responsibilities')
   await click('View assignments')
   await click('Assignment link')
-  const assignedLink=await label('Assignment address').inputValue()
-  const direct=await p.context().newPage()
-  await direct.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
+  const assignedLink = await label('Assignment address').inputValue()
+  const direct = await p.context().newPage()
+  await direct.route('**/*', (r) => (new URL(r.request().url()).origin === root ? r.continue() : r.abort()))
   await direct.goto(assignedLink)
-  await direct.getByText('Was the visit on schedule?',{exact:false}).first().waitFor()
-  assert.equal(await direct.locator('.sidebar,.topbar').count(),0)
+  await direct.getByText('Was the visit on schedule?', { exact: false }).first().waitFor()
+  assert.equal(await direct.locator('.sidebar,.topbar').count(), 0)
   await direct.close()
   await click('Forms')
   await click('Assigned to Me')
@@ -113,33 +130,40 @@ async function run(browser){
   await viewport(390)
   await click('No')
   await p.getByPlaceholder('Your answer').fill('Training delivery')
-  await p.locator('.fa-status').filter({hasText:'Saved'}).waitFor()
+  await p.locator('.fa-status').filter({ hasText: 'Saved' }).waitFor()
   await shot('respond')
   await p.context().setOffline(true)
   await p.getByPlaceholder('Your answer').fill('Updated delivery')
-  await p.locator('.fa-status').filter({hasText:'Waiting'}).waitFor()
+  await p.locator('.fa-status').filter({ hasText: 'Waiting' }).waitFor()
   await shot('offline')
   await p.context().setOffline(false)
-  await p.locator('.fa-status').filter({hasText:'Saved'}).waitFor()
+  await p.locator('.fa-status').filter({ hasText: 'Saved' }).waitFor()
   await click('Save and exit')
   await click('Resume draft')
-  assert.equal(await p.getByPlaceholder('Your answer').inputValue(),'Updated delivery')
-  for(let n=1;n<4;n++)await p.getByRole('button',{name:'Yes',exact:true}).nth(n).click()
+  assert.equal(await p.getByPlaceholder('Your answer').inputValue(), 'Updated delivery')
+  for (let n = 1; n < 4; n++) await p.getByRole('button', { name: 'Yes', exact: true }).nth(n).click()
   await click('Review answers')
-  let lost=true
-  await p.route('**/api/forms/submit',async r=>{
-    const result=await r.fetch()
-    if(lost){lost=false;await r.abort()}else await r.fulfill({response:result})
+  let lost = true
+  await p.route('**/api/forms/submit', async (r) => {
+    const result = await r.fetch()
+    if (lost) {
+      lost = false
+      await r.abort()
+    } else await r.fulfill({ response: result })
   })
   await click('Submit')
   await p.locator('.fa [role=alert]').first().waitFor()
   await click('Submit')
-  await p.getByText('Response submitted',{exact:true}).waitFor()
+  await p.getByText('Response submitted', { exact: true }).waitFor()
   await click('Return to forms')
   await click('My Forms')
-  await p.locator('.fa-item').filter({hasText:'Team visit feedback'}).getByText('1 response',{exact:false}).waitFor()
-  await viewport(1440,930)
-  await click('Results',p.locator('.fa-item').filter({hasText:'Service readiness'}))
+  await p
+    .locator('.fa-item')
+    .filter({ hasText: 'Team visit feedback' })
+    .getByText('1 response', { exact: false })
+    .waitFor()
+  await viewport(1440, 930)
+  await click('Results', p.locator('.fa-item').filter({ hasText: 'Service readiness' }))
   await p.locator('.far-stats').waitFor()
   await shot('analytics')
   await click('Map')
@@ -155,75 +179,110 @@ async function run(browser){
 
   // Follow a chart into a single assigned inspection and then reverse the filter.
   await click('Forms')
-  await click('Results',p.locator('.fa-item').filter({hasText:'Rooftop inspection'}))
-  const report=p.locator('.far')
-  const failed=report.locator('.far-bar').filter({hasText:'Fail'})
-  const status=report.getByLabel('Response status')
+  await click('Results', p.locator('.fa-item').filter({ hasText: 'Rooftop inspection' }))
+  const report = p.locator('.far')
+  const failed = report.locator('.far-bar').filter({ hasText: 'Fail' })
+  const status = report.getByLabel('Response status')
   await failed.waitFor()
   await status.selectOption('review')
-  await report.locator('.far-bar').filter({hasText:'Pass'}).locator('b').filter({hasText:/^0$/}).waitFor()
+  await report
+    .locator('.far-bar')
+    .filter({ hasText: 'Pass' })
+    .locator('b')
+    .filter({ hasText: /^0$/ })
+    .waitFor()
   await failed.click()
-  await report.getByText('Is the grille secure? · Fail',{exact:true}).waitFor()
-  const store=report.locator('.far-row').filter({hasText:'Store 101'})
+  await report.getByText('Is the grille secure? · Fail', { exact: true }).waitFor()
+  const store = report.locator('.far-row').filter({ hasText: 'Store 101' })
   await store.waitFor()
-  assert.equal(await report.locator('.far-row').count(),1)
-  assert.equal(await status.inputValue(),'review')
+  assert.equal(await report.locator('.far-row').count(), 1)
+  assert.equal(await status.inputValue(), 'review')
   await shot('drilldown')
-  await click('Back',report)
+  await click('Back', report)
   await failed.waitFor()
-  assert.equal(await status.inputValue(),'review')
+  assert.equal(await status.inputValue(), 'review')
   await status.selectOption('')
-  await report.locator('.far-bar').filter({hasText:'Pass'}).locator('b').filter({hasText:/^1$/}).waitFor()
+  await report
+    .locator('.far-bar')
+    .filter({ hasText: 'Pass' })
+    .locator('b')
+    .filter({ hasText: /^1$/ })
+    .waitFor()
   await failed.click()
   await store.click()
 
   // Opening the form or closing it again must not issue a task.
-  await report.getByText('Suggested action · Inspect the loose grille',{exact:true}).waitFor()
-  const handoff=report.getByText('Create a linked Follow-Up',{exact:true})
+  await report.getByText('Suggested action · Inspect the loose grille', { exact: true }).waitFor()
+  const handoff = report.getByText('Create a linked Follow-Up', { exact: true })
   await handoff.click()
-  const title=report.getByLabel('Follow-up title',{exact:true})
-  assert.equal(await title.inputValue(),'Review store 101 inspection')
+  const title = report.getByLabel('Follow-up title', { exact: true })
+  assert.equal(await title.inputValue(), 'Review store 101 inspection')
   await handoff.click()
-  await click('Results',report)
+  await click('Results', report)
   await store.click()
   await handoff.click()
   await title.fill('Secure rooftop grille')
-  await report.getByRole('combobox',{name:'Priority',exact:true}).selectOption('High')
-  await report.getByLabel('Task description',{exact:true}).fill('Check the retaining clips.')
+  await report.getByRole('combobox', { name: 'Priority', exact: true }).selectOption('High')
+  await report.getByLabel('Task description', { exact: true }).fill('Check the retaining clips.')
   await center('.far details[open]')
   await shot('followup')
-  await click('Create Follow-Up for store 101',report)
-  const receipt=report.getByRole('status').filter({hasText:'Secure rooftop grille'})
+  await click('Create Follow-Up for store 101', report)
+  const receipt = report.getByRole('status').filter({ hasText: 'Secure rooftop grille' })
   await receipt.waitFor()
-  const linked=await receipt.innerText()
-  assert.match(linked,/Open · Store 101/)
-  await click('Results',report)
+  const linked = await receipt.innerText()
+  assert.match(linked, /Open · Store 101/)
+  await click('Results', report)
   await store.click()
   await receipt.waitFor()
-  assert.equal(await receipt.innerText(),linked)
-  assert.equal(await handoff.count(),0)
-  p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
-  p.on('pageerror',e=>errors.push(e.message))
-  await p.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
-  const requests=[]
-  p.on('request',r=>{if(r.url().includes('/api/')) requests.push(new URL(r.url()).pathname)})
-  await p.goto(root+'/#collect='+process.env.FORMS_FIXTURE_LINK)
+  assert.equal(await receipt.innerText(), linked)
+  assert.equal(await handoff.count(), 0)
+  p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.route('**/*', (r) => (new URL(r.request().url()).origin === root ? r.continue() : r.abort()))
+  const requests = []
+  p.on('request', (r) => {
+    if (r.url().includes('/api/')) requests.push(new URL(r.url()).pathname)
+  })
+  await p.goto(root + '/#collect=' + process.env.FORMS_FIXTURE_LINK)
 
   await button('Yes').waitFor()
-  assert.equal(await p.locator('.sidebar,.topbar').count(),0)
+  assert.equal(await p.locator('.sidebar,.topbar').count(), 0)
   await click('Yes')
-  for(const [w,h,d] of [[320,710,true],[375,812],[390,844],[430,932,true],[768,1024],[844,390],[1366,768]]) {
-    await viewport(w,h,d);await shot('guest-'+w)
+  for (const [w, h, d] of [
+    [320, 710, true],
+    [375, 812],
+    [390, 844],
+    [430, 932, true],
+    [768, 1024],
+    [844, 390],
+    [1366, 768],
+  ]) {
+    await viewport(w, h, d)
+    await shot('guest-' + w)
   }
   await viewport(390)
   await click('Review answers')
   await click('Submit')
   await p.getByText(/100%.*Passed/).waitFor()
   await shot('quiz')
-  assert.ok(requests.every(path=>['/api/forms/start','/api/forms/save','/api/forms/submit'].includes(path)))
-  assert.deepEqual(errors,[])
+  assert.ok(
+    requests.every((path) => ['/api/forms/start', '/api/forms/save', '/api/forms/submit'].includes(path)),
+  )
+  assert.deepEqual(errors, [])
 }
-;(async()=>{
-  const browser=web?await webkit.launch({executablePath:webkit.executablePath()}):await chromium.launch({args:['--no-sandbox']})
-  try{await run(browser)}catch(e){console.log((await p.locator('body').innerText()).slice(-700));throw e}finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1})
+;(async () => {
+  const browser = web
+    ? await webkit.launch({ executablePath: webkit.executablePath() })
+    : await chromium.launch({ args: ['--no-sandbox'] })
+  try {
+    await run(browser)
+  } catch (e) {
+    console.log((await p.locator('body').innerText()).slice(-700))
+    throw e
+  } finally {
+    await browser.close()
+  }
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

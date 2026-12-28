@@ -1,17 +1,82 @@
-.fa .fd{overflow-wrap:anywhere;min-width:0}
-.fa .fd *{min-width:0}
-.fa .fd fieldset{border:none;margin:0;padding:0}
-.fa .fd :is(label,small){display:grid;gap:5px}
-.fa .fd h3{font-size:18px}
-.fa .fd :is(label,summary){font-weight:600}
-.fa .fd small{font-size:13px;font-weight:450;color:var(--fa-muted)}
-.fa .fd summary{cursor:pointer;padding-block:10px}
-.fa .fd-stack,.fa .fd-grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-.fa .fd-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
-.fa .fd-scroll{max-height:270px;overflow-y:auto;padding:4px}
-.fa .fd-grow{flex:1 1 175px}
-.fa .fd .fd-check{display:flex;gap:9px;align-items:center;cursor:pointer;padding:9px 12px;background:var(--fa-bg);border:1px solid transparent;border-radius:10px;min-height:46px}
-.fa .fd input[type=checkbox]{flex:none;width:19px;height:19px;min-height:0;accent-color:var(--primary);margin:0}
-.fa .fd button[aria-pressed=true],.fa .fd .fd-check:has(:checked){background:var(--fa-soft);color:var(--fa-accent);border-color:var(--fa-accent)}
-.fa .fd-preview{padding:16px;border-radius:12px;background:var(--fa-soft)}
-.fa .fd [role=alert]{color:var(--red-text)}
+.fa .fd {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.fa .fd * {
+  min-width: 0;
+}
+.fa .fd fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+.fa .fd :is(label, small) {
+  display: grid;
+  gap: 5px;
+}
+.fa .fd h3 {
+  font-size: 18px;
+}
+.fa .fd :is(label, summary) {
+  font-weight: 600;
+}
+.fa .fd small {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--fa-muted);
+}
+.fa .fd summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.fa .fd-stack,
+.fa .fd-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.fa .fd-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+.fa .fd-scroll {
+  max-height: 270px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.fa .fd-grow {
+  flex: 1 1 175px;
+}
+.fa .fd .fd-check {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  cursor: pointer;
+  padding: 9px 12px;
+  background: var(--fa-bg);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  min-height: 46px;
+}
+.fa .fd input[type='checkbox'] {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  accent-color: var(--primary);
+  margin: 0;
+}
+.fa .fd button[aria-pressed='true'],
+.fa .fd .fd-check:has(:checked) {
+  background: var(--fa-soft);
+  color: var(--fa-accent);
+  border-color: var(--fa-accent);
+}
+.fa .fd-preview {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--fa-soft);
+}
+.fa .fd [role='alert'] {
+  color: var(--red-text);
+}
