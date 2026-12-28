@@ -781,13 +781,19 @@ def inspect_settings_restore(request, slug, schema, payload, confirmation, actor
                 raise ApiError(409, "The workbook or destination changed. Preview it again before restoring.")
             if not preview["Ready"].all():
                 raise ApiError(400, "Correct the flagged workbook sheets before restoring.")
+            from src.asm_ownership import inspect_group, ensure_inventory
+            from src.asm_transfers import guard_inventory
+            before = inspect_group(session, True) if "stores" in names else None
             with track_workbook_merge(session, affected - {"audit_log"}) as changes:
                 summary = merge_workspace_backup(session.connection(), BytesIO(payload), schema, names)
                 completed = auto_complete_schedule_items(session, date.today()) if "schedule_items" in tables else 0
+            if before:
+                guard_inventory(session)
+                ensure_inventory(session,before)
             session.add(AuditLog(action_type="workspace restore imported", table_name="settings",
                                  description=f"Restored {len(summary)} workbook sheets by {current['username']}; {completed} stops auto-completed."))
             session.commit()
-    except AttachmentConflict as error:
+    except (AttachmentConflict, territories.TerritoryConflict) as error:
         raise ApiError(409, str(error)) from None
     except (IntegrityError, DataError):
         raise ApiError(409, "The workbook conflicts with workspace records. The merge was rolled back.") from None
@@ -926,6 +932,22 @@ def store_types_upload(request, context, filename, content):
         raise ApiError(400, str(error)) from None
 
 
+def ownership_review(request, session, actor, mapped, fingerprint, lock=False):
+    from src.asm_ownership import workbook
+    own = str(actor["id"]) == request.path_params["workspace"]
+    try:
+        eligible, summary = workbook(session, mapped, own and request.state.modules[modules.MAPS], lock)
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    if summary:
+        # Recheck the eligible rows on apply. A request can become pending
+        # without changing eligibility, but a new owner requires another scan.
+        identity = [fingerprint, request.path_params["workspace"], list(eligible["store_number"]),
+                    summary["existing"], summary["unclaimed"]]
+        fingerprint = sha256(json.dumps(identity).encode()).hexdigest()
+    return eligible, summary, fingerprint
+
+
 def preview_store_upload(request, context, filename, content, kind):
     actor, slug, schema = context
     from src.store_import_mapping import inspect_workbook
@@ -940,9 +962,7 @@ def preview_store_upload(request, context, filename, content, kind):
         raise ApiError(400, str(error)) from None
     fingerprint = sha256(content + json.dumps([kind, filename, preview["sheet"], preview["mapping"]], sort_keys=True).encode()).hexdigest()
     if request.path_params.get("action") == "apply":
-        if params.get("fingerprint") != fingerprint:
-            raise ApiError(409, "Review the current workbook and mapping before importing.")
-        return commit_store_import(request, context, mapped, kind)
+        return commit_store_import(request, context, mapped, kind, fingerprint)
     preview["fingerprint"] = fingerprint
     if kind == "stores" and params.get("format") in (None, "replacement"):
         from src.react_stores import replacement_preview
@@ -950,7 +970,11 @@ def preview_store_upload(request, context, filename, content, kind):
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             actor = confirm_workspace_access(request, session, actor, slug)
             preview["active_stores"] = session.scalar(text("select count(*) from stores where active"))
-            preview["replacement"] = replacement_preview(session, schema, mapped, full=full)
+            eligible, ownership, preview["fingerprint"] = ownership_review(request,session,actor,mapped,fingerprint)
+            if ownership:
+                preview["ownership"] = ownership
+            preview["replacement"] = replacement_preview(session, schema,
+                mapped if ownership and ownership["conflicts"] else eligible, full=full)
         if full:
             import pandas as pd
             impact = preview["replacement"]
@@ -990,7 +1014,7 @@ def workbook_result(request, kind="stores"):
         return JSONResponse({"receipt": prior})
 
 
-def commit_store_import(request, context, mapped, kind):
+def commit_store_import(request, context, mapped, kind, fingerprint):
     actor, slug, schema = context
     from src.react_employees import import_employee_workbook
     from src.react_stores import import_workbook
@@ -1006,6 +1030,12 @@ def commit_store_import(request, context, mapped, kind):
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             actor = confirm_workspace_access(request, session, actor, slug)
+            if kind == "stores":
+                mapped, ownership, fingerprint = ownership_review(request, session, actor, mapped, fingerprint, True)
+                if ownership and ownership["conflicts"] and (replace or not any(mapped["store_number"])):
+                    raise ApiError(409,"Review ownership conflicts before replacing the list or importing these stores.")
+            if params.get("fingerprint") != fingerprint:
+                raise ApiError(409, "Review the current workbook, mapping and ownership before importing.")
             key = None
             if "X-Import-Attempt" in request.headers:
                 key, prior = import_receipt(request, session, actor, kind)
@@ -1019,6 +1049,9 @@ def commit_store_import(request, context, mapped, kind):
                                          replacement_version=params.get("replacement_version"),
                                          clear_blanks=params.get("confirm_clear_blanks") == "true",
                                          create_employees=params.get("create_employees", "true") == "true")
+                if ownership:
+                    result["ownership"] = ownership
+                    result["skipped"] += ownership["blocked_rows"]
             if key:
                 from src.models import AuditLog
                 summary = {field: int(result[field]) for field in ("created", "updated", "skipped")}
@@ -1155,7 +1188,8 @@ def store_territory(request, payload=None):
                     session.commit()
                 return safe_json(result)
             if payload is None and view != "own":
-                result = (asm_transfers.directory(session, actor["id"]) if view == "transfers"
+                result = (asm_transfers.pending_counts(session, actor["id"]) if view == "counts"
+                          else asm_transfers.directory(session, actor["id"]) if view == "transfers"
                           else asm_transfers.inventory(session, actor, view))
                 return safe_json(result)
             result = workspace_territory(session, schema, actor, payload)
@@ -1297,6 +1331,7 @@ async def store_coordinate_lookup(request):
 
 def process_store_form(request, payload, locate=False):
     from src import react_stores
+    from src.asm_ownership import inspect_group, ensure_inventory, key
 
     actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -1304,9 +1339,23 @@ def process_store_form(request, payload, locate=False):
         try:
             if locate:
                 return JSONResponse(react_stores.lookup_coordinates(session, payload))
+            before = inspect_group(session, True)
+            if before and not request.path_params.get("record"):
+                from src.imports import clean_store_number
+                raw = payload.get("store_number")
+                number = key(clean_store_number(raw)) if isinstance(raw,str) and len(raw)<=80 else None
+                if number and (before.owners.get(number) or before.open.get(number)):
+                    raise territories.TerritoryConflict("Store already owned or reserved. Check ASM Ownership and Pending Transfers.")
+                inactive = before.local.get(number, [])
+                if inactive:
+                    previous = inactive[0]["store_number"]
+                    if len(inactive)>1 or clean_store_number(previous)!=previous:
+                        raise territories.TerritoryConflict("Review the existing inactive records before reactivating this number.")
+                    payload = dict(payload, store_number=previous)
             result = react_stores.save(session, payload, actor["email"] or actor["username"], request.path_params.get("record"))
             from src.asm_transfers import guard_inventory
             guard_inventory(session)
+            ensure_inventory(session, before)
             if result is None:
                 raise ApiError(404, "Store not found.")
             session.commit()
@@ -1361,6 +1410,7 @@ def confirm_connection_access(request, connection, actor, slug=None):
 
 def workspace_undo(request, payload=None):
     from src.react_undo import latest
+    from src.asm_ownership import inspect_group, ensure_inventory
 
     actor, slug, schema = workspace_context(request)
     if payload is not None and payload.get("confirmation") != "UNDO":
@@ -1387,6 +1437,7 @@ def workspace_undo(request, payload=None):
                 if section not in ("assignments", "orders", "events") or (section != "assignments" and status):
                     raise ApiError(400, "Choose a valid recovery section.")
                 comparison = (section, request.query_params["comparison"], *search_params(request), status)
+            before = inspect_group(session, True) if payload is not None else None
             result = latest(session, schema, actor, payload, slug=slug, export=export, comparison=comparison,
                             schedule=schedule)
             if export is not None:
@@ -1396,6 +1447,7 @@ def workspace_undo(request, payload=None):
             if payload is not None:
                 from src.asm_transfers import guard_inventory
                 guard_inventory(session)
+                ensure_inventory(session, before)
                 session.commit()
     except PermissionError as error:
         raise ApiError(403, str(error)) from None

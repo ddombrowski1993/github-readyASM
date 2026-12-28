@@ -1,0 +1,22 @@
+.asm-review,.asm-group,.asm-requests,.asm-card {display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.asm-review,.asm-card {border-radius:12px;background:var(--base);padding:14px;margin:10px 0}
+.asm-card {border-left:4px solid var(--primary);gap:6px}
+.asm-card.outgoing {border-left-color:var(--muted)}
+.asm-group {border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px}
+.asm-group legend {font-size:14px;font-weight:650;padding:0 6px}
+.asm-items,.asm-requests {overflow:auto;max-height:380px}
+.asm-review .checkbox-row,.asm-card .checkbox-row {display:flex;align-items:center;gap:9px;white-space:normal;min-height:38px;line-height:1.4}
+.asm-items .checkbox-row+.checkbox-row,.asm-items p+p {border-top:1px solid var(--line)}
+.asm-items .checkbox-row,.asm-items p {padding:6px 0;margin:0}
+.asm-review .checkbox-row input,.asm-card .checkbox-row input {width:18px;height:18px;flex-shrink:0}
+.asm-reason {display:grid;gap:4px;font-size:13px;color:var(--muted);min-width:0;flex:1 1 220px}
+.asm-reason input {min-width:0;width:100%;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px}
+.asm-review .button,.asm-card .button {min-height:42px;justify-self:start;white-space:normal}
+.asm-review .select-control,.asm-review select {min-width:0;max-width:100%}
+.asm-card p,.asm-review p {font-size:14px;line-height:1.48}
+@media(max-width:650px){
+ .asm-review .select-control {display:grid;flex:1 1 100%}
+ .asm-review,.asm-group {padding:10px}
+ .asm-review .button {width:100%}
+ .asm-card .checkbox-row,.asm-review .checkbox-row {min-height:44px}
+}

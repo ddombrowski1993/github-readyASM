@@ -71,6 +71,12 @@
           "text": "Choose **Import Stores** and select the file. The preview opens automatically. Check the sheet. Verify detected columns, mapping, duplicates and affected rows. Use fill missing for gaps. Open **Advanced import tools** only for saved mappings or list replacement. Overwrite, blank clearing and replacement have different consequences."
         },
         {
+          "text": "In an approved ASM group, check **ASM ownership review**. Imports skip stores owned elsewhere. Select stores under one current owner, preview and confirm your request. The owner must approve it. Resolve conflicts before replacing a list."
+        },
+        {
+          "text": "Use **Transfer Stores** to offer one or more of your active stores. Choose the receiving ASM and review assignments and open work. **Pending Transfers** separates incoming decisions from outgoing requests you can cancel. Open **Transfer history** for decisions and reversals. See lesson 41 for a walkthrough."
+        },
+        {
           "text": "For existing stores, choose **Import store types**. Drop an Excel or CSV file with Store Number and any of Restaurant, Truck Stop and Turnpike. Yes adds, No removes and blank keeps the current value. Review matches before applying. Add or edit a store to check any combination manually. In Areas & Maps, enable **Show store types** to see letter badges and filter by all checked types."
         },
         {

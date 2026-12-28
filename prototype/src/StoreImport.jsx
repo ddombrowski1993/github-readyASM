@@ -1,3 +1,4 @@
+import {ImportOwnership} from './AsmReview'
 import {SectionHint} from './ContextHelp'
 import {PreferenceOwner, preference, remember} from './preferences'
 import {useDraftGuard} from './draftGuard'
@@ -99,7 +100,7 @@ function RecoverLibrary({ base, busy, setBusy, onExpired, refresh, setMessage })
   </details>
 }
 
-export default function StoreImport({ workspace, onExpired, onClose, onImported, onStorage, employees = false }) {
+export default function StoreImport({ workspace, onExpired, onClose, onImported, onRequested, onStorage, employees = false }) {
   const record = employees ? 'employee' : 'store'
   const title = employees ? 'Employee' : 'Store'
   const base = 'workspaces/' + workspace + '/' + record + '-import'
@@ -340,6 +341,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
+  const ownership=preview?.ownership
+  const conflicts=!!ownership?.conflicts.length
+  const blocked=conflicts && (replace || !ownership.existing && !ownership.unclaimed)
   return <Panel title={title + ' workbook review'} help="Map the columns and review matched records first. Fill missing fields only preserves existing values. Use uploaded values when correcting a field such as a ZIP code. Review any proposed removals separately before confirming replacement. Preview leaves live records unchanged." action={<Button onClick={()=>{
     if(!file || result || receipt || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
   }} disabled={busy}>Close workbook review</Button>}>
@@ -381,12 +385,14 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     {error && <p role="alert">{error}</p>}
     {result && <>
       <ImportResults result={result} employees={employees} />
+      {result.ownership && <ImportOwnership summary={result.ownership} workspace={workspace} onExpired={onExpired} onRequested={onRequested}/>}
       <Button onClick={onClose}>Return to directory</Button>
     </>}
     {preview && !result && !receipt && <>
       <div className="workbook-stage" ref={reviewStart}>
         <strong>Review {record}s · Preview only</strong>
-        <p>{preview.summary.ready} of {preview.summary.rows} rows ready. Check the columns and rows below, then choose Import {record}s to save.</p>
+        {conflicts ? <p>Ownership conflicts found. Review the matching stores before importing eligible rows.</p> :
+          <p>{preview.summary.ready} of {preview.summary.rows} rows ready. Check the columns and rows below, then choose Import {record}s to save.</p>}
         {replace && <strong>Replacement selected · Review removals before confirming.</strong>}
       </div>
       <div className="filterbar"><Select label={'Detected ' + record + ' sheet'} value={preview.sheet} disabled={busy}
@@ -442,13 +448,15 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         : 'Select the Store number column in Advanced column mapping.'}</p>}
       <div className="import-counts">
         <span><b>{preview.summary.rows}</b>Workbook rows</span>
-        <span><b>{preview.summary.ready}</b>Ready for import</span>
+        {!conflicts && <span><b>{preview.summary.ready}</b>Ready for import</span>}
         <span><b>{preview.review_total}</b>All findings</span>
         <span><b>{preview.summary.needs_review}</b>Needs review</span>
         <span><b>{preview.summary.must_fix}</b>Must fix</span>
         <span><b>{preview.summary.warnings}</b>Warnings</span>
         {!employees && <span><b>{preview.active_stores}</b>Active stores now</span>}
       </div>
+      {ownership && <ImportOwnership key={preview.fingerprint} summary={ownership} workspace={workspace} onExpired={onExpired}
+        disabled={busy || mappingChanged || !!pending} onRequested={onRequested}/>}
       {!employees && Object.entries(preview.assignments).map(([key, values]) =>
         <details key={key}><summary>{label(key)} · {values.unique} distinct · {values.blank} blank</summary>
           <p>{values.sample.join(', ')}{values.unique > 20 && ' …'}</p>
@@ -485,7 +493,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           <label><input type="checkbox" checked={clearBlanks} disabled={busy || mappingChanged}
             onChange={event => setClearBlanks(event.target.checked)} /> Clear existing assignments where mapped assignment cells are blank</label>}
 
-        {!employees && replace && (!preview.replacement ? <p role="alert">Correct invalid store numbers and update the preview before replacing the list.</p> : <section aria-label="Active stores absent from workbook">
+        {!employees && replace && (conflicts ? <p role="alert">Resolve ownership conflicts or turn off replacement to import eligible stores.</p> : !preview.replacement ? <p role="alert">Correct invalid store numbers and update the preview before replacing the list.</p> : <section aria-label="Active stores absent from workbook">
           <h3>{preview.replacement.total} active stores absent from this workbook</h3>
           <p><strong>{preview.active_stores} → {preview.replacement.active_after} active stores after replacement</strong></p>
           <p>Replacement deactivates these stores and clears their assignments. Scheduled records and history stay in this workspace. This count excludes status or assignment changes on uploaded rows.</p>
@@ -498,7 +506,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           <label><input type="checkbox" checked={confirmReplace} disabled={busy || mappingChanged} onChange={event => setConfirmReplace(event.target.checked)} />
             Confirm deactivating active stores absent from this workbook and clearing their assignments</label>
         </section>)}
-        <Button explain="Import reviewed records" variant="primary" disabled={busy || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
+        <Button explain="Import reviewed records" variant="primary" disabled={busy || blocked || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
 

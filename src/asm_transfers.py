@@ -7,6 +7,7 @@ from uuid import uuid4, UUID
 
 from sqlalchemy import text
 
+from src import asm_ownership as ownership
 from src.auth import _safe_identifier
 from src.react_territories import TerritoryConflict
 from src.store_metros import group_stores
@@ -76,6 +77,8 @@ def transfers(session, actor, users, identifier=None, lock=False):
 
 def options(batch, me):
     state = batch["state"]
+    if state == "pending" and batch["details"].get("requested"):
+        return ["approve","reject"] if batch["sender"] == me else ["cancel"]
     if batch["sender"] == me:
         return {"available": ["return"], "pending": ["cancel"]}.get(state, [])
     if state == "available":
@@ -85,6 +88,19 @@ def options(batch, me):
             state, []
         )
     return []
+
+
+def pending_counts(session, actor):
+    users = members(session, actor)
+    if not users:
+        return dict(incoming=0, outgoing=0)
+    incoming, outgoing = session.execute(text("""
+        select count(*) filter(where requester<>:me),count(*) filter(where requester=:me)
+        from (select coalesce((details->>'requester')::integer,sender) requester
+              from public.fp_store_transfers where group_key=:team and state='pending'
+              and (sender=:me or recipient=:me) and sender=any(:allowed) and recipient=any(:allowed)) requests
+    """), dict(me=actor,team=users[actor]["group_key"],allowed=list(users))).one()
+    return dict(incoming=incoming,outgoing=outgoing)
 
 
 def directory(session, actor):
@@ -98,13 +114,24 @@ def directory(session, actor):
                 sender=label(users[b["sender"]]),
                 recipient=label(users[b["recipient"]]) if b["recipient"] else None,
                 state=b["state"],
+                requester=label(users[detail.get("requester", b["sender"])]),
+                outgoing=detail.get("requester", b["sender"])==actor,
+                reason=detail.get("reason",""),
+                requested=detail.get("requested",False),
                 events=b["events"],
                 actions=options(b, actor),
                 stores=detail["items"],
                 retain=detail["retain"],
             )
         )
+    conflicts = []
+    if users and session.scalar(text("select to_regclass('stores') is not null")):
+        inv = ownership.inspect_group(session)
+        if inv:
+            for number in sorted(inv.overlaps()):
+                conflicts.append(dict(store=number, owners=", ".join(r["owner"] for r in inv.owners[number])))
     return dict(
+        conflicts=conflicts,
         installed=users is not None,
         enrolled=bool(users),
         batches=batches,
@@ -120,9 +147,12 @@ def snapshot(session, user, numbers, lock):
             dict(r) for r in session.execute(text(sql + (" for update" if lock else "")), params).mappings()
         ]
 
-    rows = fetch(
-        f'select * from "{schema}".stores where store_number=any(:numbers) order by id', numbers=numbers
-    )
+    original = {ownership.key(n): n for n in numbers}
+    matched = [row.id for row in session.execute(text(f'select id,store_number from "{schema}".stores'))
+               if ownership.key(row.store_number) in original]
+    rows = fetch(f'select * from "{schema}".stores where id=any(:ids) order by id', ids=matched)
+    if len(original) != len(numbers) or len(set(ownership.key(r["store_number"]) for r in rows)) != len(rows):
+        raise TerritoryConflict("Multiple local records match this number. Review ownership first.")
     ids = [r["id"] for r in rows]
     jobs = fetch(
         f"""select id,store_id,status,schedule_date,work_type,employee_id,team_id,updated_at
@@ -132,19 +162,72 @@ def snapshot(session, user, numbers, lock):
     staff = fetch(f"""select id,employee_number,role,full_name,active from "{schema}".employees order by id""")
     teams = fetch(f"""select id,team_name,team_type,active from "{schema}".teams order by id""")
     roster = {"employee": {r["id"]: r for r in staff}, "team": {r["id"]: r for r in teams}}
-    counts = {}
+    counts, impact = {}, {}
     for job in jobs:
         counts[job["store_id"]] = counts.get(job["store_id"], 0) + 1
+    tables = set(session.scalars(text("select tablename from pg_tables where schemaname=:s"), {"s":schema}))
+    today = session.scalar(text("select current_date"))
+    for job in jobs:
+        if job["schedule_date"] >= today and str(job["status"]).lower() not in ("completed","cancelled","canceled","closed"):
+            counts_by_type = impact.setdefault(job["store_id"], {})
+            counts_by_type["upcoming stops"] = counts_by_type.get("upcoming stops",0)+1
+    evidence = []
+    for table, title, condition in (
+        ("deferred_work_orders", "open deferred orders", "completed_date is null"),
+        ("pmt_schedule_backlog", "PMT backlog", "true"),
+        ("site_visits", "planned visits", "visit_date is null"),
+    ):
+        if table not in tables or not ids:
+            continue
+        records = fetch(f"""select id,store_id,status,updated_at from "{schema}".{table}
+            where store_id=any(:ids) and {condition} and lower(coalesce(status,'')) not in
+            ('complete','completed','cancelled','canceled','closed','closed complete','resolved','visited')
+            order by id""",ids=ids)
+        evidence.append([table, records])
+        for record in records:
+            by_type = impact.setdefault(record["store_id"], {})
+            by_type[title] = by_type.get(title,0)+1
+    # Use the latest reporting snapshots only. Keep identifiers, technicians,
+    # comments and equipment records out of the cross-workspace response.
+    by_number = {ownership.key(row["store_number"]):row["id"] for row in rows}
+    def count_orders(title, orders):
+        for record in orders:
+            store_id = by_number.get(ownership.key(record["number"]))
+            if store_id is not None:
+                by_type = impact.setdefault(store_id, {})
+                by_type[title] = by_type.get(title,0)+1
+                evidence.append([title,record])
+    if ids and "pm_work_order_snapshots" in tables:
+        count_orders("open PM orders",fetch(f"""
+            select id, store_number as number,normalized_status,updated_at from "{schema}".pm_work_order_snapshots
+            where workspace_key=:slug and present_in_latest_upload
+            and coalesce(nullif(ltrim(split_part(trim(store_number),'.',1),'0'),''),'0')=any(:numbers)
+            and normalized_status not in ('Completed','Canceled') order by id
+        """,slug=user["account_slug"],numbers=list(by_number)))
+    if ids and {"equipment_reporting_snapshots","equipment_reporting_work_orders"} <= tables:
+        count_orders("open equipment orders",fetch(f"""
+            select snapshot_id,wo,store as number,status from "{schema}".equipment_reporting_work_orders
+            where snapshot_id=(select id from "{schema}".equipment_reporting_snapshots
+                order by as_of desc,id desc limit 1)
+            and coalesce(nullif(ltrim(trim(store),'0'),''),'0')=any(:numbers)
+            and status in ('Accepted','Work In Progress') order by wo
+        """,numbers=list(by_number)))
     guard = fingerprint(
         [rows, jobs, [roster[kind].get(r[field]) for r in rows for field, (_, kind) in ASSIGN.items()]]
     )
     return dict(
-        rows={r["store_number"]: r for r in rows},
+        rows={original[ownership.key(r["store_number"])]: r for r in rows},
+        impact=impact, work_guard=fingerprint(evidence),
         counts=counts,
         roster=roster,
         guard=guard,
         total=session.scalar(text(f'select count(*) from "{schema}".stores where active')),
     )
+
+
+def describe_work(counts):
+    return ", ".join(f"{count} {label.removesuffix('s') if count == 1 else label}"
+                     for label, count in counts.items()) or "None flagged"
 
 
 def plan_assignments(source, dest, row, retain, show_names):
@@ -194,16 +277,8 @@ def write_rows(session, schema, records):
         session.execute(text(sql), r)
 
 
-def has_open_handoff(session, group, numbers):
-    return session.scalar(
-        text("""select exists(select 1 from public.fp_store_transfers
-            where group_key=:team and state in ('pending','available')
-            and jsonb_exists_any(details->'numbers',cast(:numbers as text[])))"""),
-        dict(team=group, numbers=numbers),
-    )
-
-
 def handoff(session, me, body):
+    """Bulk decisions use the same preview checks and commit once for the entire selection."""
     if any(key in body and type(body[key]) is not bool for key in ("confirm", "retain")):
         raise ValueError("Choose valid transfer options.")
     save = body.get("confirm") is True
@@ -212,29 +287,66 @@ def handoff(session, me, body):
         raise PermissionError("This account is not enrolled in an ASM sharing group.")
     group = users[me]["group_key"]
     if save:
-        session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": "asm:" + group})
+        ownership.lock_group(session, group)
     op = body.get("operation")
-    opening = op in ("transfer", "pool")
+    if not isinstance(op, str):
+        raise ValueError("Choose a transfer action.")
+    inv = ownership.inspect_group(session)
+    if not inv or inv.workspace != me or inv.team != group:
+        raise PermissionError("Open your own enrolled ASM workspace.")
+    if "batches" not in body:
+        return _handoff(session, me, body, users, inv)
+    ids = body["batches"]
+    if (body.get("operation") not in ("cancel","accept","decline","approve","reject")
+            or not isinstance(ids,list) or not 1 <= len(ids) <= 100
+            or any(not isinstance(i,str) for i in ids) or len(set(ids)) != len(ids)):
+        raise ValueError("Select up to 100 distinct pending transfers for one action.")
+    reviews = body.get("review")
+    if body.get("confirm") is True and (not isinstance(reviews,list) or len(reviews)!=len(ids)):
+        raise TerritoryConflict("Preview all selected requests first.")
+    results = [_handoff(session, me, dict(body, batch=identifier,review=reviews[i] if body.get("confirm") else None),
+                        users, inv, bulk=True) for i,identifier in enumerate(ids)]
+    if body.get("confirm"):
+        return {"message": f"{len(ids)} transfers · {results[0]['state']}"}
+    return dict(review=[r["review"] for r in results],rows=[dict(row,route=r["source"]+" → "+r["target"])
+                for r in results for row in r["rows"]])
+
+
+def _handoff(session, me, body, users, inv, bulk=False):
+    group = inv.team
+    save = body.get("confirm") is True
+    op = body["operation"]
+    opening = op in ("transfer", "pool", "request")
     if opening:
-        sender, recipient = me, body.get("recipient") if op == "transfer" else None
-        if op == "transfer" and (type(recipient) is not int or recipient not in users or recipient == me):
-            raise PermissionError("Choose an authorized receiving ASM.")
-        ids = body.get("ids")
+        requested = op == "request"
+        sender = body.get("owner") if requested else me
+        recipient = me if requested else body.get("recipient") if op == "transfer" else None
+        if (type(sender) is not int or sender not in users or
+                (op != "pool" and (type(recipient) is not int or recipient not in users or sender == recipient))):
+            raise PermissionError("Choose an authorized ASM in your group.")
+        reason = body.get("reason", "")
+        if not isinstance(reason,str) or len(reason)>500:
+            raise ValueError("Enter a transfer reason of up to 500 characters.")
+        src = users[sender]["schema"]
+        if requested:
+            wanted = body.get("numbers")
+            if not isinstance(wanted,list) or not wanted or any(not isinstance(n,str) or not n or len(n)>80 for n in wanted):
+                raise ValueError("Select the stores to request.")
+            inv.require_owner(wanted, sender)
+            ids = [inv.owners[ownership.key(n)][0]["id"] for n in wanted]
+        else:
+            ids = body.get("ids")
         if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
             raise ValueError("Select active stores.")
-        src = users[sender]["schema"]
-        numbers = list(
-            session.scalars(
-                text(f'select store_number from "{src}".stores where active and id=any(:ids) order by id'),
-                {"ids": ids},
-            )
-        )
+        numbers = list(session.scalars(
+            text(f'select store_number from "{src}".stores where active and id=any(:ids) order by id'),
+            {"ids": ids}))
         if len(numbers) != len(ids):
             raise TerritoryConflict("The selection changed. Refresh the map.")
-        overlaps = has_open_handoff(session, group, numbers)
-        if overlaps:
+        if any(ownership.key(n) in inv.open for n in numbers):
             raise TerritoryConflict("A selected store already has a pending transfer or is in the pool.")
-        details = dict(numbers=numbers, retain=body.get("retain") is True, source_schema=src)
+        details = dict(numbers=numbers, retain=not requested and body.get("retain") is True, source_schema=src,
+                       requested=requested, reason=reason.strip(), requester=me)
         events = []
         identifier = uuid4()
     else:
@@ -242,6 +354,7 @@ def handoff(session, me, body):
         found = transfers(session, me, users, identifier, save)
         if not found or op not in options(found[0], me):
             raise PermissionError("This transfer is no longer available to you.")
+        op = {"approve":"accept","reject":"decline"}.get(op,op)
         batch = found[0]
         sender, recipient = batch["sender"], batch["recipient"]
         if op == "claim":
@@ -262,7 +375,9 @@ def handoff(session, me, body):
     cancelling = op in ("cancel", "decline")
     reverse = op == "reverse"
     destination = snapshot(session, users[recipient], numbers, save) if recipient and not cancelling else None
-    if reverse and has_open_handoff(session, group, numbers):
+    if not cancelling:
+        inv.require_owner(numbers, recipient if reverse else None if op in ("return","claim") else sender)
+    if reverse and any(ownership.key(n) in inv.open for n in numbers):
         raise TerritoryConflict("Resolve newer handoffs before reversing this transfer.")
     if not opening and not cancelling and source["guard"] != details["source_guard"]:
         raise TerritoryConflict(
@@ -270,6 +385,10 @@ def handoff(session, me, body):
         )
     if reverse and destination["guard"] != details["target_guard"]:
         raise TerritoryConflict("The receiving stores, assignments or schedules changed. Reversal blocked.")
+    if not opening and not cancelling and details.get("source_work_guard",source["work_guard"]) != source["work_guard"]:
+        raise TerritoryConflict("Open responsibilities changed. Review the original work before proceeding.")
+    if reverse and details.get("target_work_guard",destination["work_guard"]) != destination["work_guard"]:
+        raise TerritoryConflict("Receiving responsibilities changed. Review before reversing.")
     if opening and (
         len(source["rows"]) != len(ids) or {r["id"] for r in source["rows"].values() if r["active"]} != set(ids)
     ):
@@ -282,7 +401,8 @@ def handoff(session, me, body):
     retain = details["retain"] and body.get("retain", True) is True
     for number in numbers:
         if cancelling:
-            rows.append(dict(store=number, assignments="No changes", scheduled=0))
+            rows.append(dict(store=number, address=ownership.address(next(
+                r for r in details["items"] if r["store_number"]==number)), assignments="No changes"))
             continue
         r = source["rows"][number]
         other = destination["rows"].get(number) if destination else None
@@ -297,6 +417,8 @@ def handoff(session, me, body):
                         f"Inactive store {number} has existing assignments. Review them before receiving it."
                     )
             update = {k: r[k] if r[k] is not None or not other else other[k] for k in LOCATION}
+            if other:
+                update["store_number"] = other["store_number"]
             changes.append(dict(update, **values, active=True, **({"id": other["id"]} if other else {})))
         if reverse:
             changes.append(
@@ -307,21 +429,23 @@ def handoff(session, me, body):
             description = "Restore existing assignments"
         rows.append(
             dict(
-                store=number,
+                store=number, address=ownership.address(r),
+                work=describe_work(source["impact"].get(r["id"], {})),
+                receiving_work=describe_work(destination["impact"].get(other["id"], {}) if other else {}),
                 assignments=description,
                 scheduled=source["counts"].get(r["id"], 0),
                 receiving=destination["counts"].get(other["id"], 0) if other else 0,
             )
         )
     size = len(numbers)
-    delta = -size if op in ("pool", "transfer", "accept") else size if op in ("return", "reverse") else 0
+    delta = -size if op in ("pool", "transfer", "request", "accept") else size if op in ("return", "reverse") else 0
     target_delta = -size if reverse else size if destination else 0
     summary = dict(
         rows=rows,
         source=label(users[sender]),
         before=source["total"],
         after=source["total"] + delta,
-        target=label(users[recipient]) if destination else None,
+        target=label(users[recipient]) if recipient else None,
         target_before=destination["total"] if destination else None,
         target_after=destination["total"] + target_delta if destination else None,
     )
@@ -336,16 +460,19 @@ def handoff(session, me, body):
             retain,
             source["guard"],
             destination and destination["guard"],
-            changes,
-            summary,
+            changes, details.get("reason",""), source["work_guard"], destination and destination["work_guard"],
+            [summary["source"],summary["target"],rows] if bulk else summary,
         ]
     )
+    if not save and (op == "request" or cancelling):
+        return dict(source=summary["source"],target=summary["target"],review=signature,
+                    rows=[dict(store=r["store"],address=r["address"]) for r in rows])
     if not save:
         return dict(summary, review=signature)
     if signature != body.get("review"):
         raise TerritoryConflict("The transfer or assignments changed. Preview again.")
     state = dict(
-        transfer="pending",
+        transfer="pending", request="pending",
         pool="available",
         accept="accepted",
         claim="claimed",
@@ -354,15 +481,17 @@ def handoff(session, me, body):
         reverse="reversed",
         **{"return": "returned"},
     )[op]
+    # Release the old key before claiming the new one, including reversals.
+    if reverse:
+        write_rows(session, dst, changes)
     if op in ("pool", "accept", "return", "reverse"):
         write_rows(session, src, [dict(id=r["id"], active=delta > 0) for r in source["rows"].values()])
-    if op in ("accept", "claim", "reverse"):
+    if op in ("accept", "claim"):
         write_rows(session, dst, changes)
-        if not reverse:
-            details.update(
-                prior=prior, target_guard=snapshot(session, users[recipient], numbers, False)["guard"]
-            )
-    details["source_guard"] = snapshot(session, users[sender], numbers, False)["guard"]
+        target = snapshot(session, users[recipient], numbers, False)
+        details.update(prior=prior, target_guard=target["guard"], target_work_guard=target["work_guard"])
+    origin = snapshot(session, users[sender], numbers, False)
+    details.update(source_guard=origin["guard"],source_work_guard=origin["work_guard"])
     events.append(
         dict(actor=label(users[me]), action=state, at=datetime.now(timezone.utc).isoformat(), retain=retain)
     )
@@ -394,7 +523,7 @@ def handoff(session, me, body):
             {"description": f"{identifier} · {state} by account {me} · {size} stores"},
         )
     noun = "store" if size == 1 else "stores"
-    return {"message": f"{size} {noun} · {state}", "batch": str(identifier)}
+    return {"message": f"{size} {noun} · {state}", "batch": str(identifier), "state":state}
 
 
 def guard_inventory(session):
@@ -402,29 +531,30 @@ def guard_inventory(session):
     if not session.scalar(text("select to_regclass('public.fp_store_transfers') is not null")):
         return
     session.flush()
-    conflict = session.scalar(text("""
-        with moves as (
-            select t.state,t.updated_at,t.details->>'source_schema' as src,
-                   t.details->>'target_schema' as dst,n.number
-            from public.fp_store_transfers t
-            cross join lateral jsonb_array_elements_text(t.details->'numbers') n(number)
-            where t.state in ('pending','available','accepted','claimed','reversed','returned')
-              and current_schema() in (t.details->>'source_schema',t.details->>'target_schema')
-        ), latest as (
-            select distinct on (number) * from moves order by number,updated_at desc
-        )
-        select exists (
-            select 1 from latest t left join stores s on s.store_number=t.number
-            where (t.state='pending' and t.src=current_schema() and not coalesce(s.active,false))
-               or (s.active and (
-                    (t.state in ('available','accepted','claimed') and t.src=current_schema())
-                 or (t.state in ('pending','reversed') and t.dst=current_schema())
-               ))
-        )"""))
-    if conflict:
-        raise TerritoryConflict(
-            "The list conflicts with a transfer. Review pending transfers, pooled stores and ownership history first."
-        )
+    # Workspaces can retain different zero padding for the same store.
+    # Compare the latest handoff per canonical number with the active list.
+    moves = session.execute(text("""
+        select state,details->>'source_schema'=current_schema() as source,
+               details->'numbers' as numbers
+        from public.fp_store_transfers
+        where state in ('pending','available','accepted','claimed','reversed','returned')
+          and current_schema() in (details->>'source_schema',details->>'target_schema')
+        order by updated_at desc
+    """))
+    latest = {}
+    for move in moves:
+        for number in move.numbers:
+            latest.setdefault(ownership.key(number), (move.state, move.source))
+    if not latest:
+        return
+    active = {ownership.key(n) for n in session.scalars(text("select store_number from stores where active"))}
+    for number, (state, source) in latest.items():
+        if ((state == "pending" and source != (number in active))
+                or (number in active and source and state in ("available", "accepted", "claimed"))
+                or (number in active and not source and state == "reversed")):
+            raise TerritoryConflict(
+                "The list conflicts with a transfer. Review pending transfers, pooled stores and ownership history first."
+            )
 
 
 def inventory(session, actor, view):

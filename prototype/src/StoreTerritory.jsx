@@ -3,6 +3,7 @@ import GeographicMap, { located } from './GeographicMap'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 import { Grid, Pager } from './workflows'
+import {actions,TransferReview} from './AsmReview'
 
 function metroGroups(stores) {
   const groups = new Map()
@@ -22,64 +23,51 @@ const describe = row => [row.store_name, row.address, row.city, row.metro].filte
 const color = () => '#215c99'
 const columns = { store_number:'Store', city:'City', address:'Address', metro:'Planning area' }
 
-const actions = { transfer:'Transfer to Another ASM', pool:'Release to Unassigned Stores', local:'Remove From My Territory',
-  accept:'Accept transfer', decline:'Decline transfer', claim:'Claim stores', cancel:'Cancel transfer',
-  return:'Return to my territory', reverse:'Reverse transfer' }
 const views = {own:'My Stores', all:'All Authorized ASM Stores', available:'Unassigned Stores',
   pending:'Pending Transfers', inactive:'Inactive Stores', history:'Transfer history'}
-const matchesQuery = (r,q) => [r.store_number,r.store_name,r.address,r.city,r.state,r.owner,r.metro || 'Unmapped']
+const matchesQuery = (r,q) => [r.store_number,r.store_name,r.address,r.city,r.state,r.zip,r.owner,r.recipient,r.reason,r.metro || 'Unmapped']
   .join(' ').toLowerCase().includes(q.trim().toLowerCase())
 
-function TransferReview({ path, operation, batch, ids, recipients, onRefresh, onExpired, canSave }) {
-  const [recipient, setRecipient] = useState('')
-  const [retain, setRetain] = useState(batch?.retain ?? true)
-  const [preview, show] = useState(null)
-  const [page, setPage] = useState(1)
-  const [error, problem] = useState('')
-  const [busy, wait] = useState(false)
-  const [confirmed, confirm] = useState(false)
-  const offer = operation==='transfer'
-  function clear() { show(null); confirm(false); problem(''); setPage(1) }
-  async function send(save) {
-    wait(true); problem('')
-    try {
-      const result = await post(path,{action:'handoff',operation,batch:batch?.id,ids,recipient:Number(recipient),
-        retain,confirm:save,review:preview?.review})
-      if (save) onRefresh(result)
-      else show(result)
-    } catch (e) {
-      clear()
-      if(e.status===401) onExpired()
-      else problem(e.message)
-    } finally { wait(false) }
-  }
+function TransferInfo({batch}) {
   return <>
-    <div className="filterbar">
-      {offer && <Select label="Receiving ASM" value={recipient} options={[{label:'Choose an authorized ASM',value:''},...recipients]}
-        onChange={v=>{clear();setRecipient(v)}} />}
-      {['transfer','pool','accept','claim'].includes(operation) && batch?.retain!==false &&
-        <label className="checkbox-row"><input type="checkbox" checked={retain} disabled={busy}
-          onChange={e=>{clear();setRetain(e.target.checked)}}/>Retain matching service assignments</label>}
-      {!preview && <Button variant="primary" disabled={busy || (offer && !recipient)} onClick={()=>send(false)}>Preview {actions[operation].toLowerCase()}</Button>}
-    </div>
-    {offer && <p>Stores stay with you until the receiving ASM accepts. The totals below project acceptance.</p>}
-    {operation==='pool' && <p>These stores will leave your active list and remain available to your authorized ASM group until claimed. You can take them back while unclaimed.</p>}
-    {error && <p role="alert">{error}</p>}
-    {preview && <>
-      <div className="import-counts">
-        <span>{preview.source}<b>{preview.before} → {preview.after} active stores</b></span>
-        {preview.target && <span>{preview.target}<b>{preview.target_before} → {preview.target_after} active stores</b></span>}
-      </div>
-      <p>Schedules, GPS history and existing work stay in their original workspaces. Schedule counts include historical records. Matches require an active employee with the same employee number and role, or an active team with the same name and type.</p>
-      <Grid columns={{store:'Store',assignments:'Service assignments',scheduled:'Source schedule rows',receiving:'Receiving schedule rows'}}
-        rows={preview.rows.slice((page-1)*25,page*25)} />
-      <Pager page={page} setPage={setPage} total={preview.rows.length} allowJump />
-      {canSave ? <>
-        <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>confirm(e.target.checked)}/>
-          I reviewed all {preview.rows.length} stores and the assignment and schedule impacts.</label>
-        <Button explain="Store handoff" variant="primary" disabled={busy || !confirmed} onClick={()=>send(true)}>Confirm {actions[operation].toLowerCase()}</Button>
-      </> : <p>Close the store form or workbook before confirming.</p>}
-    </>}
+    <b>{batch.sender} → {batch.recipient || 'Unassigned Stores'} · {batch.state}</b>
+    <p>{batch.requested?'Requested by':'Sent by'} {batch.requester} · {new Date(batch.events[0].at).toLocaleString()}</p>
+    {batch.reason && <p>{batch.reason}</p>}
+  </>
+}
+
+function Inbox({batches,selectBatch,path,filtered,...props}) {
+  const [selection,setSelection]=useState([])
+  const [operation,setOperation]=useState('')
+  const selected=batches.filter(b=>selection.includes(b.id))
+  const common=selected.length ? selected[0].actions.filter(a=>selected.every(b=>b.actions.includes(a))) : []
+  if (!batches.length) return <p>{filtered?'No matching transfers.':'No pending transfers.'}</p>
+  return <>
+    {[false,true].map(outgoing=>{
+      const group=batches.filter(b=>b.outgoing===outgoing)
+      return <section key={String(outgoing)}>
+        <h3>{outgoing?'Outgoing':'Incoming'} · {group.length}</h3>
+        <div className="asm-requests">{group.map(b=><article key={b.id} className={'asm-card'+(outgoing?' outgoing':'')}>
+          <TransferInfo batch={b}/>
+          <div className="asm-items">{b.stores.map(r=><p key={r.store_number}>
+            <b>#{r.store_number}</b> · {[r.address,r.city,r.state,r.zip].filter(Boolean).join(', ')}</p>)}</div>
+          <div className="filterbar">
+            <Button onClick={()=>selectBatch(b.id)}>Open handoff</Button>
+            {batches.length>1 && <label className="checkbox-row"><input type="checkbox"
+              checked={selection.includes(b.id)} disabled={selection.length>=100 && !selection.includes(b.id)}
+              onChange={e=>{setOperation('');setSelection(e.target.checked?[...selection,b.id]:selection.filter(id=>id!==b.id))}}/>
+              Select for bulk review · {b.stores[0].store_number}</label>}
+          </div>
+        </article>)}</div>
+      </section>
+    })}
+    {!!selection.length && <div className="filterbar">
+      <b>{selection.length} selected</b>
+      {!common.length && <span>Select requests with the same action.</span>}
+      {common.map(op=><Button key={op} onClick={()=>setOperation(op)}>{actions[op]} · {selection.length}</Button>)}
+      <Button onClick={()=>{setOperation('');setSelection([])}}>Clear selection</Button>
+    </div>}
+    {operation && <TransferReview key={operation} batches={selection} operation={operation} path={path} {...props}/>}
   </>
 }
 
@@ -94,8 +82,9 @@ function StoreView({ view, path, sharing, ...props }) {
   const batches = (sharing?.batches || []).filter(b=>view==='history' || b.state===view)
   const batch = batches.find(b=>b.id===focus)
   const rows = (lists ? result.data?.stores || [] : (batch?[batch]:batches).flatMap(b=>
-    b.stores.map(r=>({...r,batch:b.id,id:b.id+'-'+r.store_number,owner:b.sender}))))
+    b.stores.map(r=>({...r,batch:b.id,id:b.id+'-'+r.store_number,owner:b.sender,recipient:b.recipient || 'Pool',reason:b.reason,stateLabel:b.state}))))
   const shown = rows.filter(r=>matchesQuery(r,query))
+  const matchingBatches = new Set(shown.map(r=>r.batch))
   const groups = metroGroups(shown)
   function filter(v) { search(v);setPage(1) }
   function selectBatch(id) { setOperation('');setFocus(id);filter('') }
@@ -108,8 +97,12 @@ function StoreView({ view, path, sharing, ...props }) {
       <Select label="Handoff" value={focus} onChange={selectBatch} options={[{value:'',label:'All handoffs'},...batches.map(b=>({
         value:b.id,label:b.sender+' → '+(b.recipient || 'Pool')+' · '+b.stores.length+' stores · '+b.state+' · '+b.id.slice(0,8)}))]}/>
     </div>}
+    {view==='pending' && !batch && sharing?.enrolled && <Inbox key={query} filtered={!!query}
+      batches={batches.filter(b=>matchingBatches.has(b.id))} selectBatch={selectBatch} path={path} {...props}/>}
     {batch && <>
+      <div className="asm-card"><TransferInfo batch={batch}/>
       {batch.events.map(e=><p key={e.at}>{new Date(e.at).toLocaleString()} · {e.actor} · {e.action}</p>)}
+      </div>
       <div className="filterbar">{batch.actions.map(op=><Button key={op} aria-pressed={op===operation} onClick={()=>setOperation(op)}>{actions[op]}</Button>)}</div>
       {operation && <TransferReview key={batch.id+operation} batch={batch} path={path} operation={operation} {...props}/>}
     </>}
@@ -121,30 +114,37 @@ function StoreView({ view, path, sharing, ...props }) {
     {!!groups.length && <GeographicMap title={views[view]+' map'} stores={shown} describe={describe}
       bubbles={overview?groups:undefined} onBubble={ids=>{filter(shown.find(r=>r.id===ids[0]).metro);setOverview(false)}}
       fitKey={query+focus} />}
-    <Grid columns={view==='inactive'?columns:{...columns,owner:'Area'}} id="id" rows={shown.slice((page-1)*25,page*25)}
+    {(view!=='pending' || batch) && <><Grid columns={view==='inactive'?columns:lists?{...columns,owner:'Area'}:
+        {...columns,owner:'Source',recipient:'Destination',stateLabel:'Status'}} id="id" rows={shown.slice((page-1)*25,page*25)}
       action={!lists && !batch ? r=><Button onClick={()=>selectBatch(r.batch)}>Open handoff</Button> : undefined}/>
-    <Pager page={page} setPage={setPage} total={shown.length} allowJump/>
+    <Pager page={page} setPage={setPage} total={shown.length} allowJump/></>}
   </Panel>
 }
 
 export default function StoreTerritory({view,setView,...props}) {
   const path = 'workspaces/'+props.workspace+'/stores/territory'
   const sharing = useResource(props.own ? path+'?view=transfers' : null,props.onExpired)
+  const pending=sharing.data?.batches.filter(b=>b.state==='pending').length
   return <>
     {props.own && <div className="filterbar" role="group" aria-label="Territory views">
       {Object.entries(views).map(([key,label])=><Button key={key} variant={view===key?'primary':'secondary'}
-        aria-pressed={view===key} onClick={()=>setView(key)}>{label}</Button>)}
+        aria-label={label} explain={label} aria-pressed={view===key} onClick={()=>setView(key)}>{label}{key==='pending' && pending!=null?' · '+pending:''}</Button>)}
     </div>}
     {sharing.error && <p role="alert">{sharing.error}</p>}
-    {view==='own' ? <Planner {...props} sharing={sharing.data}/> :
+    {!!sharing.data?.conflicts?.length && <details className="asm-card">
+      <summary>Ownership conflicts · {sharing.data.conflicts.length} stores</summary>
+      <p>More than one active record already exists. Coordinate with the affected ASMs before resolving ownership. Transfers are blocked for these numbers.</p>
+      {sharing.data.conflicts.map(r=><p key={r.store}>#{r.store} · {r.owners}</p>)}
+    </details>}
+    {['own','send'].includes(view) ? <Planner key={view} direct={view==='send'} {...props} sharing={sharing.data}/> :
       <StoreView key={view} view={view} path={path} sharing={sharing.data} {...props}/>}
   </>
 }
 
-function Planner({ sharing, workspace, own, name, onExpired, onRefresh, canSave }) {
+function Planner({ sharing, workspace, own, name, onExpired, onRefresh, canSave, direct }) {
   const path = 'workspaces/' + workspace + '/stores/territory'
   const { data, error } = useResource(path, onExpired)
-  const [mode,setMode] = useState('local')
+  const [mode,setMode] = useState(direct?'transfer':'local')
   const [chosen, choose] = useState(new Set())
   const [overview, setOverview] = useState(true)
   const [keep, setKeep] = useState(false)
@@ -197,8 +197,8 @@ function Planner({ sharing, workspace, own, name, onExpired, onRefresh, canSave 
       else setProblem(e.message)
     } finally { setBusy(false) }
   }
-  return <Panel className="territory-planner" title={'Territory planner · ' + name}
-    subtitle={own ? 'Plan changes to your active stores. Nothing changes until you confirm a release.' :
+  return <Panel className="territory-planner" title={(direct?'Transfer Stores · ':'Territory planner · ') + name}
+    subtitle={own ? 'Select one or more stores from the map or list. Choose an action and preview the changes before confirming.' :
       'Planning only. Open your own workspace to release stores.'}>
     {!rows.length ? <p>No active stores here. Upload a store list to get started.</p> : <>
       {!review && <>

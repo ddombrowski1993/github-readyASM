@@ -67,10 +67,28 @@ export function Pending({ error }) {
   return error ? <div role="alert" className="panel">{error}</div> : <div role="status" className="panel loading">Loading workspace…</div>
 }
 
+function TransferLink({workspace,onExpired,onClick,dashboard=false,revision=0}) {
+  const {data,error}=useResource('workspaces/'+workspace+'/stores/territory?view=counts&rev='+revision,onExpired)
+  const total=data && data.incoming+data.outgoing
+  if (dashboard && !total) return null
+  return <div className="filterbar">
+    <Button variant={data?.incoming?'primary':'secondary'} aria-label="Pending Transfers" explain="Pending Transfers" onClick={onClick}>
+      Pending Transfers{data?' · '+total:''}
+    </Button>
+    {Boolean(total) && <small>{data.incoming} incoming · {data.outgoing} outgoing</small>}
+    {error && <small>Count unavailable</small>}
+  </div>
+}
+
 export function LiveDashboard(props) {
   const {field,toggle}=useFieldMode()
-  if(field)return <FieldHome {...props} exit={toggle}/>
-  return <OperationsDashboard {...props} toggle={toggle}/>
+  const enabled=useEnabled()
+  return <>
+    {props.ownWorkspace && enabled('Stores') && enabled('Areas & Maps') &&
+      <TransferLink dashboard workspace={props.workspace} onExpired={props.onExpired}
+        onClick={()=>props.navigate('Stores','',{view:'pending'})}/>}
+    {field?<FieldHome {...props} exit={toggle}/>:<OperationsDashboard {...props} toggle={toggle}/>}
+  </>
 }
 
 function OperationsDashboard({ workspace, role, navigate, onExpired, children, toggle }) {
@@ -527,8 +545,13 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const enabled = useEnabled()
   const [mapOpen, setMapOpen] = useState(false)
-  const [territoryView,setTerritoryView] = useState('own')
-  const [planning, setPlanning] = useState(false)
+  const directPending = ownWorkspace && enabled('Areas & Maps') && initial?.view==='pending'
+  const [territoryView,setTerritoryView] = useState(directPending?'pending':'own')
+  const [planning, setPlanning] = useState(directPending)
+  function openOwnership(view) {
+    setTerritoryView(view); setPlanning(true); setMapOpen(false); setManaged(false); setArea('')
+    showOwnership(false); setNotice('')
+  }
   const canReviewAddresses = kind === 'stores' && enabled('GPS Activity & Store Visits') && ['Manager','Admin'].includes(role)
   const [addressReview, showAddresses] = useState(false)
   const [showHomes, setShowHomes] = useState(null)
@@ -644,9 +667,11 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
           ? <Button icon={MapPin} aria-expanded={mapOpen} onClick={() => {setPlanning(false); setMapOpen(!mapOpen)}}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
           : <Button icon={MapPin} onClick={() => navigate('Areas & Maps', '', { view: 'overview' })}>Map all stores</Button>)}
         {!planning && switcher}
-        {ownWorkspace && !planning && enabled('Areas & Maps') && <Button onClick={() => {
-          setTerritoryView('pending'); setPlanning(true); setMapOpen(false); setManaged(false); setArea('')
-        }}>Pending Transfers</Button>}
+        {ownWorkspace && !planning && enabled('Areas & Maps') && <>
+          <Button onClick={()=>openOwnership('send')}>Transfer Stores</Button>
+          <TransferLink workspace={workspace} revision={revision} onExpired={onExpired} onClick={()=>openOwnership('pending')}/>
+          <Button onClick={()=>openOwnership('history')}>Transfer history</Button>
+        </>}
         <Button aria-expanded={ownership} onClick={()=>showOwnership(!ownership)}>ASM Ownership</Button>
         <Button destination="Areas & Maps" navigate={navigate}>Edit service assignments</Button>
       </div>
@@ -665,7 +690,8 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         <h2>ASM Ownership</h2>
         <p>Current inventory · {name}. Store records belong to the selected workspace. Changing service assignments does not transfer records between areas.</p>
         {['Manager','Admin'].includes(role) && <p>Choose Managed areas only to see the areas you oversee. Map all stores also includes your own workspace. Use Workspace above to edit a permitted inventory.</p>}
-        <p>Use your own stores map to plan a handoff. Releasing stores removes them from your active list. Send a direct transfer, release to your group’s pool or remove locally and hand off a workbook.</p>
+        <p>Send a direct transfer with Transfer Stores. For stores owned by another ASM, scan a workbook and request them in the ownership review. The current ASM keeps ownership until the other party approves.</p>
+        {ownWorkspace && enabled('Areas & Maps') && !planning && <Button onClick={()=>openOwnership('all')}>View all authorized ASM stores</Button>}
       </section>}
     </>}
     {supportMounted && <div hidden={!showSupport}>
@@ -705,6 +731,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     </Suspense>}
     {importMounted && <div ref={workbook} hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
       <StoreImport key={workspace} workspace={workspace} employees={employees} onStorage={setStorage}
+        onRequested={()=>setRevision(v=>v+1)}
         onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => {setRevision(value => value + 1);if(canReviewAddresses)showAddresses(true)}} />
     </Suspense></div>}
     {browsing && canReviewAddresses && addressReview && <Suspense fallback={<Pending/>}>

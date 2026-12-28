@@ -373,7 +373,7 @@ function App() {
         month: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested.month) && requested.month >= '1900' && requested.month < '9999' ? requested.month : ''})
     }
     if (allowed && ['Stores','Employees'].includes(requested.page)) {
-      const views = ['import','add',...(requested.page==='Stores'?['ownership']:[])]
+      const views = ['import','add',...(requested.page==='Stores'?['ownership','pending']:[])]
       if (requested.page === 'Employees') {
         views.push('teams','inactive','support')
         if (requested.view === 'claims' && ['Manager','Admin'].includes(current.user.role)) {
@@ -586,7 +586,7 @@ function App() {
         {enabled('Getting Started') && page==='Getting Started' &&
           <Setup key={workspace+JSON.stringify(session.modules)} session={session} workspace={workspace} name={workspaceName}
             dashboard={page==='dashboard'} navigate={navigate} onExpired={expire}/>}
-        {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}>
+        {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} ownWorkspace={String(session.user.id)===String(workspace)} role={session.user.role} navigate={navigate} onExpired={expire}>
           {enabled('Getting Started') && <Setup session={session} workspace={workspace} name={workspaceName}
             dashboard navigate={navigate} onExpired={expire}/>}
         </LiveDashboard>}
