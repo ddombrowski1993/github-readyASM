@@ -26,6 +26,8 @@ The watch looks for new snow totaling at least two inches within a rolling 24 ho
 
 The check includes all active stores in the selected scope with or without a BET assignment. It requires access to Weather and Stores. Team filters apply only to the separate team forecast. No extra anchors are required. City names come from inventory. When a city is missing, “Near” indicates the nearest community supplied by the forecast service.
 
+For the separate team forecast, check each team's city and state in the employee directory. If the city lookup returns only matches outside the saved state, Weather Outlook flags the area as unavailable. The BET scheduler also skips its nearby-distance filter when it cannot verify the team location.
+
 The [National Weather Service API](https://www.weather.gov/documentation/services-web-api) receives rounded store coordinates for grid lookup. Only public point and grid data are cached on the server. Point mappings refresh daily and grid data refreshes every 30 minutes. Store numbers, addresses, employee details, schedules and account names stay out of forecast requests.
 
 The [grid forecast](https://weather-gov.github.io/api/gridpoints) supplies snowfall amounts over time intervals. The check uses whole, adjacent intervals, including the current interval. It excludes past intervals and refuses to bridge data gaps. A local forecast issued over 24 hours ago is treated as unavailable. The outlook flags missing locations, unavailable data, gaps and forecasts with less than 24 hours remaining. The selected day count requires coverage of the part of that local day within your outlook. Each color is based on the unrounded total. Amounts shown are truncated to hundredths of an inch to avoid rounding up into another band.

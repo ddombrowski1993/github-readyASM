@@ -362,7 +362,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
             .map(([key, label, tone]) => <Stat key={key} label={label} value={data.bet_status[key]} icon={CalendarDays} tone={tone} />)}
         </div>
       </Panel>}
-      {data.projection && <Panel title="Year-end projection" action={reports.action('projection')} subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
+      {data.projection && <Panel title="Year-end projection" action={reports.action('projection')} subtitle="Unscheduled counts active assigned stores with no recorded completion on current schedules and no planned stop from today through December. Agenda filters do not change these workspace totals.">
         <div className="stats-grid">
           <Stat label="Active assigned stores" value={data.projection.active_stores} icon={Activity} tone="green" />
           <Stat label="Scheduled by year end" value={data.projection.scheduled_by_year_end} icon={CalendarDays} tone="blue" />

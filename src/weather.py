@@ -165,6 +165,7 @@ def geocode_weather_city(city_name, state=""):
         "label": label or city.title(),
         "latitude": float(result["latitude"]),
         "longitude": float(result["longitude"]),
+        "state_matches": bool(state_filtered),
     }
 
 
@@ -191,7 +192,7 @@ def brand_weather_areas(team_df):
     return areas, errors
 
 
-def weather_area_for_team(team):
+def weather_area_for_team(team, *, require_state_match=False):
     candidate = city_candidate_from_team(team)
     if not candidate:
         return None, None
@@ -199,6 +200,9 @@ def weather_area_for_team(team):
     for city_candidate in split_city_candidates(candidate):
         try:
             area = geocode_weather_city(city_candidate, team.get("state", ""))
+            if require_state_match and area and area.get("state_matches") is False:
+                errors.append(f"{city_candidate}: Check the team city and state. No matching location found.")
+                continue
         except Exception:
             errors.append(f"{city_candidate}: City lookup unavailable.")
             area = None
@@ -420,14 +424,14 @@ def add_rain_timeframes(alerts):
     return updated
 
 
-def weekly_weather_for_brand_areas(team_df):
+def weekly_weather_for_brand_areas(team_df, *, require_state_match=False):
     rows = []
     errors = []
     if team_df is None or team_df.empty:
         return pd.DataFrame(), errors
     seen = set()
     for _, team in team_df.iterrows():
-        area, error = weather_area_for_team(team)
+        area, error = weather_area_for_team(team, require_state_match=require_state_match)
         owner = team.get("Managed Area", "")
         team_name = team.get("team_name", "")
         key = (owner, team_name, area["key"] if area else "")

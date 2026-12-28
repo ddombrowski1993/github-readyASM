@@ -64,6 +64,10 @@ Save the new employee under a separate identity. Review the territory transfer i
 
 Check the proposed dates, transfers and backlog. If a previous technician completed a store earlier in this release cycle, the preview calls that out separately. The original visit stays with that employee. Check earlier incomplete work and any conflicts separately before confirming the rebuild. Reopen the saved plan and draft a fresh email after the change.
 
+## Check for gaps in coverage
+
+In **All Schedules**, choose one service and open **Year-end projection**. The unscheduled figure counts active assigned stores that have neither a recorded completion on a current schedule nor a planned stop from today through December. Each store counts once. Earlier years' completions on current schedules still count. For repeat work, check the current release and its outstanding responsibilities separately. Agenda filters leave this workspace total unchanged.
+
 ## Reuse scheduling options
 
 PMT, BET and Calibration each keep their existing advanced settings. **Remember options** stores selected settings on this device. Choose **Apply remembered options** before creating a draft and check the summary. PMT keeps direction, mode and daily limit. BET and Calibration keep direction, daily capacity and workdays. People, territories, dates, travel locations and assignments stay out of these saved preferences. Each service keeps its own settings. **Forget options** removes the saved choice.

@@ -2271,9 +2271,6 @@ def combined_schedule(request):
             result = schedule_views.year_end_projection(query, schedule_views.WORK_GROUPS[view], today, current_only=True)
             if not result.empty:
                 projection = workflows.json_records(result)[0]
-                projection["unscheduled"] = max(
-                    projection["active_stores"] - projection["scheduled_by_year_end"] - projection["completed_stores"], 0
-                )
     if format_name:
         if view != "all":
             frame = frame.reindex(columns=[
@@ -3366,7 +3363,7 @@ def bet_weather_area(request):
             raise ApiError(404, "BET team not found.")
         orders = react_brand_schedule.deferred_choices(query) if request.query_params.get("nearby") == "1" else None
     # Release the workspace connection before geocoding. Never send team names.
-    area, _ = weather.weather_area_for_team(teams.iloc[0].fillna("").to_dict())
+    area, _ = weather.weather_area_for_team(teams.iloc[0].fillna("").to_dict(), require_state_match=True)
     result = {"label": area["label"] if area else None, "radius": brand_schedule.DEFERRED_WO_RADIUS_MILES}
     if orders is not None:
         eligible = orders[orders.assigned_employee_id.isna() & (
@@ -5429,7 +5426,7 @@ def save_site_visit(request, data):
                 else:
                     result = personal.correct(session, actor, data)
             elif action == "plan":
-                result = react_site_visits.create_plan(session, data, label, date.today())
+                result = react_site_visits.create_plan(session, data, label, date.today(), owner_id=actor["id"])
             elif action == "reschedule":
                 result = react_site_visits.reschedule(session, data, label)
             else:

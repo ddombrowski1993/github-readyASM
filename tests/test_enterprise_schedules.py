@@ -70,3 +70,51 @@ def test_publish_500_stores(api_environment):
             select count(*),count(distinct store_id) from schedule_items where pmt_schedule_run_id=:run
         """), {"run": result["run_id"]}).one() == (500, 500)
     assert len(statements) < 250
+
+
+def test_projection_counts_union_and_excludes_other_assignments(api_environment, monkeypatch):
+    from datetime import date
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src import react_api, section_schedules
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return cls(2028, 2, 29)
+    monkeypatch.setattr(react_api, "date", Clock)
+    monkeypatch.setattr(section_schedules, "date", Clock)
+    with api_environment.begin() as db:
+        db.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedules set status='Published',end_date='2028-12-31';
+            update pmt_schedule_runs set cycle_end='2028-12-31' where id=1;
+            update schedule_items set status='Completed',schedule_date='2027-01-01';
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+            values ('202',true,1,now(),now()),('303',true,1,now(),now()),('404',false,1,now(),now()),
+                   ('505',true,null,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2028-07-10',1,1,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2028-07-11',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2028-08-12',3,4,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2028-07-13',4,5,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2028-07-14',5,3,1,2,'PMT','Scheduled',false,now(),now()),
+                   (1,'2028-07-15',6,3,1,1,'PMT','Cancelled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    with TestClient(react_api.create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        p = client.get(base+"schedule-view",params={"group":"pmt"}).json()["projection"]
+        assert p["unscheduled"]==1, p
+        assert p["active_stores"]==3 and p["scheduled_by_year_end"]==2 and p["completed_stores"]==1
+        assert p["current_finish_date"][:10]=="2028-07-11"
+        response = client.post(base+"section-export",json=dict(sections=["agenda.projection"],
+            format="xlsx",filters=dict(group="pmt",start="2028-02-01",end="2028-03-01")))
+        assert response.is_success, response.text[:250]
+        workbook = load_workbook(BytesIO(response.content),read_only=True)
+        header, row = workbook.worksheets[1].values
+        assert row[[h.lower() for h in header].index("unscheduled")] == 1, header
+        workbook.close()

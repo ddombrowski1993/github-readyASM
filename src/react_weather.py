@@ -4,7 +4,13 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from src.weather import SEVERITY_ORDER, city_key_for_label, fetch_hourly_weather, prepare_weather, sort_weather, weather_code_label, weekly_weather_for_brand_areas
+from src.weather import SEVERITY_ORDER, city_key_for_label, fetch_hourly_weather, prepare_weather, sort_weather, weather_code_label
+from src import weather
+
+
+def weekly_weather_for_brand_areas(teams):
+    return weather.weekly_weather_for_brand_areas(teams, require_state_match=True)
+
 
 FILTERS = {
     "owner": "Owner / Managed User", "area": "Area / Team", "city": "City", "state": "State",

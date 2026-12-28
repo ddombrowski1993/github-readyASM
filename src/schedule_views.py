@@ -306,6 +306,31 @@ def year_end_projection(query, work_type, today, *, current_only=False):
             scope += """ and (si.pmt_schedule_run_id is null or exists (
                 select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
                 and lower(trim(r.status)) = 'published'))"""
+    if current_only:
+        # A store can have a completed visit and another future visit. Work at
+        # store grain so that overlap never conceals a different uncovered store.
+        return query(
+            f"""
+            with coverage as (
+                select s.id,
+                       bool_or(si.schedule_date between :today and :year_end
+                               and si.status {finish_status}) as scheduled,
+                       bool_or(si.status = 'Completed') as completed,
+                       max(si.schedule_date) filter (where si.status {finish_status}) as finish
+                from stores s
+                left join schedule_items si on si.store_id = s.id {scope} {CURRENT_SCHEDULE}
+                where s.active and s.{assignment} is not null
+                group by s.id
+            )
+            select count(*) as active_stores,
+                   count(*) filter (where scheduled) as scheduled_by_year_end,
+                   count(*) filter (where completed) as completed_stores,
+                   count(*) filter (where scheduled is not true and completed is not true) as unscheduled,
+                   max(finish) as current_finish_date
+            from coverage
+            """,
+            {"today": today, "year_end": date(today.year, 12, 31), "work_type": work_type},
+        )
     return query(
         f"""
         select

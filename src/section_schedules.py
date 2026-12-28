@@ -138,11 +138,8 @@ def _agenda(session, query, p, keys, add):
         add("service", rows, "Current schedules across all dates. Completion uses recorded results.")
     if "projection" in keys:
         rows = workflows.json_records(schedule_views.year_end_projection(query, service, today, current_only=True))
-        for row in rows:
-            row["unscheduled"] = max(
-                row["active_stores"] - row["scheduled_by_year_end"] - row["completed_stores"], 0
-            )
-        add("projection", rows, "Year-end projection for this service across the workspace.")
+        add("projection", rows, "Across the workspace, unscheduled counts active assigned stores without a recorded "
+            "completion on current schedules or a planned stop from today through December.")
     if "outlook" in keys:
         if group != "bet":
             raise ValueError("Choose BET for the outlook.")
