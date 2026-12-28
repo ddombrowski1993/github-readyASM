@@ -33,3 +33,6 @@ data/workspace_import_mappings/
 
 # Private Streamlit deployment credentials
 .streamlit/secrets.toml
+
+/prototype/node_modules
+/prototype/dist/
