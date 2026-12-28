@@ -1035,7 +1035,7 @@ def published_targets(notes):
 def publish_draft(
     session, actor,
     preview, unscheduled_preview, run_name, start_month, months, default_target, direction, schedule_mode,
-    replace_existing, *, new_cycle=False, monthly_targets=None,
+    replace_existing, *, new_cycle=False, monthly_targets=None, workspace_locked=False,
 ):
     if preview.empty:
         return None
@@ -1134,6 +1134,28 @@ def publish_draft(
     )
     session.add(schedule)
     session.flush()
+    # React takes the schedule write lock before recomputing the draft. Under
+    # that lock we can read all matching visits once and batch the ORM inserts.
+    # Legacy callers retain their per-stop checks.
+    occupied = set()
+    pending = {}
+    if workspace_locked:
+        store_ids = preview["store_id"].dropna().astype(int).unique().tolist()
+        existing = session.execute(
+            select(ScheduleItem.employee_id, ScheduleItem.store_id, ScheduleItem.schedule_date).where(
+                ScheduleItem.employee_id.in_(employee_ids), ScheduleItem.store_id.in_(store_ids),
+                ScheduleItem.work_type == "PMT", live_run_item,
+                active_pmt_status_condition(ScheduleItem.status)
+                | (func.lower(func.trim(ScheduleItem.status)) == "completed"),
+                ScheduleItem.schedule_date.between(start_month, cycle_end),
+            )
+        )
+        occupied = {(person, store, day.replace(day=1)) for person, store, day in existing}
+        for entry in session.scalars(select(PMTScheduleBacklog).where(
+            PMTScheduleBacklog.employee_id.in_(employee_ids), PMTScheduleBacklog.store_id.in_(store_ids),
+            PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES),
+        ).with_for_update()):
+            pending.setdefault((entry.employee_id, entry.store_id), []).append(entry)
     created = 0
     skipped = 0
     for _, row in preview.iterrows():
@@ -1142,7 +1164,9 @@ def publish_draft(
         month_start_value = pd.to_datetime(row["month_start"]).date() if not isinstance(row["month_start"], date) else row["month_start"]
         schedule_date_value = pd.to_datetime(row["schedule_date"]).date() if not isinstance(row["schedule_date"], date) else row["schedule_date"]
         month_end = add_months(month_start_value, 1) - timedelta(days=1)
-        duplicate = session.scalar(
+        pair = (int(row["employee_id"]), int(row["store_id"]))
+        key = (*pair, month_start_value)
+        duplicate = key in occupied if workspace_locked else session.scalar(
             select(ScheduleItem.id).where(
                 ScheduleItem.employee_id == int(row["employee_id"]),
                 ScheduleItem.store_id == int(row["store_id"]),
@@ -1159,6 +1183,8 @@ def publish_draft(
                 raise ValueError("A conflicting stop was saved during publication. Refresh the draft and try again.")
             skipped += 1
             continue
+        if workspace_locked:
+            occupied.add(key)
         session.add(
             ScheduleItem(
                 schedule_id=schedule.id,
@@ -1174,7 +1200,7 @@ def publish_draft(
                 completion_notes=row.get("notes", ""),
             )
         )
-        open_backlog = session.query(PMTScheduleBacklog).filter(
+        open_backlog = pending.pop(pair, ()) if workspace_locked else session.query(PMTScheduleBacklog).filter(
             PMTScheduleBacklog.employee_id == int(row["employee_id"]),
             PMTScheduleBacklog.store_id == int(row["store_id"]),
             PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES),

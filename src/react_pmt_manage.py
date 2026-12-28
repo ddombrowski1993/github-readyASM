@@ -567,6 +567,11 @@ def rebuild(session, run_id, data, actor, *, save):
         raise TerritoryConflict("Rebuilding requires at least one existing schedule record.")
     metrics = technician_schedule_reconciliation(scope, employee, query=query)
     stores = metrics["assigned_df"].set_index("store_id").to_dict("index")
+    # A transfer changes the territory, never who completed earlier work. Retain
+    # conflict checks for additional active visits, linked returns and other runs.
+    completed = scope[reader.pmt_completed_item_mask(scope)]
+    finished = set(completed.loc[completed.schedule_date < start, "store_id"])
+    finished -= set(scope.loc[reader.pmt_active_item_mask(scope), "store_id"])
     current = {row["schedule_item_id"]: row for row in json_records(scope[[
         "schedule_item_id", "technician", "schedule_date", "sequence_number", "store_number", "status",
         "schedule_source",
@@ -575,9 +580,15 @@ def rebuild(session, run_id, data, actor, *, save):
         row["month_only"] = reader.month_only_visit(run.schedule_mode, row.pop("schedule_source"))
     preview = {"first": first.isoformat(), "last": last.isoformat(),
                "counts": {key: value for key, value in metrics.items() if key.endswith("_count")}}
+    # A predecessor's completed visit cannot count as this technician's work
+    # or as a scheduling gap on the replacement route.
+    inherited = finished.intersection(metrics["assigned_not_scheduled"]["store_id"])
+    if inherited:
+        preview["counts"]["assigned_not_scheduled_count"] -= len(inherited)
+        preview["counts"]["completed_elsewhere_count"] = len(inherited)
 
     def review(placements, overflow, affected, assigned):
-        if set(stores) != assigned:
+        if set(stores) - finished != assigned:
             raise TerritoryConflict("Assignments changed while calculating this schedule. Review again.")
         impacted = {item.id for item in affected if item.employee_id == employee or item.store_id in assigned}
         if not impacted.issubset(current):
@@ -626,6 +637,7 @@ def rebuild(session, run_id, data, actor, *, save):
     result = rebuild_pmt_employee_from_current_assignments(
         session, run_id, employee, start, capacity, reason, query=query,
         workday=lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True, query=query)), review=review,
+        finished=finished,
     )
     if "signature" not in preview:
         raise TerritoryConflict("No schedule is available to rebuild.")

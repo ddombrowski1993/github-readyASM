@@ -440,6 +440,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     result = writes.publish_draft(
         session, actor, draft, overflow, name, start, months, default, direction, mode,
         action == "replace-unfinished", new_cycle=action == "new-cycle", monthly_targets=target_values,
+        workspace_locked=True,
     )
     session.add(AuditLog(action_type="pmt schedule run published", table_name="pmt_schedule_runs",
                          record_id=result["run_id"], description=(

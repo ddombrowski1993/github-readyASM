@@ -83,6 +83,10 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
         <Stat label="No longer assigned" value={counts.scheduled_no_longer_assigned_count} icon={Store} tone="orange" />
         <Stat label="Scheduled elsewhere" value={counts.assigned_scheduled_elsewhere_count} icon={Users} tone="blue" />
       </div>
+      {!!counts.completed_elsewhere_count && <p>
+        {counts.completed_elsewhere_count} assigned {counts.completed_elsewhere_count === 1 ? 'store was' : 'stores were'} completed
+        by another PMT earlier in this cycle. Those visits stay with the original technician.
+      </p>}
       <h3>Proposed · {review.rows.length} scheduled · {review.overflow.length} to backlog</h3>
       <Button disabled={busy} onClick={() => change({})}>Discard rebuild preview</Button>
       {!!review.rows.length && <>

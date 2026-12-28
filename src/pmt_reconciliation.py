@@ -1105,7 +1105,7 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
     return {"transferred": transferred, "superseded": superseded, "resequenced_rows": resequenced_rows, "rebuilt_rows": rebuilt_rows, "rebuild_overflow": rebuild_overflow, "snapshots_created": snapshots_created}
 
 
-def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, start_month_value, monthly_target=10, reason="", *, query, workday, review=None):
+def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, start_month_value, monthly_target=10, reason="", *, query, workday, review=None, finished=()):
     """Run the original rebuild, optionally checking the exact changes before any writes."""
     run = session.get(PMTScheduleRun, int(run_id)) if run_id is not None else None
     employee = session.get(Employee, int(employee_id)) if employee_id is not None else None
@@ -1146,6 +1146,8 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
     home_lat = to_float(getattr(employee, "home_latitude", None))
     home_lon = to_float(getattr(employee, "home_longitude", None))
     for store in stores:
+        if store.id in finished:
+            continue
         distance = None
         if home_lat is not None and home_lon is not None and store.latitude is not None and store.longitude is not None:
             distance = haversine_miles(home_lat, home_lon, float(store.latitude), float(store.longitude))

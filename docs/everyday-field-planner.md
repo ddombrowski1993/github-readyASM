@@ -58,6 +58,12 @@ For nearby stores, enter a distance from the confirmed starting point or from an
 
 Under **My route defaults**, choose an existing saved starting point or remember the selected routing preference. Enable **Remember unfinished store lists on this device** to restore the store numbers from a new route after a refresh. A recovered list excludes skipped stops, custom destinations, locks, and edits to previously saved routes. Keep the browser open if disconnected. Check-ins and route saves need a connection. Choose **Save Route** after reviewing the preview for a complete, persistent itinerary.
 
+## Replace a PMT during an active cycle
+
+Save the new employee under a separate identity. Review the territory transfer in **Areas and Maps**. Transferring the stores leaves the published schedule intact. Open the affected PMT plan, choose **Rebuild from current assignments**, select the receiving technician and choose the first month to change.
+
+Check the proposed dates, transfers and backlog. If a previous technician completed a store earlier in this release cycle, the preview calls that out separately. The original visit stays with that employee. Check earlier incomplete work and any conflicts separately before confirming the rebuild. Reopen the saved plan and draft a fresh email after the change.
+
 ## Reuse scheduling options
 
 PMT, BET and Calibration each keep their existing advanced settings. **Remember options** stores selected settings on this device. Choose **Apply remembered options** before creating a draft and check the summary. PMT keeps direction, mode and daily limit. BET and Calibration keep direction, daily capacity and workdays. People, territories, dates, travel locations and assignments stay out of these saved preferences. Each service keeps its own settings. **Forget options** removes the saved choice.
