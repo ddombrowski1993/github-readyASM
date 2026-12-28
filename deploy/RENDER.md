@@ -60,6 +60,17 @@ This scope is opt-in. The usual preflight and the original migration command ret
 3. Repeat the read-only GPS check. Expect every store workspace ready and exit code 0. React registration and explicit workspace maintenance run the same SQL for just the selected workspace. For schemas created outside those paths, repeat the preflight. In an already configured authorized environment, the equivalent entry point is `python deploy/database.py --gps` with the same optional apply switch.
 4. Follow the [GPS acceptance and recovery checklist](../docs/gps-and-report-exports.md) before and after an authorized deployment. An unmigrated workspace shows Setup required. Disabling GPS preserves the tables and original evidence.
 
+## New Site Turnover Survey on existing workspaces
+
+The survey page reports unavailable storage when an authorized store workspace lacks its survey table. New workspace provisioning installs it. A Git push, build or manual web deploy does not install it in existing workspaces.
+
+1. Run `python deploy/windows_database.py --turnover` through the private Windows connection procedure above, or `python deploy/database.py --turnover` in an already configured private environment. This checks identity, permissions, the shared template table and each store workspace's survey columns, keys and named indexes. The check reports counts only. Exit 2 indicates pending storage. Investigate any identity, permissions or connectivity error before proceeding.
+2. Obtain explicit approval and verify a fresh recovery export from the correct database. Keep backups and connection details outside the repository. Check the archive with PostgreSQL 18's `pg_restore --list` and verify it includes public accounts and the expected workspace tables.
+3. Only after both checks, repeat the selected command with `--turnover --apply`. It runs only [the survey SQL](../database_migrations/react_turnover_v1.sql) in a transaction. If the verification fails, the transaction rolls back. Do not run the default migration as a substitute.
+4. Repeat the read-only check. Expect the template table and every store workspace ready. Retry **Additional Tools → New Site Turnover Survey** and check the existing area and authorized management views. Keep the original questionnaire JSON together with the matching application version for recovery.
+
+The isolated [release test](../tests/test_turnover_deployment.py) covers the 503 response, wrong database identity, rollback, a missing index, repeated application and retrieval of a saved inspection.
+
 ## Attachment storage
 
 New files added in the hybrid app go into PostgreSQL for both React and legacy Follow-Ups and Deferred Work Orders. Both write paths keep the attachment row and binary together in one transaction. Existing metadata is kept. Legacy file bytes must be located and recovered separately. Entries with missing bytes remain marked unavailable. The missing July 16, 2026 screenshot is a known example. The code adds no Render disk or separate service. Uploads are limited to 10 MB each. Monitor the existing database's storage usage.

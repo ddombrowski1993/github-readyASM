@@ -49,7 +49,10 @@ def test_gps_preflight_and_apply(api_environment, monkeypatch, react_test_url, t
         assert conn.scalar(text("select count(*) from fp_member.gps_batches")) == 0
 
 
-@pytest.mark.parametrize("flags", [[], ["--gps"], ["--gps", "--apply"], ["--personal-visits"], ["--personal-visits", "--apply"]])
+@pytest.mark.parametrize("flags", [
+    [], ["--gps"], ["--gps", "--apply"], ["--turnover"], ["--turnover", "--apply"],
+    ["--personal-visits"], ["--personal-visits", "--apply"],
+])
 def test_windows_forwards_only_selected_scope(monkeypatch, flags):
     from sqlalchemy.engine import URL
     from types import SimpleNamespace

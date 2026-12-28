@@ -142,9 +142,71 @@ def visit_readiness(connection):
     return bool(schemas) and count == len(schemas)
 
 
+def turnover_readiness(connection):
+    """Check the shared template and each store workspace without reading survey content."""
+    expected = {
+        "react_turnover_templates": {
+            "int4": "version published_by", "timestamptz": "published_at", "jsonb": "form",
+        },
+        "turnover_surveys": {
+            "uuid": "id source_id request_id",
+            "int4": "workspace_id surveyed_by store_id template_version version section answered applicable",
+            "text": "asm store_number address city state survey_type status request_digest",
+            "date": "survey_date", "timestamptz": "created_at updated_at completed_at",
+            "jsonb": "answers notes",
+        },
+    }
+    tables = {}
+    for schema, column, kind in connection.execute(text("""
+        with targets as (
+            select 'public' as schema_name, 'react_turnover_templates' as table_name
+            union all
+            select n.nspname, 'turnover_surveys'
+            from pg_namespace n join pg_class s on s.relnamespace = n.oid
+            where n.nspname ~ '^fp_[a-z0-9_]+$' and s.relname = 'stores' and s.relkind = 'r'
+        )
+        select t.schema_name, a.attname, p.typname
+        from targets t join pg_namespace n on n.nspname = t.schema_name
+        left join pg_class c on c.relnamespace = n.oid and c.relname = t.table_name and c.relkind = 'r'
+        left join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        left join pg_type p on p.oid = a.atttypid
+    """)):
+        tables.setdefault(schema, {})[column] = kind
+
+    def complete(schema, table):
+        return all(tables[schema].get(name) == kind
+                   for kind, names in expected[table].items() for name in names.split())
+
+    indexes = {}
+    for schema, index, primary, unique, key in connection.execute(text("""
+        select n.nspname, i.relname, x.indisprimary, x.indisunique, a.attname
+        from pg_index x join pg_class i on i.oid = x.indexrelid
+        join pg_class t on t.oid = x.indrelid join pg_namespace n on n.oid = t.relnamespace
+        left join pg_attribute a on a.attrelid = t.oid and a.attnum = x.indkey[0]
+        where x.indisvalid and x.indisready and
+            ((t.relname = 'turnover_surveys' and n.nspname ~ '^fp_[a-z0-9_]+$') or
+             (t.relname = 'react_turnover_templates' and n.nspname = 'public'))
+          and (not x.indisunique or (x.indnkeyatts = 1 and x.indpred is null))
+    """)):
+        keys = indexes.setdefault(schema, set())
+        keys.add(index)
+        if primary or unique:
+            keys.add(("primary" if primary else "unique", key))
+    shared = (complete("public", "react_turnover_templates")
+              and ("primary", "version") in indexes.get("public", set()))
+    areas = tables.keys() - {"public"}
+    required = {"turnover_store_history", "turnover_recent", "turnover_completed",
+                ("primary", "id"), ("unique", "request_id")}
+    ready = sum(complete(schema, "turnover_surveys") and required <= indexes.get(schema, set())
+                for schema in areas)
+    print(f"Survey templates ready: {shared}. Survey storage ready in {ready}/{len(areas)} workspaces.")
+    return shared and bool(areas) and ready == len(areas)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--turnover", action="store_true", help="Select only New Site Turnover Survey storage.")
     scope.add_argument("--personal-visits", action="store_true", help="Select only personal Site Visits storage.")
     scope.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
     parser.add_argument("--apply", action="store_true", help="Apply the selected additive migration scope to the verified database.")
@@ -173,6 +235,8 @@ def main():
             check, files, label = readiness, MIGRATIONS, "Both migrations"
             if args.gps:
                 check, files, label = gps_readiness, ("gps.sql",), "GPS migration"
+            elif args.turnover:
+                check, files, label = turnover_readiness, ("react_turnover_v1.sql",), "Turnover survey migration"
             elif args.personal_visits:
                 if connection.dialect.server_version_info < (15,):
                     raise ValueError("Personal visits require PostgreSQL 15 or later.")

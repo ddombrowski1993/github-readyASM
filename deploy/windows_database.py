@@ -27,6 +27,7 @@ def read_render_url():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--turnover", action="store_true", help="Select only New Site Turnover Survey storage.")
     scope.add_argument("--personal-visits", action="store_true", help="Select only personal Site Visits storage.")
     scope.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
     parser.add_argument("--apply", action="store_true", help="Apply the selected migrations after a verified Render backup.")
@@ -47,6 +48,8 @@ def main():
         command = [sys.executable, str(Path(__file__).with_name("database.py"))]
         if args.gps:
             command.append("--gps")
+        if args.turnover:
+            command.append("--turnover")
         if args.personal_visits:
             command.append("--personal-visits")
         if args.apply:
