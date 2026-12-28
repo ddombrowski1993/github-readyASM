@@ -14,7 +14,7 @@ def calibration_technicians(query):
     )
 
 
-def assigned_calibration_stores(employee_id, *, query):
+def assigned_calibration_stores(employee_id, *, query, include_missing=False):
     return query(
         """
         select id, store_number, address, city, state, zip, latitude, longitude
@@ -22,11 +22,10 @@ def assigned_calibration_stores(employee_id, *, query):
         where active = true
           and coalesce(service_type, 'Standard') = 'Standard'
           and assigned_calibration_employee_id = :employee_id
-          and latitude is not null
-          and longitude is not null
+          and (:include_missing or (latitude is not null and longitude is not null))
         order by store_number
         """,
-        {"employee_id": int(employee_id)},
+        {"employee_id": int(employee_id), "include_missing": include_missing},
     )
 
 

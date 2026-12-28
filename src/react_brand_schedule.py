@@ -4,9 +4,11 @@ from functools import partial
 from hashlib import sha256
 import json
 
+import pandas as pd
 from sqlalchemy import select, text
 
 from src import brand_schedule, scheduler
+from src.manager_rollup import unmappable_stores
 from src.models import AuditLog, DeferredWorkOrder, Schedule, ScheduleItem
 from src.pmt_schedule_reader import read_query
 from src.react_territories import TerritoryConflict
@@ -363,6 +365,32 @@ def published_daily(stops):
     return stops.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count")
 
 
+def _manual_pool(session, exclude_completed, *, context=False):
+    pool = brand_schedule.brand_manual_route_pool(
+        exclude_completed, GROUP, query=partial(read_query, session=session), include_context=context,
+    )
+    if pool.empty:
+        return pool
+    usable = ~unmappable_stores(pool)
+    if not context:
+        return pool.loc[usable]
+    pool.loc[~usable, "route_eligible"] = False
+    pool.loc[~usable, ["latitude", "longitude"]] = None
+    return pool
+
+
+def _assigned_counts(team, include_unassigned, exclude, query):
+    counts = brand_schedule.assigned_store_counts(team, include_unassigned, exclude, GROUP, query=query)
+    pool = counts["pool"]
+    if not pool.empty:
+        usable = ~unmappable_stores(pool)
+        if not usable.all():
+            missing = counts["missing_coords"]
+            counts["missing_coords"] = pd.concat([missing, pool.loc[~usable, missing.columns]], ignore_index=True)
+            counts["pool"] = pool.loc[usable]
+    return counts
+
+
 def options(session, *, manual=False, exclude_completed=True):
     query = partial(read_query, session=session)
     teams = query("""
@@ -376,7 +404,7 @@ def options(session, *, manual=False, exclude_completed=True):
     """)
     result = {"teams": json_records(teams), "days": DAYS, "directions": DIRECTIONS, "stores": [], "excluded": []}
     if manual:
-        pool = brand_schedule.brand_manual_route_pool(exclude_completed, GROUP, query=query, include_context=True)
+        pool = _manual_pool(session, exclude_completed, context=True)
         for row in json_records(pool):
             result["stores" if row.pop("route_eligible") else "excluded"].append(row)
     return result
@@ -386,9 +414,7 @@ def _manual_stores(session, data, ids):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or any(type(item) is not int for item in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError("Select up to 1,000 distinct stores in route order.")
-    pool = brand_schedule.brand_manual_route_pool(
-        data.get("exclude_completed") is not False, GROUP, query=partial(read_query, session=session),
-    ).set_index("id", drop=False)
+    pool = _manual_pool(session, data.get("exclude_completed") is not False).set_index("id", drop=False)
     if not set(ids).issubset(pool.index):
         raise TerritoryConflict("Selected stores changed eligibility. Review the manual route again.")
     return pool.loc[ids]
@@ -421,9 +447,7 @@ def area_route(session, data):
         raise ValueError("Use 0 to 250 miles for each boundary extension.")
     drawings = ([{"geometry": {"type": "Point", "coordinates": points[0]}, "properties": {"radius": radius}}]
                 if radius else [{"geometry": {"type": "Polygon", "coordinates": [points]}}])
-    pool = brand_schedule.brand_manual_route_pool(
-        data.get("exclude_completed") is not False, GROUP, query=partial(read_query, session=session),
-    )
+    pool = _manual_pool(session, data.get("exclude_completed") is not False)
     inside = stores_within_drawings(pool, drawings)
     eligible = inside
     bounds = None
@@ -458,7 +482,7 @@ def prepare(session, data, *, actor=None, check=False):
     query = partial(read_query, session=session)
     exclude = data.get("exclude_completed") is not False
     if check:
-        counts = brand_schedule.assigned_store_counts(team, data.get("include_unassigned") is True, exclude, GROUP, query=query)
+        counts = _assigned_counts(team, data.get("include_unassigned") is True, exclude, query)
         needed = (counts["remaining"] + capacity - 1) // capacity
         finish = brand_schedule.projected_completion_date(start, weekdays, needed)
         return {
@@ -472,10 +496,13 @@ def prepare(session, data, *, actor=None, check=False):
     if manual is not None:
         pool = _manual_stores(session, data, manual)
         draft = brand_schedule.build_manual_brand_preview(pool.to_dict("records"), start, end, weekdays, capacity)
+        if not draft.empty and len(draft) < len(manual):
+            raise ValueError(f"Only {len(draft)} of {len(manual)} selected stores fit. Extend the date range, "
+                             "increase capacity or choose fewer stores.")
         stats = {"eligible": len(manual)}
         unavailable = []
     else:
-        counts = brand_schedule.assigned_store_counts(team, data.get("include_unassigned") is True, exclude, GROUP, query=query)
+        counts = _assigned_counts(team, data.get("include_unassigned") is True, exclude, query)
         draft = scheduler.build_schedule_preview(counts["pool"], start, end, weekdays, capacity, direction)
         stats = {"assigned": counts["assigned"], "eligible": len(counts["pool"]), "remaining": counts["remaining"]}
         unavailable = json_records(counts["missing_coords"])

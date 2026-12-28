@@ -157,3 +157,42 @@ def test_bet_resume_rejects_partial_placement_and_can_retry(api_environment):
                 select count(*),count(distinct schedule_date),count(distinct store_id)
                 from fp_member.schedule_items where schedule_date>='2027-12-30'
             """).one() == (200, 100, 200)
+
+
+def test_bet_existing_placeholder_and_short_manual_window(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as db:
+        db.exec_driver_sql("""
+            insert into fp_member.stores
+                (store_number, latitude, longitude, assigned_brand_team_id, active, created_at, updated_at)
+            values ('202',0,0,1,true,now(),now()), ('303',40.4,-82.5,1,true,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/bet-planning"
+    data = dict(team=1, start="2028-02-29", end="2028-02-29", capacity=2, weekdays=["Tuesday"],
+                direction="start north", name="Boundary")
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+
+        def post(action, **params):
+            return client.post(path + "/" + action, json={**data, **params})
+
+        short = post("draft", manual=[3, 1], capacity=1)
+        assert short.status_code == 400 and "2 selected" in short.json()["error"]
+        assert post("draft", manual=[1, 2]).status_code == 409
+        options = client.get(path + "?manual=true").json()
+        assert [s["id"] for s in options["stores"]] == [1, 3]
+        assert [(s["id"], s["latitude"], s["longitude"]) for s in options["excluded"]] == [(2, None, None)]
+        assert post("manual-csv", manual=[1, 2]).status_code == 409
+        assert post("area-route", points=[[0, 0]], radius=1000, target=3).json()["ids"] == []
+        counts = post("check").json()
+        assert (counts["assigned"], counts["remaining"], counts["eligible"]) == (3, 3, 2)
+        assert [s["store_number"] for s in counts["missing"]] == ["202"]
+        automatic = post("draft").json()
+        assert {s["store_id"] for s in automatic["rows"]} == {1, 3}
+        assert automatic["missing_coordinates"] == counts["missing"]
+        ready = post("draft", manual=[3, 1]).json()
+        assert [s["store_id"] for s in ready["rows"]] == [3, 1]
+        assert post("publish", manual=[3, 1], signature=ready["signature"], confirm=True).json()["created"] == 2

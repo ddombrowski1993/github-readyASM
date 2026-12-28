@@ -9,6 +9,7 @@ import pandas as pd
 from sqlalchemy import select, text
 
 from src import calibration_schedule, scheduler
+from src.manager_rollup import unmappable_stores
 from src.models import AuditLog, Schedule, ScheduleItem, Store
 from src.pmt_schedule_reader import read_query
 from src.react_brand_schedule import DAYS, DIRECTIONS as EDGE_DIRECTIONS
@@ -228,7 +229,14 @@ def prepare(session, data, *, actor=None):
         basis, tech, city or tech.get("base_city") or tech.get("home_city"),
         state or tech.get("base_state") or tech.get("home_state"), location, *coordinates, geocode=geocode,
     )
-    stores = calibration_schedule.assigned_calibration_stores(employee, query=query)
+    stores = calibration_schedule.assigned_calibration_stores(employee, query=query, include_missing=True)
+    invalid = unmappable_stores(stores)
+    missing = stores.loc[invalid, "store_number"].astype(str).tolist()
+    if missing:
+        examples = ", ".join(missing[:10]) + ("…" if len(missing) > 10 else "")
+        warning = (f"{warning} Excluded from routing due to missing or invalid coordinates "
+                   f"({len(missing)}) — {examples}. Check the store register.").strip()
+        stores = stores.loc[~invalid]
     draft = scheduler.build_schedule_preview(stores, start, end, weekdays, capacity, direction, lat, lon)
     draft = apply_edits(draft, data.get("edits", []), start, end)
     conflicts = scheduler.schedule_publish_conflicts(draft, GROUP, employee_id=employee, session=session)
@@ -249,6 +257,8 @@ def prepare(session, data, *, actor=None):
                "capacity": {"stores_per_week": len(weekdays) * capacity, "workdays": workdays,
                             "days_needed": needed, "estimated_finish": estimated.isoformat() if estimated else None,
                             "exceeds_range": bool(estimated and estimated > end)}}
+    if missing:
+        payload["missing_coordinates"] = missing
     signature = sha256(json.dumps([employee, str(start), str(end), weekdays, payload], sort_keys=True).encode()).hexdigest()
     if actor is None:
         return {**payload, "signature": signature}

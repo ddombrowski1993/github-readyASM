@@ -76,6 +76,12 @@ Check the proposed dates, transfers and backlog. If a previous technician comple
 
 In **All Schedules**, choose one service and open **Year-end projection**. The unscheduled figure counts active assigned stores that have neither a recorded completion on a current schedule nor a planned stop from today through December. Each store counts once. Earlier years' completions on current schedules still count. For repeat work, check the current release and its outstanding responsibilities separately. Agenda filters leave this workspace total unchanged.
 
+### Check locations before publishing
+
+Look for missing coordinates in the PMT unscheduled list, the BET assignment review and the Calibration draft warning. Check the store number, street, ZIP, city, state and map position in the store register. A point at 0,0 cannot be used for routing. For towns with the same name or stores sharing a marker, confirm the location against your directory. Correct the store, regenerate the draft and verify the stop before publishing.
+
+If only part of a manual BET route fits, extend the date range, increase daily capacity where practical or select fewer stops. Review the remaining stores separately.
+
 ## Reuse scheduling options
 
 PMT, BET and Calibration each keep their existing advanced settings. **Remember options** stores selected settings on this device. Choose **Apply remembered options** before creating a draft and check the summary. PMT keeps direction, mode and daily limit. BET and Calibration keep direction, daily capacity and workdays. People, territories, dates, travel locations and assignments stay out of these saved preferences. Each service keeps its own settings. **Forget options** removes the saved choice.
