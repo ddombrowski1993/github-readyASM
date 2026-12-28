@@ -62,28 +62,42 @@ def _next_form(prior, data):
             not all(isinstance(key, str) for key in order)):
         raise ApiError(400, "Keep the six walkthrough sections and up to 100 questions.")
     next_id = prior["next_id"]
+    existing = {q["id"]: q for section in prior["sections"] for q in section["questions"]}
     sections, active = [], {}
     for source, old in zip(supplied, prior["sections"]):
         if not isinstance(source, dict) or not isinstance(source.get("questions"), list):
             raise ApiError(400, "Check the questions in each section.")
-        existing = {q["id"]: q for q in old["questions"]}
         questions = []
         for raw in source["questions"]:
             key = raw.get("id") if isinstance(raw, dict) else None
             if (not isinstance(key, str) or not re.fullmatch("[1-9][0-9]{0,6}", key)
                     or key in active or (key not in existing and int(key) < prior["next_id"])):
-                raise ApiError(400, "Keep each existing question in its section and use a new ID for additions.")
-            saved = existing.get(key)
+                raise ApiError(400, "Use each question ID once and a new ID for additions.")
+            saved = existing.get(key, {})
             kind = raw.get("type")
-            if (saved and kind != saved["type"]) or (not saved and kind not in ("choice", "quantity")):
-                raise ApiError(400, "Keep existing input types. Add choices or quantities for new questions.")
-            when = saved.get("when") if saved else None
-            if raw.get("when") != when:
-                raise ApiError(400, "Keep existing follow-up rules.")
+            required = raw.get("required", saved.get("required", True))
+            if not isinstance(required, bool):
+                raise ApiError(400, "Select required or optional for each question.")
+            # Omitting the property preserves a saved trigger. Explicit null removes it.
+            when = raw.get("when", saved.get("when"))
+            if key in ("1", "2"):
+                if kind != saved["type"] or when is not None or not required:
+                    raise ApiError(400, "The store number and address must keep their original required formats.")
+            elif kind not in ("choice", "quantity", "text"):
+                raise ApiError(400, "Choose buttons, whole number or text for the response.")
             item = dict(id=key, text=_label(raw.get("text"), 160), type=kind)
-            if saved and saved.get("source") and item["text"] == saved["text"]:
+            if not required:
+                item["required"] = False
+            if saved.get("source") and item["text"] == saved["text"]:
                 item["source"] = saved["source"]
-            if when:
+            if when is not None:
+                if not isinstance(when, list) or len(when) != 2 or not all(isinstance(v, str) for v in when):
+                    raise ApiError(400, f"Choose a valid follow-up rule for question {key}.")
+                # Only earlier unconditional choices can be parents. This prevents
+                # cycles and makes eligibility independent of stale hidden responses.
+                parent = active.get(when[0])
+                if not parent or "when" in parent or when[1] not in parent.get("options", []):
+                    raise ApiError(400, f"Question {key} needs a choice from an earlier unconditional question.")
                 item["when"] = when
             if kind == "choice":
                 item["options"] = _choice_options(raw.get("options"))
@@ -91,13 +105,9 @@ def _next_form(prior, data):
             questions.append(item)
             next_id = max(next_id, int(key) + 1)
         sections.append(dict(title=old["title"], questions=questions))
-    if set(order) != active.keys() or len(order) != len(active) or order[:2] != ["1", "2"]:
+    if (set(order) != active.keys() or len(order) != len(active) or order[:2] != ["1", "2"]
+            or [q["id"] for q in sections[0]["questions"][:2]] != ["1", "2"]):
         raise ApiError(400, "Keep the store number and address first and list every question once.")
-    for question in active.values():
-        if "when" in question:
-            parent, value = question["when"]
-            if value not in active.get(parent, {}).get("options", []):
-                raise ApiError(400, f"Question {question['id']} depends on question {parent} and the choice {value}.")
     return dict(version=prior["version"] + 1, next_id=next_id, sections=sections, order=order)
 
 
@@ -105,6 +115,10 @@ def _publish(request, data):
     actor = admin_actor(request)
     with request.app.state.engine.begin() as db:
         confirm_connection_access(request, db, actor)
+        if "preview" in request.query_params:
+            if request.query_params.getlist("preview") != ["1"]:
+                raise ApiError(400, "Choose a valid survey preview.")
+            return JSONResponse(_next_form(get_template(db), data))
         db.execute(text("select pg_advisory_xact_lock(hashtext('react_turnover_templates'))"))
         form = _next_form(get_template(db), data)
         db.execute(text("""

@@ -44,8 +44,9 @@ def _fields(record, question):
     answers = record["answers"]
     key, when = question["id"], question.get("when")
     if when and answers.get(when[0]) != when[1]:
-        return ("Not applicable" if answers.get(when[0]) else "Unanswered"), ""
-    return answers.get(key, "Unanswered"), record["notes"].get(key, "")
+        return "Not applicable", ""
+    empty = "Unanswered" if question.get("required", True) else "Optional — unanswered"
+    return answers.get(key, empty), record["notes"].get(key, "")
 
 
 def _excel_cell(sheet, value, *, heading=False, emphasis=False):
@@ -165,8 +166,11 @@ def consolidated(records, templates=None):
         headings = ["Store Number", "Store Address", "City", "State", "Survey Date", "Survey Type",
                     "ASM", "Region", "Status", "Survey ID"] + [f'Q{k} · {latest[k]["text"]}' for k in order]
         headings.append("Template version")
-        sheet = _register(book, "Surveys", headings, [18, 40, 25, 14, 18, 22, 26, 26, 20, 42]
-                          + [40 if k == "2" else 25 for k in order] + [18])
+        widths = [18, 40, 25, 14, 18, 22, 26, 26, 20, 42]
+        for key in order:
+            long_answer = any(t.get(key, {}).get("type") == "text" for t in revisions.values())
+            widths.append(54 if long_answer or len(latest[key]["text"]) > 80 else 40 if key == "2" else 25)
+        sheet = _register(book, "Surveys", headings, widths + [18])
         notes = _register(book, "Notes", ["Store Number", "Survey Date", "Survey ID", "Question ID",
                                          "Question Text", "Notes"], [18, 16, 42, 14, 42, 65])
         if len(revisions) > 1:
@@ -298,10 +302,31 @@ class _SurveyPDF:
         key = question["id"]
         answer, note = _fields(self.record, question)
         prompt = _wrap(question["text"], 352, self.regular, 10.5)
-        value = _wrap(answer, 138, self.bold, 10.5)
-        notes = _wrap(note, 464, self.regular, 10)
-        height = 19 + 12 * (max(len(prompt), len(value)) - 1) + 13 * len(notes)
-        return key, prompt, value, notes, height
+        # Keep long answers out of the narrow numeric / choice column.
+        free_text = question["type"] == "text" and key in self.record["answers"]
+        value = [] if free_text else _wrap(answer, 138, self.bold, 10.5)
+        blocks = []
+        if free_text:
+            blocks.append(("Response", _wrap(answer, 443, self.regular, 10)))
+        if note:
+            blocks.append(("Note", _wrap(note, 464, self.regular, 10)))
+        height = 19 + 12 * (max(len(prompt), len(value)) - 1)
+        return key, prompt, value, blocks, height + 13 * sum(len(lines) for _, lines in blocks)
+
+    def block(self, title, key, label, lines):
+        for n, line in enumerate(lines):
+            if self.y + 13 > self.bottom:
+                self.page.showPage()
+                self.begin()
+                self.section(title, continued=True)
+                item = "Notes" if label == "Note" else label
+                self.text(44, self.y + 13, f"Question {key}  /  {item} continued", 10, bold=True)
+                self.y += 20
+            if n == 0:
+                self.text(70, self.y + 7, label, 9, bold=True, color=GREEN)
+            self.text(104 if label == "Note" else 125, self.y + 7, line, 10,
+                      color=MUTED if label == "Note" else NAVY)
+            self.y += 13
 
     def render(self):
         self.begin()
@@ -312,12 +337,12 @@ class _SurveyPDF:
                 continue
             title = section["title"]
             # Keep the section label with its first responses, and each answer with
-            # its prompt. Only notes exceeding a full page need to continue.
+            # its prompt. Long notes and text answers can continue onto a new page.
             if self.y + 31 + sum(r[4] for r in rows[:2]) > self.bottom:
                 self.page.showPage()
                 self.begin()
             self.section(title)
-            for i, (key, prompt, value, notes, height) in enumerate(rows):
+            for i, (key, prompt, value, blocks, height) in enumerate(rows):
                 if i and self.y + height > self.bottom:
                     self.page.showPage()
                     self.begin()
@@ -327,18 +352,9 @@ class _SurveyPDF:
                     self.text(70, self.y + 13 + n * 12, line, 10.5)
                 for n, line in enumerate(value):
                     self.text(568, self.y + 13 + n * 12, line, 10.5, bold=True, right=True)
-                self.y += height - 13 * len(notes)
-                for n, line in enumerate(notes):
-                    if self.y + 13 > self.bottom:
-                        self.page.showPage()
-                        self.begin()
-                        self.section(title, continued=True)
-                        self.text(44, self.y + 13, f"Question {key}  /  Notes continued", 10, bold=True)
-                        self.y += 20
-                    if n == 0:
-                        self.text(70, self.y + 7, "Note", 9, bold=True, color=GREEN)
-                    self.text(104, self.y + 7, line, 10, color=MUTED)
-                    self.y += 13
+                self.y += height - 13 * sum(len(lines) for _, lines in blocks)
+                for label, lines in blocks:
+                    self.block(title, key, label, lines)
                 self.line(self.y)
         self.page.save()
 

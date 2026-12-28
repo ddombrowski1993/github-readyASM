@@ -335,3 +335,99 @@ def test_turnover_admin_template_versions_and_restore(clients, api_environment, 
     finally:
         restored.dispose()
         subprocess.run(["dropdb", *socket, dbname], check=True)
+
+
+def test_turnover_template_preview_reorder_types_optional_and_historical_files(clients, api_environment):
+    from copy import deepcopy
+
+    from pypdf import PdfReader
+
+    c, admin, manager = clients("member"), clients("admin"), clients("manager")
+    path = "/api/turnover-template"
+    preview = path + "?preview=1"
+    form = admin.get(path).json()
+    form["sections"][1]["questions"][0]["text"] = "Tree count at turnover"
+    v2 = posted(admin, form, path)
+    old = posted(c, dict(complete(), template_version=2))
+    existing_draft = posted(c, dict(complete(), template_version=2, action="save"))
+
+    def exported(identifier):
+        xlsx = manager.get(MANAGED, params=dict(id=identifier, export="xlsx"))
+        pdf = manager.get(MANAGED, params=dict(id=identifier, export="pdf"))
+        assert xlsx.is_success and pdf.is_success
+        sheet = load_workbook(BytesIO(xlsx.content)).active
+        return list(sheet.values), [page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages]
+
+    original = exported(old["id"])
+    assert original[0][16][1:3] == ("Tree count at turnover", 0)
+    assert "Tree count at turnover" in " ".join(original[1])
+
+    def question(form, key):
+        return next(q for section in form["sections"] for q in section["questions"] if q["id"] == key)
+
+    # Check cross-section moves, a within-section reorder, two response format
+    # changes, edited options, a changed trigger and an explicitly cleared trigger.
+    next_form = deepcopy(v2)
+    grounds, exterior = (next_form["sections"][i]["questions"] for i in (1, 2))
+    exterior.append(grounds.pop(0))
+    grounds[0], grounds[1] = grounds[1], grounds[0]
+    next_form["order"].remove("12")
+    next_form["order"].append("12")
+    question(next_form, "12").update(type="text", text="Describe the trees")
+    question(next_form, "13").update(type="choice", options=["Mature", "Young"], required=False)
+    question(next_form, "50").update(type="quantity", text="Backflow count", required=False)
+    question(next_form, "10")["options"] = ["Inside", "Exterior"]
+    question(next_form, "46")["when"] = ["10", "Exterior"]
+    question(next_form, "16")["when"] = None
+    exterior.append(dict(id="51", type="text", text="Access instructions", when=["3", "Franchise"]))
+    next_form["order"].append("51")
+    assert c.post(preview, json=next_form).status_code == manager.post(preview, json=next_form).status_code == 403
+    assert admin.post(path + "?preview=0", json=next_form).status_code == 400
+    for key, change in (
+        ("1", {"type": "text"}), ("2", {"required": False}), ("4", {"required": 0}),
+        ("10", {"type": "quantity"}), ("10", {"options": ["Inside", "Outside"]}),
+        ("3", {"options": ["Corporate", "Other"]}), ("3", {"when": ["4", "Yes"]}),
+        ("46", {"when": ["4", "Yes"]}), ("46", {"when": ["10"]}),
+        ("46", {"when": ["10", "Gone"]}), ("51", {"when": ["51", "Yes"]}),
+    ):
+        invalid = deepcopy(next_form)
+        question(invalid, key).update(change)
+        for action in (preview, path):
+            assert admin.post(action, json=invalid).status_code == 400
+    invalid = deepcopy(next_form)
+    invalid["sections"][1]["questions"].insert(0, invalid["sections"][0]["questions"].pop(1))
+    assert admin.post(path, json=invalid).status_code == 400
+    candidate = posted(admin, next_form, preview)
+    assert candidate["version"] == 3 and candidate["order"][-2:] == ["12", "51"]
+    assert [q["id"] for q in candidate["sections"][1]["questions"][:2]] == ["14", "13"]
+    assert "when" not in question(candidate, "16") and "options" not in question(candidate, "50")
+    assert admin.get(path).json() == v2 and c.get(AREA, params={"template": 1}).json()["template"] == v2
+    with api_environment.connect() as db:
+        assert db.scalar(text("select count(*) from public.react_turnover_templates")) == 1
+        assert db.scalar(text("select count(*) from fp_member.turnover_surveys")) == 2
+    assert posted(admin, next_form, path) == candidate
+    assert admin.post(preview, json=next_form).status_code == 409
+
+    fresh = dict(complete(), template_version=3)
+    fresh["answers"].update({"12": "Young elms", "10": "Exterior", "51": "Use the east gate"})
+    del fresh["answers"]["13"], fresh["answers"]["50"]
+    for key, invalid_value in [("12", 0), ("12", "a"*501), ("13", "Wrong"), ("46", ""),
+                               ("50", -1), ("51", "   ")]:
+        invalid = dict(fresh, answers={**fresh["answers"], key: invalid_value})
+        assert c.post(AREA, json=invalid).status_code == 400
+    row = posted(c, fresh)
+    assert row["answered"] == row["applicable"] == 46 and "13" not in row["answers"]
+    assert row["notes"]["13"] == "Inspection note 13"
+    edit = dict(fresh, id=uid(), request_id=uid())
+    edit["answers"].update({"13": "Mature", "50": 0, "10": "Inside", "51": "A"*500})
+    changed = posted(c, edit)
+    assert changed["answered"] == changed["applicable"] == 45
+    assert "46" not in changed["answers"] and "46" not in changed["notes"]
+    assert changed["answers"]["50"] == 0 and changed["answers"]["13"] == "Mature"
+    assert len(changed["answers"]["51"]) == 500
+    new_sheet, new_pdf = exported(row["id"])
+    assert new_sheet[-2][0:3] == (12, "Describe the trees", "Young elms")
+    assert new_sheet[-1][0:3] == (51, "Access instructions", "Use the east gate")
+    assert "Young elms" in " ".join(new_pdf)
+    assert exported(old["id"]) == original
+    assert c.get(AREA, params=dict(id=existing_draft["id"])).json() == existing_draft

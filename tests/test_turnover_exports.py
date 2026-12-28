@@ -1,4 +1,5 @@
 """Known-answer file comparisons for the 46 original prompts plus backflows."""
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -103,6 +104,48 @@ def test_wrapped_notes_escaped_text_and_continuation():
     assert joined.count("X") == 984 and "End of note" in joined and "A & B <C>" in joined
     assert sum(len(word) for word in joined.split() if set(word) == {"W"}) == 2000
     assert "Notes continued" in joined
+
+
+def test_optional_and_conditional_values_after_reorder_and_input_changes():
+    record = direct_record()
+    template = deepcopy(reports.TEMPLATE)
+    record.update(template_version=2, template=template)
+    template["version"] = 2
+    # Move the former quantity beside the ownership prompt and turn it into text.
+    store, grounds = template["sections"][:2]
+    question = grounds["questions"].pop(0)
+    assert question["id"] == "12"
+    question.update(type="text", text="Grounds description")
+    store["questions"].insert(3, question)
+    template["order"].remove("12")
+    template["order"].insert(3, "12")
+    long_value = "=Site & roof\n" + "X\n" * 240 + "End tag"
+    assert len(long_value) == 500
+    record["answers"]["12"] = long_value
+    record["notes"]["12"] = "Photo on file"
+    pond = next(q for q in grounds["questions"] if q["id"] == "15")
+    pond["required"] = False
+    del record["answers"]["15"]
+    record["notes"].update({"15": "Check on next visit", "16": "Stale location"})
+    sheet = load_workbook(BytesIO(reports.individual(record, "xlsx"))).active
+    cells = {str(r[0].value): r[2:] for r in list(sheet.rows)[3:]}
+    assert sheet["A7"].value == 12 and sheet["B7"].value == "Grounds description"
+    assert cells["12"][0].value == long_value and cells["12"][0].data_type == "s"
+    assert [c.value for c in cells["15"]] == ["Optional — unanswered", "Check on next visit"]
+    assert [c.value for c in cells["16"]] == ["Not applicable", None]
+    workbook = load_workbook(BytesIO(reports.consolidated([record], templates=[template])))
+    summary = workbook["Surveys"]
+    assert summary["N1"].value == "Q12 · Grounds description"
+    assert summary["N2"].data_type == "s" and summary["N2"].value == long_value
+    assert summary.cell(2, 11 + template["order"].index("15")).value == "Optional — unanswered"
+    assert summary.cell(2, 11 + template["order"].index("16")).value == "Not applicable"
+    pages = PdfReader(BytesIO(reports.individual(record, "pdf"))).pages
+    pdf = " ".join(" ".join(p.extract_text().split()) for p in pages)
+    assert pdf.index("12 Grounds description") < pdf.index("4 Has the franchise")
+    assert "Optional — unanswered" in pdf and "Not applicable" in pdf
+    assert "Check on next visit" in pdf and "Stale location" not in pdf
+    assert "Response continued" in pdf and pdf.count("X") == 240
+    assert "=Site & roof" in pdf and "End tag Note Photo on file" in pdf
 
 
 def compare_individual(db, workbook, pdf):

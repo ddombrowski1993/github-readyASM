@@ -57,13 +57,16 @@ def _questionnaire(data, complete, template):
     if (not isinstance(raw, dict) or not isinstance(annotations, dict)
             or (raw.keys() | annotations.keys()) - questions.keys()):
         raise ApiError(400, "Use the questions in this survey template.")
-    answers, notes, applicable = {}, {}, 0
+    answers, notes, applicable, answered = {}, {}, 0, 0
     for key, question in questions.items():
         when = question.get("when")
         if when and raw.get(when[0]) != when[1]:
             # Recompute on every save. Never publish an old hidden value or note.
             continue
-        applicable += 1
+        # Cards and the completion gate track required responses only. An
+        # optional answer or note is still validated, stored and exported.
+        required = question.get("required", True)
+        applicable += int(required)
         note = _string(annotations.get(key, ""), 2000)
         if note:
             notes[key] = note
@@ -74,8 +77,8 @@ def _questionnaire(data, complete, template):
         if kind == "store":
             if not isinstance(value, str) or not re.fullmatch("[0-9]{1,5}", value):
                 raise ApiError(400, "Enter the five-digit store number.")
-        elif kind == "address":
-            value = _string(value, 255)
+        elif kind in ("address", "text"):
+            value = _string(value, 255 if kind == "address" else 500)
             if not value:
                 continue
         elif kind == "quantity":
@@ -84,6 +87,8 @@ def _questionnaire(data, complete, template):
         elif value not in question["options"]:
             raise ApiError(400, f"Choose a listed response for question {key}.")
         answers[key] = value
+        if required and (kind != "store" or len(value) == 5):
+            answered += 1
 
     survey_type = data.get("survey_type", "")
     if survey_type not in ("", *TYPES):
@@ -94,7 +99,6 @@ def _questionnaire(data, complete, template):
     if type(section) is not int or not 0 <= section <= len(template["sections"]):
         raise ApiError(400, "Choose a survey section.")
     number = answers.get("1", "")
-    answered = len(answers) - int(0 < len(number) < 5)
     if complete and (answered != applicable or not survey_date or not survey_type):
         raise ApiError(400, "Review the survey date, type and unanswered questions before completion.")
     return dict(answers=json.dumps(answers), notes=json.dumps(notes), store_number=number,
