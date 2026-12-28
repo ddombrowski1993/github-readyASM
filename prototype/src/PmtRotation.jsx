@@ -1,4 +1,5 @@
 import { scheduleReports } from './ScheduleExports'
+import { currentMonth } from './pmtVisitDate'
 import React, { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarDays, ClipboardList, Download, Store } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -40,7 +41,7 @@ export default function PmtRotation({ workspace, endpoint, onExpired }) {
 function Rotation({ workspace, runs, endpoint, onExpired }) {
   const [run, setRun] = useState(String(runs[0]?.id || ''))
   const [period, setPeriod] = useState(!runs.length)
-  const [start, setStart] = useState(runs[0]?.cycle_start.slice(0, 7) || new Date().toISOString().slice(0, 7))
+  const [start, setStart] = useState(runs[0]?.cycle_start.slice(0, 7) || currentMonth())
   const [months, setMonths] = useState(periods.includes(runs[0]?.months) ? String(runs[0].months) : '6')
   const [review, setReview] = useState(null)
   const [employee, setEmployee] = useState('')

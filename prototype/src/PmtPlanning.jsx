@@ -1,6 +1,6 @@
 import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
-import { visitDate } from './pmtVisitDate'
+import { currentMonth, visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { focusSection, ScheduleSetup } from './ScheduleSteps'
 import { useDraftGuard } from './draftGuard'
@@ -39,7 +39,6 @@ const publications = {
     confirm: 'Confirm replacing all listed unfinished stops for these technicians',
   },
 }
-const currentMonth = () => new Date().toISOString().slice(0, 7)
 const upcomingMonth = () => {
   const now = new Date()
   return new Date(Date.UTC(now.getFullYear(), now.getMonth() + (now.getDate() === 1 ? 0 : 1), 1)).toISOString().slice(0, 7)

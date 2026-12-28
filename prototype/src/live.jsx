@@ -26,10 +26,21 @@ const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
 
 export async function api(path, options) {
-  const response = await fetch('/api/' + path, options)
-  const body = await response.json().catch(() => ({}))
+  let response, body
+  try {
+    response = await fetch('/api/' + path, options)
+    body = await response.json()
+  } catch (cause) {
+    if (options?.signal?.aborted) throw cause
+    // A lost response can follow a committed write. Never treat it as a receipt.
+    if (!response || response.ok) {
+      throw new Error(options?.method === 'POST'
+        ? 'Field Planner could not confirm the result. Check the saved records before retrying.'
+        : 'Field Planner could not read the response. Check your connection and try again.')
+    }
+  }
   if (!response.ok) {
-    const error = new Error(body.error || 'Field Planner could not load this request.')
+    const error = new Error(body?.error || 'Field Planner could not load this request.')
     error.status = response.status
     throw error
   }

@@ -1,4 +1,4 @@
-import { visitDate } from './pmtVisitDate'
+import { currentMonth, visitDate } from './pmtVisitDate'
 import React, { useState } from 'react'
 import { ArrowDown, ArrowUp, MapPin, Route, Store, Trash2 } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -29,7 +29,7 @@ export default function PmtMapRoute({ plan, layers, initial, initialMonth, route
 
 function RouteEditor({ employee, plan, layers, initialMonth, routeGuard, path, onExpired, onSaved, busy, setBusy }) {
   const first = month(plan.start), last = month(plan.end)
-  const today = month(new Date().toISOString())
+  const today = currentMonth()
   const selected = initialMonth >= first && initialMonth <= last ? initialMonth : ''
   const [from, setFrom] = useState(selected || first)
   const [to, setTo] = useState(selected || last)

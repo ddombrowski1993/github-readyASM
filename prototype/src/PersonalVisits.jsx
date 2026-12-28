@@ -207,10 +207,10 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
     const timer=setInterval(()=>setDay(localNow().day),30000)
     return ()=>clearInterval(timer)
   },[])
-  const {data,error,pending} = useResource(base+'/personal?day='+day+'&revision='+revision,onExpired,true)
+  const {data,error,pending} = useResource(base+'/personal?day='+day+'&revision='+revision,onExpired,tab!=='today')
   const routes = data?.routes.filter(r=>r.day===day) || []
   const selected = tab==='today' ? context.id || routes.find(r=>r.outstanding)?.id || routes[0]?.id : tab==='saved'?context.id:null
-  const detail = useResource(selected?base+'/route?id='+selected+'&revision='+revision:null,onExpired,true)
+  const detail = useResource(selected?base+'/route?id='+selected+'&revision='+revision:null,onExpired)
   const route = detail.data?.id===selected ? detail.data : null
   useEffect(()=>{
     choose(tab==='quick' && context.storeId ? data?.stores.find(s=>s.store_id===context.storeId) || null : null)
@@ -229,7 +229,11 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
     } finally {lock(false)}
   }
   const open = (id,date)=>go(date===day?'today':'saved',{id,day:date})
-  if (!data) return <Pending error={error}/>
+  const datePicker = tab==='today' && <div className="visit-actions">
+    <label>Activity date<input type="date" value={day} onChange={e=>{if(e.target.value) change('today',{day:e.target.value})}}/></label>
+    {day!==today && <Button onClick={()=>change('today')}>Back to today</Button>}
+  </div>
+  if (!data) return <>{datePicker}<Pending error={error}/></>
   const props = {data,save,dirty,base,change}
   const feedback = (!notice?.tab || notice.tab===tab) && notice
   const appointments = data.appointments.filter(a=>a.scheduled_date===day)
@@ -242,10 +246,7 @@ export default function PersonalVisits({tab,base,onExpired,revision,refresh,cont
       {quick?<VisitEntry {...props} row={quick} close={()=>choose(null)}/>:<StoreSearch data={data} quick select={choose}/>}
     </Panel>}
     {tab==='history' && <HistoryView context={context} {...props} {...{revision,onExpired}}/>}
-    {tab==='today' && <div className="visit-actions">
-      <label>Activity date<input type="date" value={day} onChange={e=>{if(e.target.value) change('today',{day:e.target.value})}}/></label>
-      {day!==today && <Button onClick={()=>change('today')}>Back to today</Button>}
-    </div>}
+    {datePicker}
     {tab==='today' && routes.length>1 && <label>Today's route<select value={selected}
       onChange={e=>change('today',{day,id:+e.target.value})}>
       {routes.map(r=><option key={r.id} value={r.id}>{r.name} · {progress(r)}</option>)}</select></label>}

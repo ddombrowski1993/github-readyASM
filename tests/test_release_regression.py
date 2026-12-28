@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from test_react_api_postgres import api_environment, private_postgres, react_test_url
+from test_react_api_postgres import api_environment, private_postgres, react_test_url, run_browser_workflow
 from test_personal_visits import personal
 from src.personal_schema import ready
 
@@ -62,3 +62,11 @@ def test_visit_backup_restores_rows_and_sequences(personal, private_postgres, re
             conn.close()
     finally:
         subprocess.run(["dropdb", *socket, name], check=True)
+
+
+def test_browser_calendar_and_interrupted_visits(personal, monkeypatch):
+    run_browser_workflow(monkeypatch, "reliability.cjs")
+    with personal.connect() as db:
+        assert db.execute(text("""select v.comments, v.visit_date::text, c.owner_id
+            from fp_member.personal_checkins c join fp_member.site_visits v on v.id=c.visit_id
+            order by v.id""")).all() == [("Saved once", "2028-02-29", 3)]

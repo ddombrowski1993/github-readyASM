@@ -24,3 +24,17 @@ The baseline contains 737 collected cases. Each browser test uses a local React 
 In a disposable migrated workspace, removing the default for the route version made an ordinary insert fail. Both the web API and deployment preflight still reported the schema ready. The shared catalog check had verified column types and keys but missed fields omitted from inserts. It now checks for generation of route and place IDs, route version and update time. A broken workspace is flagged independently. The additive installer does not change an existing malformed column. Review any such failure before authorizing a repair.
 
 The test removed each of four defaults in a separate rollback, confirmed an actual insert failed, and verified rejection while a second workspace stayed ready. The original missing-table, repeated migration and rollback cases passed. A separate custom-format dump restored into a fresh socket-only database preserved visit values, a private place and the sequence needed by the next insert. These checks used PostgreSQL 16 and demonstration records.
+
+### R2 · High · False confirmation after interrupted saves
+
+The React JSON client returned an empty object for an unreadable successful response. A phone-sized Quick Record Visit test received HTML instead of a receipt, displayed success and closed the editor without a write. It now reports an unconfirmed result, preserves the input, and advises checking records before retrying. Non-success responses retain their HTTP status so expired sessions still trigger sign-in. The test also cuts the reply after the server commits, retries with the original request ID, reloads and verifies one saved check-in in PostgreSQL.
+
+### R3 · High · Wrong day and month at calendar boundaries
+
+With the browser in Ohio at 9:15 pm on leap day 2028, PMT opened March because the month default was taken from a UTC timestamp. PMT planning, map route limits and the rotation fallback now use the browser's local month. The browser test checks February 29 and December 31. This does not change scheduling algorithms or the server clock.
+
+When loading March 1 failed, Today's Visits displayed February 29's check-in under March 1. The retained response for a different date is no longer presented as current. The activity picker remains available to return to the previous day. Reopening the prior date shows the saved visit.
+
+### R4 · Low · Stale API coverage test
+
+The registry check flagged account-specific module preferences and cross-module workspace search. These endpoints have distinct authorization checks. The former must remain reachable to restore hidden tools, and search filters each result type. The registry test now explicitly identifies these two routes and points to the functional checks. No application permissions changed. Signed-out access, hidden modules, a different workspace, the all-disabled screen, large search and search navigation passed.

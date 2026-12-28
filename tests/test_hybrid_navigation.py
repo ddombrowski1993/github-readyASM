@@ -231,6 +231,10 @@ def test_module_registry_covers_operational_api_routes():
     from src.section_exports import MODULES as export_modules
     assert export_modules["gps"] == modules.GPS and set(export_modules.values()) <= modules.MODULES
     shared.add("/api/workspaces/{workspace}/section-export")
+    # Search checks each result's module inside react_search.search. My Settings
+    # must stay available to restore hidden modules. Both require sign-in, and
+    # test_field_search and test_personal_modules exercise the access checks.
+    shared.update({"/api/workspaces/{workspace}/search", "/api/my-modules"})
     paths = {node.args[0].value for node in ast.walk(tree)
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Route"
              and isinstance(node.args[0], ast.Constant) and node.args[0].value.startswith("/api/")}
