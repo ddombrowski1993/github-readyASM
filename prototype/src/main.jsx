@@ -35,6 +35,7 @@ const Help = lazy(() => import('./Help'))
 const WorkspaceUndo = lazy(() => import('./WorkspaceUndo'))
 const ManagerTools = lazy(() => import('./ManagerTools'))
 const Attendance = lazy(() => import('./Attendance'))
+const Turnover = lazy(() => import('./Turnover'))
 const SiteVisits = lazy(() => import('./SiteVisits'))
 const Landscaping = lazy(() => import('./Landscaping'))
 const BetServices = lazy(() => import('./BetServices'))
@@ -568,7 +569,7 @@ function App() {
             unavailable: 'Mapping storage needs review. Legacy import tools remain available.',
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
-          {!['Getting Started','GPS Activity & Store Visits'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
+          {!['Getting Started','GPS Activity & Store Visits','New Site Turnover Survey'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
@@ -647,6 +648,10 @@ function App() {
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page + (context?.searchId||'')} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}
+        {page === 'New Site Turnover Survey' && <Suspense fallback={<p role="status">Loading surveys…</p>}>
+          <Turnover key={workspace} workspace={workspace} actor={session.user} onExpired={expire}
+            initial={context} navigate={navigate} />
+        </Suspense>}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
           <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}

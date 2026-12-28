@@ -1,5 +1,5 @@
 import React, {useState} from 'react'
-import {Activity, BarChart3, CalendarDays, ChevronDown, CircleHelp, CloudSun, Compass, FileBarChart, LayoutDashboard, Map, Search, Shield, Store, Users} from 'lucide-react'
+import {Activity, ClipboardCheck, BarChart3, CalendarDays, ChevronDown, CircleHelp, CloudSun, Compass, FileBarChart, LayoutDashboard, Map, Search, Shield, Store, Users} from 'lucide-react'
 import {Daily} from './everyday'
 import {localNow} from './visitLookup'
 import {label} from './availability'
@@ -13,7 +13,7 @@ const groups = [
   {key:'Planning', name:'Schedule Planning', links:[[pmt,CalendarDays],['BET Scheduler',CalendarDays],['Calibration',CalendarDays],['View Schedule',CalendarDays]]},
   {key:'Daily', name:'Daily Operations', links:[['Call-Off & PTO',CalendarDays],['Weather',CloudSun],['Brand Enhancement',Activity]]},
   {key:'Analytics', name:'Reports & Analytics', links:[['equipment',BarChart3],['Work Order Analytics',Activity],['GPS Activity & Store Visits',Map],['Report generation',FileBarChart]]},
-  {key:'Tools', name:'Additional Tools', links:[['Site Visits',Map],['Landscaping',Map],['Follow-Ups',Activity],['Deferred Work Orders',Activity]]},
+  {key:'Tools', name:'Additional Tools', links:[['Site Visits',Map],['New Site Turnover Survey',ClipboardCheck],['Landscaping',Map],['Follow-Ups',Activity],['Deferred Work Orders',Activity]]},
   {key:'Administration', name:'Administration', links:[['Manager tools',Users],['Admin controls',Shield],['Settings',Activity],['My profile',Users]]},
   {key:'Support', links:[['Help',CircleHelp]]},
 ]
@@ -71,6 +71,7 @@ const aliases = {
   'Published schedules':'saved routes published plans',
   equipment:'pm work order analytics equipment reports snapshot comparison since last report',
   Employees:'technicians staff directory',
+  'New Site Turnover Survey':'new store inspection changeover property assessment nti surveys',
 }
 const relatedPages = [
   ['Schedule reconciliation','reassign remaining work',['equipment','Published schedules']],

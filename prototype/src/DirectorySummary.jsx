@@ -37,6 +37,8 @@ export function DirectorySummary({path,identifier,row,store=false,onExpired}) {
         {row.active && directions && <Button onClick={()=>visits('planner')}>Add to route</Button>}
         <Button onClick={()=>visits('history')}>Visit history for this store</Button>
       </>}
+      {store && enabled('New Site Turnover Survey') &&
+        <Button onClick={()=>navigate('New Site Turnover Survey','',{storeNumber:row.store_number})}>Turnover surveys</Button>}
       {!store && row.active && enabled('Call-Off & PTO') && <Button onClick={()=>navigate('Call-Off & PTO','',{view:'add',employee:identifier})}>Record absence</Button>}
       {row.active && enabled('Follow-Ups') && <Button onClick={()=>navigate('Follow-Ups','',{view:'add',focus})}>Create follow-up</Button>}
       {enabled('GPS Activity & Store Visits') && <Button onClick={()=>navigate('GPS Activity & Store Visits','',
