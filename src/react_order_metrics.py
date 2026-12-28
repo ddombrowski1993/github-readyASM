@@ -8,7 +8,7 @@ from sqlalchemy import text
 # The same expressions run on upload (Python) and retained snapshots (PostgreSQL).
 # Explicit negations do not establish an outcome. Cancellation outranks closure.
 STATUS_RULES = (
-    ("Other", r"not (yet )?(completed?|closed|cancell?ed)|incomplete|uncompleted|unclosed"),
+    ("Other", r"not (yet )?(been )?(completed?|closed|cancell?ed)|incomplete|uncompleted|unclosed"),
     ("Canceled", r"cancell?ed"),
     ("Open", r"re[ -]?open(ed)?"),
     ("Completed", r"closed|completed?"),
@@ -27,11 +27,12 @@ def timestamp(value):
     if pd.isna(value) or isinstance(value, (int, float)):
         return pd.NaT
     if isinstance(value, str):
-        # Pandas accepts clock-only and relative strings by supplying today's
-        # date. A later re-import must never change the creation period.
+        # Pandas invents missing calendar fields, e.g. Feb 2028 becomes Feb 1.
+        # A month without a day cannot establish a ticket's creation date.
+        month = r"(?:\d{1,2}|[a-z]{3,9}\.?)"
         raw = value.strip().lower()
         if (raw in {"today", "now", "yesterday", "tomorrow"}
-                or re.fullmatch(r"\d{4}(?:[-/]\d{1,2})?", raw)
+                or re.fullmatch(rf"\d{{4}}(?:[-/ .]+{month})?|{month}[-/ .]+\d{{4}}", raw)
                 or re.match(r"^\d{1,2}:\d{2}", raw) and not re.search(r"\d{4}[-/]\d", raw)):
             return pd.NaT
     try:

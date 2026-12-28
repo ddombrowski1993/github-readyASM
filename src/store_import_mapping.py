@@ -229,7 +229,7 @@ def workbook_identity_mapped(mapping, kind):
 def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
     upload = BytesIO(content)
     upload.name = filename
-    scans = scan_workbook(upload, kind)
+    scans = scan_workbook(upload, kind, sample_once=True)
     usable = [scan for scan in scans if not scan["df"].empty]
     if not usable:
         raise ValueError("No usable sheet was found. Check the file type and include a header row.")
@@ -242,8 +242,16 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
         column and column not in columns for column in selected_mapping.values()
     ):
         raise ValueError("Choose a valid workbook column for each field.")
+    # Any short text (even a memo) can look like a team or a person's
+    # identity. Never create an assignment from those values alone. A reviewed
+    # custom header can still be selected below or loaded from a saved pattern.
+    detected = dict(selected["mapping"])
+    if kind == "employees":
+        for field in ("team", "employee_number", "full_name"):
+            if field in detected and detected[field].reason == "data pattern":
+                del detected[field]
     mapping = {
-        field: match.column for field, match in selected["mapping"].items()
+        field: match.column for field, match in detected.items()
         if kind != "stores" or field not in EXACT_ASSIGNMENT_HEADERS or match.reason != "data pattern"
     }
     mapping.update(selected_mapping)
@@ -264,9 +272,9 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
                 assignments[field] = {"unique": len(names), "sample": names[:20],
                                       "blank": int(values.eq("").sum())}
     required = REQUIRED_FIELDS[kind]
-    uncertain = [key for key in required if key in selected["mapping"] and selected["mapping"][key].confidence < 75]
+    uncertain = [key for key in required if key in detected and detected[key].confidence < 75]
     preview = {
-        "detection": mapping_summary(selected["mapping"], required).to_dict("records"),
+        "detection": mapping_summary(detected, required).to_dict("records"),
         "uncertain": list(dict.fromkeys([*uncertain, *selected["ambiguous"]])),
         "assignments": assignments,
         "sheets": [{"name": scan["sheet"], "usable": not scan["df"].empty,

@@ -205,6 +205,8 @@ def series_nonblank(series):
 
 
 def ratio(series, predicate):
+    if isinstance(series, tuple):
+        return sum(predicate(value) for value in series) / len(series) if series else 0.0
     sample = series_nonblank(series)
     if sample.empty:
         return 0.0
@@ -251,13 +253,16 @@ def pattern_score(series, field):
     return 0
 
 
-def detect_columns(df, import_type):
+def detect_columns(df, import_type, *, sample_once=False):
     candidates = []
     fields = TARGET_FIELDS.get(import_type, TARGET_FIELDS["stores"])
+    # React workbook reviews can score the same column against many possible
+    # fields. Reuse the exact first 100 nonblank strings within this call only.
+    samples = {column: tuple(series_nonblank(df[column])) for column in df.columns} if sample_once else df
     for field in fields:
         for column in df.columns:
             h_score = header_score(column, field)
-            p_score = pattern_score(df[column], field)
+            p_score = pattern_score(samples[column], field)
             score = min(100, max(h_score, p_score, int(h_score * 0.7 + p_score * 0.4)))
             if score >= 45:
                 reason = "header and data pattern" if h_score and p_score else "header alias" if h_score else "data pattern"
@@ -278,8 +283,8 @@ def detect_columns(df, import_type):
     return mapping, candidates, ambiguous
 
 
-def data_score(df, import_type):
-    mapping, _, _ = detect_columns(df, import_type)
+def data_score(df, import_type, *, sample_once=False):
+    mapping, _, _ = detect_columns(df, import_type, sample_once=sample_once)
     score = 0
     for field in REQUIRED_FIELDS.get(import_type, []):
         if field in mapping:
@@ -351,7 +356,7 @@ def dataframe_from_raw(raw, header_row):
     return df.dropna(how="all").fillna("").reset_index(drop=True)
 
 
-def best_header_row(raw, import_type):
+def best_header_row(raw, import_type, *, sample_once=False):
     if raw is None or raw.empty:
         return 0, 0
     best_row = 0
@@ -361,9 +366,9 @@ def best_header_row(raw, import_type):
         df = dataframe_from_raw(raw, row_number)
         if df.empty:
             continue
-        header_text = " ".join(clean_text(value) for value in raw.iloc[row_number].tolist())
-        alias_hits = sum(1 for aliases in FIELD_ALIASES.values() for alias in aliases if key(alias) and key(alias) in key(header_text))
-        score = data_score(df.head(100), import_type) + alias_hits * 8 + min(len(df), 100)
+        header_key = key(" ".join(clean_text(value) for value in raw.iloc[row_number].tolist()))
+        alias_hits = sum(1 for aliases in FIELD_ALIASES.values() for alias in aliases if key(alias) and key(alias) in header_key)
+        score = data_score(df.head(100), import_type, sample_once=sample_once) + alias_hits * 8 + min(len(df), 100)
         if score > best_score:
             best_score = score
             best_row = row_number
@@ -546,7 +551,7 @@ def sheet_names(uploaded_file):
     return pd.ExcelFile(uploaded_file).sheet_names
 
 
-def scan_workbook(uploaded_file, import_type):
+def scan_workbook(uploaded_file, import_type, *, sample_once=False):
     results = []
     if uploaded_file is None:
         return [empty_scan_result("Upload", error="No file was uploaded.")]
@@ -600,7 +605,7 @@ def scan_workbook(uploaded_file, import_type):
             mapping, candidates, ambiguous = {}, [], []
             warnings.append("Sheet does not look like a usable table and was skipped.")
         else:
-            header_row, header_confidence = best_header_row(raw, import_type)
+            header_row, header_confidence = best_header_row(raw, import_type, sample_once=sample_once)
             if not valid_header_row(raw, header_row):
                 df = pd.DataFrame()
                 mapping, candidates, ambiguous = {}, [], []
@@ -611,7 +616,7 @@ def scan_workbook(uploaded_file, import_type):
                     mapping, candidates, ambiguous = {}, [], []
                     warnings.append("The detected header row had no usable data rows under it.")
                 else:
-                    mapping, candidates, ambiguous = detect_columns(df, import_type)
+                    mapping, candidates, ambiguous = detect_columns(df, import_type, sample_once=sample_once)
                     missing = [field for field in REQUIRED_FIELDS.get(import_type, []) if field not in mapping]
                     if missing:
                         warnings.append(
@@ -625,7 +630,7 @@ def scan_workbook(uploaded_file, import_type):
                             + ", ".join(display_field(field) for field in ambiguous)
                             + ". Review Advanced Mapping before importing."
                         )
-        score = data_score(df, import_type) + header_confidence if not df.empty else 0
+        score = data_score(df, import_type, sample_once=sample_once) + header_confidence if not df.empty else 0
         results.append(
             {
                 "sheet": name,

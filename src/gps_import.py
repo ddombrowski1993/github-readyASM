@@ -255,10 +255,26 @@ def normalize(row, mapping, profile):
     idle = minutes(values["idle"], profile["duration"])
     distance = number(values["distance"], "distance")
     origin, dest = point(values, "origin_"), point(values, "")
-    end = instant(values["end"], day, zone, values["end_zone"], profile["dates"])
-    if end and end < start and duration is not None and day:
-        # Only permit a clock rollover corroborated by measured duration.
-        end = instant(values["end"], day + timedelta(days=1), zone, values["end_zone"], profile["dates"])
+
+    def finish(value, begin, measured):
+        # Midnight on a DST transition day can have a different offset from
+        # the next midnight. Retry on the next day only with measured evidence.
+        # make() still verifies the elapsed duration, including clock rounding.
+        rollover = day and begin and measured is not None
+        try:
+            result = instant(value, day, zone, values["end_zone"], profile["dates"])
+        except ValueError:
+            if not rollover or not zone:
+                raise
+            expected = (begin + timedelta(minutes=measured)).astimezone(ZoneInfo(zone))
+            if expected.date() != day + timedelta(days=1):
+                raise
+        else:
+            if not rollover or not result or result >= begin:
+                return result
+        return instant(value, day + timedelta(days=1), zone, values["end_zone"], profile["dates"])
+
+    end = finish(values["end"], start, duration)
 
     def make(kind, start, end, measured, location):
         if start is None:
@@ -298,9 +314,7 @@ def normalize(row, mapping, profile):
         if stop is None:
             raise ValueError("Departure-side stop needs measured duration.")
         return [first, make("stop", start - timedelta(minutes=stop), start, stop, origin)]
-    departure = instant(values["departure"], day, zone, values["end_zone"], profile["dates"])
-    if end and departure and departure < end and day and stop is not None:
-        departure = instant(values["departure"], day + timedelta(days=1), zone, values["end_zone"], profile["dates"])
+    departure = finish(values["departure"], end, stop)
     return [first, make("stop", end, departure, stop, dest)]
 
 

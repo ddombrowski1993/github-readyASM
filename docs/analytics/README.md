@@ -4,6 +4,8 @@
 
 The three reporting pages now open with their scope, results and exceptions. Choose a number or bar to inspect the records behind it. The two completion percentages deliberately answer different questions. Equipment measures eligible maintenance orders. Work Order Analytics measures the share of all selected tickets reported complete. A GPS arrival describes a recorded location and cannot establish service, attendance or productivity.
 
+When preparing ticket files, supply a full creation date. A month alone such as “Feb 2028” or “02/2028” stays undated on import. Check **Other** for explicitly negated outcomes such as “Has not been completed.” For overnight Daily Reports, include the source time zone and measured durations so the importer can verify midnight rollover on clock-change dates. Review rejected rows even when the rest of the file is usable.
+
 ## How to investigate a result
 
 | Starting point | Action | Result in the test district |

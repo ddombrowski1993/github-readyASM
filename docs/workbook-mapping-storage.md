@@ -6,6 +6,8 @@ React and the same-origin Streamlit comparison forms share workspace-owned colum
 
 Older global mappings lack a workspace owner. The hybrid app leaves that file untouched and does not display it to other accounts. To reuse a format, select the intended workspace, preview the original workbook, check Advanced column mapping and save the mapping there. Do this separately for each authorized workspace.
 
+For React employee imports, use clear headers such as **Full Name**, **Employee Number** and **Team**. Separate **First Name** and **Last Name** also work. The preview leaves a field unselected when its only clue to an employee identity or team is the pattern of values in a column. For a custom heading, choose it under **Advanced column mapping** and review the sample before importing. Check older saved formats for accidentally mapped memo columns. Previously saved mappings and team memberships stay in place until reviewed.
+
 ## Keep a private copy before restarting Render
 
 1. In the selected workspace open Employees → Review employee workbook or Stores → Review store workbook.
