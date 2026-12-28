@@ -14,6 +14,7 @@ ATTENDANCE = "Call-Off & PTO"
 ORDERS = "Work Order Analytics"
 GPS = "GPS Activity & Store Visits"
 MANAGER = "Manager tools"
+FORMS = "Forms & Assessments"
 TURNOVER = "New Site Turnover Survey"
 REPORTS = "Report generation"
 PUBLISHED = "Published schedules"
@@ -61,6 +62,7 @@ CATALOG = {
     },
     "Additional Tools": {
         "Site Visits": "Plan visits, record outcomes and review coverage.",
+        FORMS: "Build forms, complete assignments and review shared results.",
         TURNOVER: "Inspect new and changeover sites, resume drafts and export completed surveys.",
         "Landscaping": "Vendor areas, corrections and exports.",
         FOLLOW: "Follow-up register, attachments and reports.",
@@ -84,6 +86,7 @@ REPORT_MODULES = {"Geographic Coverage Report": MAPS, "Workload / Store Assignme
                   "Schedule Completion": "View Schedule", "Follow-Up Report": FOLLOW, "Deferred Work Order Report": DEFERRED,
                   "Weather Impact": "Weather", "Manager Roll-Up": MANAGER}
 PATHS = {
+    "forms": FORMS,
     "turnover": TURNOVER,
     "turnover-template": TURNOVER,
     "setup": "Getting Started", "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",

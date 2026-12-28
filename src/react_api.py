@@ -5864,8 +5864,10 @@ def create_app(frontend=None):
     from src.section_exports import section_export
     from src.gps_api import gps_request
     from src.react_turnover import read_surveys, save_survey
+    from src.react_forms import routes as forms_routes
     from src.turnover_templates import current_template, publish_template
     routes = [
+        *forms_routes,
         Route("/api/turnover-template", current_template),
         Route("/api/turnover-template", publish_template, methods=["POST"]),
         Route("/api/workspaces/{workspace}/turnover", read_surveys),
