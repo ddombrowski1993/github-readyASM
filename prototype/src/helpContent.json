@@ -523,7 +523,7 @@
     {
       "module": "Admin controls",
       "requires": "New Site Turnover Survey",
-      "title": "Update the turnover questionnaire",
+      "title": "Edit turnover questions",
       "items": [
         {"text": "Open **Additional Tools → New Site Turnover Survey → Edit questions**. Select a section and choose **Add question** or **Edit**. The store number and address stay required and keep their original formats."},
         {"text": "Set **Response format** to **Choice buttons**, **Whole number** or **Short text**. Enter each choice on its own line. Clear **Required answer** for an optional question."},
@@ -535,7 +535,7 @@
     {
       "module": "Manager tools",
       "requires": "New Site Turnover Survey",
-      "title": "Find completed turnover surveys across areas",
+      "title": "Managed turnover surveys",
       "items": [
         {"text": "In **Manager Tools**, open **New Site Turnover Surveys**. Select a reporting branch or area and narrow the date range or survey type. Open a completed inspection to review the answers and notes. Choose **Export list** to compare the filtered surveys in Excel."},
         {"text": "The in-progress total covers the entire selected area, even when filtering by date or type. Their answers stay private to the survey owner. A store without a survey has no implied deadline."}
