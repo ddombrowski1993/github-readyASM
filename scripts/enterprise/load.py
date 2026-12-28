@@ -5,7 +5,7 @@ import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from time import perf_counter, sleep
+from time import perf_counter
 
 from sqlalchemy import event
 
@@ -35,7 +35,7 @@ def guard(engine):
     return available,rss,count,waits,size
 
 
-def wave(app, areas, sessions, rounds=6):
+def wave(app, areas, sessions, rounds=6, *, paced=False):
     assert 1 <= sessions <= 50 and 1 <= rounds <= 50
     engine = app.state.engine
     ids = users(engine)
@@ -79,7 +79,9 @@ def wave(app, areas, sessions, rounds=6):
         for j in range(rounds):
             if stop.is_set():
                 break
-            sleep(.1 + ((i*17+j*31)%55)/100)
+            pause = .1 + ((i*17+j*31)%55)/100
+            if stop.wait(pause * (10 if paced else 1)):
+                break
             if name.startswith("asm"):
                 endpoint = ("dashboard","store-register?q=Trail","employee-register","store-register",
                             "dashboard","store-register?format=csv")[(i+j)%6]
@@ -127,7 +129,7 @@ def wave(app, areas, sessions, rounds=6):
         groups[key].append(duration)
         groups["all"].append(duration)
     errors = Counter(str(s) for _,_,s in results if s != 200)
-    return dict(sessions=sessions,accounts=len(set(names)),peak_get=peak,seconds=round(elapsed,2),
+    return dict(paced=paced,sessions=sessions,accounts=len(set(names)),peak_get=peak,seconds=round(elapsed,2),
         rps=round((len(results)-sum(errors.values()))/elapsed,2),errors=dict(errors),
         db_mb=samples[-1][-1],cpu=round(100*(1-(waiting-idle)/(end-cpu)),1),
         available_mb=min(v[0] for v in samples),rss_mb=max(v[1] for v in samples),

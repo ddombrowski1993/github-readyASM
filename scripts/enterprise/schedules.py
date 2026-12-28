@@ -230,7 +230,7 @@ def _rollover(workspace, actor, start, stats):
     stats["carryover_excluded"] += 1
 
 
-def month(session, actor, start, area, completion_rate=.8):
+def month(session, actor, start, area, completion_rate=.8, *, turnover=True):
     engine = session.get_bind()
     schema = session.scalar(text("select current_schema()"))
     if (not __debug__ or engine.url.get_backend_name() != "postgresql" or engine.url.host
@@ -261,7 +261,8 @@ def month(session, actor, start, area, completion_rate=.8):
                 del roster[chosen]
             else:
                 outgoing = next(p for p in roster if p!=chosen)
-                _replace(workspace, actor, start, outgoing, stats)
+                if turnover:
+                    _replace(workspace, actor, start, outgoing, stats)
                 roster = {chosen:roster[chosen][:10]}
         elif start.month==3:
             return _close(workspace,actor,start,end,area,completion_rate,stats)
@@ -358,11 +359,29 @@ def _close(workspace,actor,start,end,area,rate,stats):
             | ((ScheduleItem.work_type==cal.GROUP) & Employee.active.is_(True)
                & (Employee.id==Store.assigned_calibration_employee_id))
         ).order_by(ScheduleItem.id)).all()
+        # This fictional operation holds a visit for manager review when the
+        # assigned worker or either member of a normal pair is unavailable.
+        # No absence automatically changes the published schedule in the app.
+        off = set(db.execute(text("""select employee_id, d::date from calloff_pto,
+            lateral generate_series(event_date,coalesce(end_date,event_date),'1 day') d
+            where status='Approved' and event_date<=:last and coalesce(end_date,event_date)>=:first"""),
+            dict(first=start,last=end)).all())
+        crews = defaultdict(set)
+        for team, worker in db.execute(text("select team_id,id from employees where active and team_id is not null")):
+            crews[team].add(worker)
         chosen = []
         for item in visits:
             service = {bet.GROUP:"bet",cal.GROUP:"calibration","PMT":"pmt"}[item.work_type]
             # Preserve the controlled 6/8 example and the departing worker's January/February evidence.
             if stats["march_control"] and service=="pmt" and item.pmt_schedule_run_id==control_run:
+                continue
+            if service == "bet":
+                available = [p for p in crews[item.team_id] if (p,item.schedule_date) not in off]
+                unavailable = len(available)<2
+            else:
+                unavailable = (item.employee_id,item.schedule_date) in off
+            if unavailable:
+                stats[service+"_held"] += 1
                 continue
             complete = (item.store_id*73+area*7+start.month*19+start.year)%100 < rate*100
             if area==0 and start.year==2027 and start.month<3 and service=="pmt":

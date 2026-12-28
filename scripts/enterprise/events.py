@@ -21,9 +21,9 @@ def growth(i, cfg):
         n = str(10000+((i*900+len(base)+k)*7919+opts["seed"])%90000)
         r = dict(origin,store_number=n,store_name="Copper Trail "+n,address=n+" Fictional Spur",
                  latitude=round(origin["latitude"]+.001,6))
-        if i == 0 and origin["assigned_pmt"]==people[1]["full_name"]:
+        if cfg["turnover"] and i == 0 and origin["assigned_pmt"]==people[1]["full_name"]:
             r["assigned_pmt"]="Riley North"
-        if i == 2 and origin["assigned_calibration"] == people[opts["pmt"]]["full_name"]:
+        if cfg["turnover"] and cfg["areas"]>=4 and i == 2 and origin["assigned_calibration"] == people[opts["pmt"]]["full_name"]:
             r["assigned_calibration"]="Alex Lake"
         result.append(r)
     return result
@@ -36,13 +36,14 @@ def inventory(cfg, day, moves):
         if day.year >= 2028:
             rows.extend(growth(i,cfg))
         for j,row in enumerate(rows):
-            if i==4 and ((j==0 and date(2027,5,1)<=day<date(2027,8,1)) or
-                         (j==1 and day>=date(2028,4,1))):
+            if i==4 and ((j==0 and cfg.get("temporary_closure", True)
+                          and date(2027,5,1)<=day<date(2027,8,1)) or
+                         (j==1 and cfg.get("permanent_closure", True) and day>=date(2028,4,1))):
                 continue
             p,b,c = row["assigned_pmt"],row["brand_team"],row["assigned_calibration"]
-            if i==0 and day>=date(2027,3,1) and p==people[1]["full_name"]:
+            if cfg["turnover"] and i==0 and day>=date(2027,3,1) and p==people[1]["full_name"]:
                 p = "Riley North"
-            if i==2 and day>=date(2027,12,1) and c==people[cfg["directory"]["pmt"]]["full_name"]:
+            if cfg["turnover"] and cfg["areas"]>=4 and i==2 and day>=date(2027,12,1) and c==people[cfg["directory"]["pmt"]]["full_name"]:
                 c = "Alex Lake"
             key = row["store_number"]
             assert key not in expected
@@ -138,7 +139,7 @@ def attendance(engine,day,cfg):
     for i in range(cfg["areas"]):
         with lab.session(engine,name(i)) as db:
             for k in range(cfg["absences"]):
-                uid=3+(day.month+i+k*3)%14
+                uid=3+(day.month+i+k*3)%22
                 if not db.scalar(text("select active from employees where id=:id"),dict(id=uid)):
                     uid=db.scalar(text("select id from employees where active order by id desc limit 1"))
                 start=day+timedelta(days=(day.month*7+i*5+k*9)%23)
@@ -164,6 +165,8 @@ def closures(engine,day,cfg):
     if cfg["areas"]<5 or day not in actions:
         return {}
     identifier, active = actions[day]
+    if not cfg.get("temporary_closure" if identifier == 1 else "permanent_closure", True):
+        return {}
     with lab.session(engine,"asm05") as db:
         prior=asm_ownership.inspect_group(db,True)
         s=db.get(Store,identifier)

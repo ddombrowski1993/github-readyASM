@@ -11,7 +11,8 @@ from . import analytics, cycle, directory, events, lab, load
 CONFIG = dict(areas=30,regions=4,directors=3,workers=4,start="2027-01-01",months=25,
               directory=dict(size=500,seed=20270101,pmt=13,teams=4,bet=8,calibration=5),
               equipment_stores=48,work_orders=48,gps_trips=60,completion=.8,
-              openings=30,absences=1,transfers=[2,3,5,9],turnover=True)
+              openings=30,absences=1,transfers=[2,3,5,9],turnover=True,
+              temporary_closure=True,permanent_closure=True)
 
 
 class Clients(dict):
@@ -69,7 +70,7 @@ def monitor(clients,ids,day,ledger):
     return timings
 
 
-def replay(app,root,database,folder,cfg):
+def replay(app,root,database,folder,cfg,through=None):
     engine=app.state.engine
     ids=lab.users(engine)
     clients=Clients(app)
@@ -78,7 +79,7 @@ def replay(app,root,database,folder,cfg):
     current=save(folder,"configuration",lambda:cfg)
     assert current==cfg
     with cycle.pool(root,database,cfg["workers"]) as executor:
-        for k in range(cfg["months"]):
+        for k in range(min(through or cfg["months"],cfg["months"])):
             y,m=divmod(start.month-1+k,12)
             day=date(start.year+y,m+1,1)
             prefix=str(day)
@@ -101,13 +102,14 @@ def replay(app,root,database,folder,cfg):
                 continue
             print("begin",day,flush=True)
             began=perf_counter()
-            stats=cycle.operate(executor,folder,day,cfg["areas"],cfg["completion"])
+            if day.year<2029:
+                step("attendance",lambda:events.attendance(engine,day,cfg))
+            stats=cycle.operate(executor,folder,day,cfg["areas"],cfg["completion"],cfg["turnover"])
             counts=Counter()
             for s in stats:
                 counts.update(s)
             reports={}
             if day.year<2029:
-                step("attendance",lambda:events.attendance(engine,day,cfg))
                 if cfg["areas"]>1:
                     owner=events.name(cfg["areas"]-1)
                     reports=step("analytics",lambda:analytics.month(clients[owner],ids[owner],day,

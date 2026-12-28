@@ -87,6 +87,7 @@ def reconcile(cur, folder):
             understaffed = False
         if understaffed:
             vacancy_months.add(month)
+    team_overlaps = Counter()
     backlog, carry, warnings, exceptions = [], [], [], []
     for i in range(1, 31):
         asm = f"asm{i:02}"
@@ -102,7 +103,16 @@ def reconcile(cur, folder):
             stores[sid] = (n, active)
         cur.execute(f"select id, active from {schema}.employees")
         people = dict(cur.fetchall())
-        # Attendance in this run is recorded against individual technicians.
+        # Recover the pairs from the seeded personnel numbers. Only the
+        # explicitly recorded ASM04 replacement changes the occupied slots.
+        cur.execute(f"select id, employee_number from {schema}.employees where role='Brand Enhancement'")
+        staff = {number: uid for uid, number in cur}
+        cur.execute(f"select id, team_name from {schema}.teams where team_name like 'District % Crew %'")
+        crews = {}
+        for key, label in cur:
+            pair = int(label.split()[-1]) - 1
+            crews[key] = [staff[f"T{i:02}{slot+pair*2}"] for slot in (19,20)]
+        assert len(crews)==4
         # Never project current BET team membership backward onto older visits.
         cur.execute(f"""
             select a.id, a.employee_id, a.event_type, a.event_date, coalesce(a.end_date,a.event_date), e.role
@@ -166,6 +176,12 @@ def reconcile(cur, folder):
                 inactive_latest[identity] = max(day, inactive_latest.get(identity, date.min))
             if group == "Brand Enhancement" and short_team and team == short_team and month in vacancy_months:
                 short_crew[str(month)[:7], status] += 1
+            if group == "Brand Enhancement":
+                pair = list(crews[team])
+                if team == short_team and day >= date(2028, 6, 1):
+                    pair[0] = staff["NEW-B"]
+                if any(off.get((uid, day)) for uid in pair):
+                    team_overlaps[status] += 1
             if month_only:
                 if off.get((person, day)):
                     placeholder_matches[status] += 1
@@ -233,8 +249,8 @@ def reconcile(cur, folder):
                 inactive_stores=sorted(inactive), transfers=moves, actions=Counter(actions.values()),
                 absence_types=sorted_rows(absence_types), overlap_events=len(overlap_events),
                 overlaps=sorted_rows(overlaps), month_only_placeholders=placeholder_matches,
-                short_crew=sorted_rows(short_crew), held=held,
-                conflicts_completed=sum(v for (*_, status), v in overlaps.items() if status == "Completed") +
+                short_crew=sorted_rows(short_crew), held=held, team_absence_visits=team_overlaps,
+                conflicts_completed=team_overlaps["Completed"] + sum(v for (*_, status), v in overlaps.items() if status == "Completed") +
                                     sum(v for (_, status), v in short_crew.items() if status == "Completed"))
 
 

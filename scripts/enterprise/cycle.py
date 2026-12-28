@@ -1,9 +1,7 @@
 """Durable schedule checks per area. Restore a clean checkpoint after a partial area."""
 import json
 from concurrent.futures import ProcessPoolExecutor
-from datetime import date
 from multiprocessing import get_context
-from pathlib import Path
 
 from . import lab
 from .load import resources
@@ -18,7 +16,7 @@ def _begin(root, database):
 
 def _schedule(job):
     from .schedules import month
-    folder, day, i, completion = job
+    folder, day, i, completion, turnover = job
     name = f"asm{i+1:02}"
     path = folder/f"{day}-{name}.json"
     if path.exists():
@@ -28,7 +26,7 @@ def _schedule(job):
     marker = path.with_suffix(".pending")
     marker.touch(exist_ok=False)
     with lab.session(engine,name) as db:
-        result = month(db,name,day,i,completion)
+        result = month(db,name,day,i,completion,turnover=turnover)
     marker.write_text(json.dumps(result))
     marker.replace(path)
     return result
@@ -39,6 +37,6 @@ def pool(root, database, workers=4):
                                initializer=_begin,initargs=(root,database))
 
 
-def operate(executor, folder, day, areas, completion):
-    jobs = [(folder,day,i,min(1,max(0,completion+(i%6-2)*.055))) for i in range(areas)]
+def operate(executor, folder, day, areas, completion, turnover):
+    jobs = [(folder,day,i,min(1,max(0,completion+(i%6-2)*.055)),turnover) for i in range(areas)]
     return list(executor.map(_schedule,jobs))
