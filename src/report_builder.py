@@ -440,9 +440,13 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     fups = followups_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.FOLLOW) else pd.DataFrame()
     dwos = deferred_df(start, end, rollup=rollup, query=query, individual_id=individual_id,
                        current_only=current_only) if enabled(modules.DEFERRED) else pd.DataFrame()
-    pto = pto_df(start, end, rollup=rollup, query=query) if enabled(modules.ATTENDANCE) else pd.DataFrame()
-    pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
-    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query, current_only=current_only) if enabled(modules.CARRYOVER) else pd.DataFrame()
+    # React manager reports replace the default detail tables with area aggregates.
+    # The manager_data callback supplies the current attendance and backlog counts.
+    managed_summary = current_only and rollup and report_type == "Manager Roll-Up" and individual_id is None
+    if not managed_summary and enabled(modules.ATTENDANCE):
+        pto_df(start, end, rollup=rollup, query=query)
+    pm = pd.DataFrame() if managed_summary else pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
+    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query, current_only=current_only) if not managed_summary and enabled(modules.CARRYOVER) else pd.DataFrame()
     today = date.today()
 
     work_group = filters.get("work_group", "All Work Groups")
@@ -496,7 +500,12 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         invalid = unmappable_stores(stores) if current_only else stores[["latitude", "longitude"]].isna().any(axis=1)
         missing = stores[invalid]
     missing_coords = len(missing)
-    unassigned = metric_value(stores, lambda df: df[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1))
+    if managed_summary and not stores.empty:
+        fields = ["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]
+        unassigned_rows = stores[fields].fillna("").astype(str).apply(lambda col: col.str.strip().eq("")).all(axis=1)
+        unassigned = int(unassigned_rows.sum())
+    else:
+        unassigned = metric_value(stores, lambda df: df[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1))
 
     # Names are local to a workspace. A matching team or technician name
     # elsewhere is not proof that the records belong to the same owner.
@@ -519,7 +528,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     )
     workload_team = stores.groupby(owner_scope + ["brand_team", "pmt_team", "calibration_team"], dropna=False).size().reset_index(name="Store Count") if not stores.empty else pd.DataFrame()
     coverage_group = work_group if work_group in ("Brand Enhancement", "PMT", "Calibration") else "All Work Groups"
-    geographic_coverage = geographic_coverage_summary(stores, coverage_group)
+    geographic_coverage = pd.DataFrame() if managed_summary else geographic_coverage_summary(stores, coverage_group)
     pm_summary = pd.DataFrame()
     if not pm.empty:
         pm["days_open"] = pd.to_numeric(pm["days_open"], errors="coerce")
@@ -538,7 +547,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
 
     exceptions = {
         "Missing Coordinates": missing,
-        "Unassigned Stores": stores[stores[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1)] if not stores.empty else pd.DataFrame(),
+        "Unassigned Stores": stores[unassigned_rows] if managed_summary and not stores.empty else stores[stores[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1)] if not stores.empty else pd.DataFrame(),
         "Overdue Follow-Ups": fups[(~fups["status"].isin(["Completed", "Cancelled"])) & date_before_today(fups["due_date"], today)] if not fups.empty and "due_date" in fups.columns else pd.DataFrame(),
         "Deferred WOs Past Due": dwos[(~dwos["status"].isin(["Completed", "Cancelled"])) & date_before_today(dwos["due_date"], today)] if not dwos.empty and "due_date" in dwos.columns else pd.DataFrame(),
         "Needs Rescheduled": sched[sched["status"].isin(["Needs Rescheduled", "Rain Delay", "Not Completed"])] if not sched.empty else pd.DataFrame(),
