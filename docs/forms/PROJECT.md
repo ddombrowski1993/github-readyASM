@@ -13,6 +13,17 @@ Scope agreed December 28, 2026. Build within React and Starlette, preserve turno
 7. Mobile and learning (§22–24,30,35–36). Private uploads, acknowledged autosaves, interruption, templates, responsive review and Help.
 8. Verification (§32–39). Disposable socket-only PostgreSQL. Synthetic scale target 15,000 sites, 30 areas, 780 employees, 100,000 response rows. Run regressions and browser workflows, collect evidence and document limitations for each scenario A–K.
 
-## Status
+## Progress and decisions
 
-Baseline integrated. Workstreams 2–7 in development. Verification and release assessment pending. No pilot or release authorized.
+| Phase | Delivered | Verification and remaining work |
+|---|---|---|
+| 1 | Both baselines recovered and integrated. Existing survey left intact. Shared ordered document, evaluator, versioned storage and adapter. | Compared all 47 questions, answer and note handling, including an Admin revision. No records copied in bulk. |
+| 2 | Six inner tabs, category and template starts, editor, section design, inline controls, revisions. | Chromium and WebKit walkthroughs. Corporate branding policy remains open. |
+| 3 | Tree, grouped conditions, evidence and review rules, repeating fields, shared preview. | Six-level rule tests, 200-level browser benchmark, four HVAC units. No exhaustive Boolean proof or nested repeat engine. |
+| 4 | Separate form grants, assignments, dashboard, restricted accounts and administrator-controlled invitations. | Private technician team, coordinator, anonymous guest, named link and regional scope checks. Production provisioning and external access need approval. |
+| 5 | Calendar series, refreshable future membership, time limits, keys, weights, grading, retakes, feedback, optional linked Follow-Up. | Verified 75% and 80% after manual grading, transfers and calendar edges. Refresh requires an issuer. No automatic delivery. |
+| 6 | Summary, groups, filtered records, map and Excel/PDF. | Synthetic roll-ups and large workbook. Review [measurements](scale.md) and export limits. |
+| 7 | Responsive completion, protected media, template library, help and narrated lesson. | Browser sizes 320–1440, lost acknowledgement and connection recovery. Physical devices and full offline use are outside verified coverage. |
+| 8 | Recovery, controlled workloads, regression runs, browser review and local reporting. | [Verification record](verification.md) lists exact results and exclusions. No pilot or release authorized. |
+
+The [implementation matrix](README.md) maps all 39 requirements and the later guest-link extension. [Operations](operations.md) covers migration, recovery and the remaining rollout decisions. Keep these documents and tests with the branch. The originals are recoverable from the two checkpoint refs even if this temporary checkout expires.

@@ -1,0 +1,43 @@
+Field Planner Forms and Assessments | local PostgreSQL 16 | 28 December 2026
+preview 226.8 ms 32 calls 441 MiB RSS 13.8 % machine busy
+issue 813.7 ms 47 calls 440 MiB RSS 21.7 % machine busy
+seed 100000 2462.4 ms 1 calls 440 MiB RSS 16.1 % machine busy
+ASM library 11.5 ms 4 calls 440 MiB RSS 14.3 % machine busy
+owner library 168.3 ms 4 calls 440 MiB RSS 29.8 % machine busy
+regional report 21 97.5 ms 6 calls 440 MiB RSS 35.0 % machine busy
+regional report 11 129.4 ms 6 calls 440 MiB RSS 32.1 % machine busy
+regional report 10 152.8 ms 6 calls 440 MiB RSS 29.1 % machine busy
+national report 695.0 ms 8 calls 440 MiB RSS 32.7 % machine busy
+summary panel 490.8 ms 6 calls 440 MiB RSS 34.1 % machine busy
+record page 100 139.9 ms 3 calls 440 MiB RSS 37.7 % machine busy
+national xlsx 27251.8 ms 8 calls 446 MiB RSS 20.8 % machine busy
+Excel bytes 6070026
+8 simultaneous start 31.8 ms 48 calls 446 MiB RSS 34.6 % machine busy
+start p50 24.76 max 27.11
+8 simultaneous save 28.0 ms 48 calls 446 MiB RSS 37.5 % machine busy
+save p50 23.1 max 24.52
+8 simultaneous submit 28.4 ms 56 calls 446 MiB RSS 33.3 % machine busy
+submit p50 20.22 max 25.79
+8 simultaneous start 28.8 ms 48 calls 446 MiB RSS 28.6 % machine busy
+start p50 21.85 max 25.29
+8 simultaneous save 26.5 ms 48 calls 446 MiB RSS 31.8 % machine busy
+save p50 21.61 max 23.95
+8 simultaneous submit 27.9 ms 56 calls 446 MiB RSS 34.8 % machine busy
+submit p50 22.92 max 25.66
+8 simultaneous start 31.9 ms 48 calls 447 MiB RSS 32.1 % machine busy
+start p50 24.06 max 27.96
+8 simultaneous save 34.1 ms 48 calls 447 MiB RSS 34.5 % machine busy
+save p50 27.59 max 31.29
+8 simultaneous submit 35.6 ms 56 calls 447 MiB RSS 32.3 % machine busy
+submit p50 29.44 max 33.34
+8 simultaneous start 39.2 ms 48 calls 447 MiB RSS 28.1 % machine busy
+start p50 28.04 max 35.54
+8 simultaneous save 43.6 ms 48 calls 448 MiB RSS 30.6 % machine busy
+save p50 37.71 max 40.17
+8 simultaneous submit 45.6 ms 56 calls 448 MiB RSS 32.5 % machine busy
+submit p50 40.17 max 43.36
+Final guard (5591, 448, 5, 0, 153)
+.waiting for server to shut down.... done
+server stopped
+
+1 passed in 62.38s (0:01:02)
