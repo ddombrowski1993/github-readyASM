@@ -119,3 +119,27 @@ def test_us_store_reversed_coordinates_require_correction(directory):
         response = client.patch(path,json=dict(version=before["updated_at"],latitude=-81.3,longitude=41.7))
         assert response.status_code==400 and "reversed" in response.text
         assert client.get(path).json()==before
+
+
+def test_zero_store_point_is_missing_and_cannot_replace_saved_coordinates(directory):
+    from src.manager_rollup import unmappable_stores
+    import pandas as pd
+
+    engine, apply = directory
+    bad = apply("store", "Store Number,Latitude,Longitude\n45574,0,0\n")
+    assert bad.status_code == 400 and "placeholder" in bad.text
+    with engine.begin() as db:
+        assert db.exec_driver_sql("select latitude,longitude from fp_member.stores where id=1").one()==(41,-81)
+        db.exec_driver_sql("update fp_member.stores set latitude=0,longitude=0 where id=1")
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin":ORIGIN}) as client:
+        login(client,"member")
+        path = "/api/workspaces/3/"
+        assert client.get(path+"store-register").json()["options"]["missing_count"] == 1
+        url = path+"stores/1"
+        version = client.get(url).json()["updated_at"]
+        bad = client.patch(url,json=dict(version=version,latitude=0,longitude=0))
+        assert bad.status_code == 400 and "placeholder" in bad.text
+        assert client.patch(url,json=dict(version=version,latitude=41,longitude=-81)).is_success
+        assert client.get(path+"store-register").json()["options"]["missing_count"] == 0
+    points = pd.DataFrame(dict(latitude=[0,0,1,91,None],longitude=[0,1,0,10,20]))
+    assert unmappable_stores(points).tolist()==[True,False,False,True,True]

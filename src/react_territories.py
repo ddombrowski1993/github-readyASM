@@ -9,6 +9,7 @@ from uuid import uuid4
 import pandas as pd
 from sqlalchemy import inspect, select, text
 
+from src.manager_rollup import unmappable_stores
 from src.exports import excel_bytes
 from src.geo_coverage import geographic_coverage_summary
 from src.pmt_schedule_reader import read_query
@@ -368,7 +369,8 @@ def team_auto_assignment(session, data, actor):
     points = pd.DataFrame([dict(id=s.id, store_number=s.store_number, address=s.address, city=s.city, state=s.state,
                                 latitude=s.latitude, longitude=s.longitude, current=getattr(s, team_field))
                            for s in candidates.values() if s.latitude is not None and s.longitude is not None
-                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180])
+                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180
+                           and (s.latitude != 0 or s.longitude != 0)])
     if points.empty:
         raise ValueError("No eligible stores with coordinates.")
     center, geocode = workspace_geocoder(session, partial(read_query, session=session))
@@ -525,7 +527,8 @@ def calibration_split(session, data, actor):
                                 state=s.state, latitude=s.latitude, longitude=s.longitude,
                                 current=s.assigned_calibration_employee_id)
                            for s in candidates.values() if s.latitude is not None and s.longitude is not None
-                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180])
+                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180
+                           and (s.latitude != 0 or s.longitude != 0)])
     if points.empty:
         raise ValueError("No active mapped field-service stores match this split.")
     center, geocode = workspace_geocoder(session, partial(read_query, session=session))
@@ -875,7 +878,7 @@ def assignment_summary(session, layer):
     query = partial(read_query, session=session)
     stores = territory_reports.stores_query(query)
     field = stores[stores.service_type.str.strip().eq("Standard")]
-    missing = stores[["latitude", "longitude"]].isna().any(axis=1)
+    missing = unmappable_stores(stores)
     result = {"active": len(stores), "standard": len(field), "missing": int(missing.sum()),
               "coverage": json_records(geographic_coverage_summary(stores, group))}
     if layer == "bet":
@@ -908,6 +911,8 @@ def missing_locations(session, layer, page):
     stmt = select(Store.store_number, Store.address, Store.city, Store.state, Store.zip, name.label("owner")).outerjoin(
         owner, owner.id == getattr(Store, field)).where(
         Store.active.is_(True), Store.latitude.is_(None) | Store.longitude.is_(None)
+        | ~Store.latitude.between(-90, 90) | ~Store.longitude.between(-180, 180)
+        | ((Store.latitude == 0) & (Store.longitude == 0))
     ).order_by(Store.store_number, Store.id).limit(25).offset((page - 1) * 25)
     return [dict(row) for row in session.execute(stmt).mappings()]
 
@@ -989,7 +994,8 @@ def rebalance_preview(session, data):
     if not set(sources).issubset(summary["employee_id"]):
         raise ValueError("Choose source technicians in this workspace.")
     stores = territory_reports.stores_query(query)
-    stores = stores[stores["service_type"].eq("Standard")]
+    stores = stores[stores["service_type"].eq("Standard")].copy()
+    stores.loc[unmappable_stores(stores), ["latitude", "longitude"]] = None
     count = min(count, max(1, len(stores)))
     center, geocode = workspace_geocoder(session, query)
 
@@ -1020,7 +1026,7 @@ def rebalance_preview(session, data):
         return {"rows": [], "impact": [], "issue": issue}
     if overrides:
         by_target = {}
-        located = stores[stores.latitude.between(-90, 90) & stores.longitude.between(-180, 180)]
+        located = stores[~unmappable_stores(stores)]
         owners = located.set_index("id")[employee_field].to_dict()
         for item in overrides:
             identifier, target = item["id"], item["target"]

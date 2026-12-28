@@ -35,12 +35,13 @@ def distinguish_areas(accounts):
 
 
 # Use the same limits as GeographicMap for managed readiness and exception lists.
-INVALID_STORE_POINT = "latitude is null or longitude is null or abs(latitude)>90 or abs(longitude)>180"
+INVALID_STORE_POINT = "latitude is null or longitude is null or abs(latitude)>90 or abs(longitude)>180 or (latitude=0 and longitude=0)"
 
 
 def unmappable_stores(frame):
-    return ~(pd.to_numeric(frame["latitude"], errors="coerce").between(-90, 90)
-             & pd.to_numeric(frame["longitude"], errors="coerce").between(-180, 180)).fillna(False)
+    lat = pd.to_numeric(frame["latitude"], errors="coerce")
+    lon = pd.to_numeric(frame["longitude"], errors="coerce")
+    return ~(lat.between(-90, 90) & lon.between(-180, 180) & (lat.ne(0) | lon.ne(0))).fillna(False)
 
 
 def _rollup_manager_label(account, current_user_id, users_by_id):

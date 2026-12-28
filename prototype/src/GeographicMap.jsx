@@ -1,3 +1,4 @@
+import { located } from './storePoint'
 import {Hint} from "./ContextHelp"
 import { PreferenceOwner, preference, remember } from './preferences'
 import React, { useEffect, useRef, useState } from 'react'
@@ -23,8 +24,7 @@ const MapCanvas = L.Canvas.extend({
   },
 })
 const attributes = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'
-export const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&
-  Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180
+export { located }
 
 function insidePolygon([x, y], polygon) {
   let inside = false

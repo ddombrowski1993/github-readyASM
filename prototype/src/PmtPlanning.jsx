@@ -1,3 +1,4 @@
+import { located } from './storePoint'
 import ScheduleDefaults from './ScheduleDefaults'
 import {SectionHint} from './ContextHelp'
 import { currentMonth, visitDate } from './pmtVisitDate'
@@ -1057,8 +1058,7 @@ function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], 
   const byMonth = months && selectedOwner && start !== end
   const keys = byMonth ? dates : [...names.keys()]
   const paint = row => row.overflow ? '#717780' : shade(keys.indexOf(byMonth ? monthOf(row) : owner(row)))
-  const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude)
-    && Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180
+
   const shown = visible.filter(row => !byMonth || !hidden.includes(monthOf(row)))
   const missing = shown.filter(row => !located(row))
   const inventory = new Map(technicians.flatMap(person => person.stores.map(store => [store.store_id,store])))

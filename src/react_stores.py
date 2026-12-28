@@ -11,7 +11,7 @@ from src.react_undo import track_directory_changes
 from src import react_store_types as types
 from src.geocoding import geocode_address, local_coordinate_estimate
 from src.imports import clean_store_number, import_stores, validate_store_axes
-from src.manager_rollup import unmappable_stores
+from src.manager_rollup import INVALID_STORE_POINT, unmappable_stores
 from src.models import AuditLog, Store
 from src.react_territories import TerritoryConflict
 from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
@@ -157,13 +157,13 @@ def store_list(session, filters, page, order="store_number, id"):
 
 
 def store_filter_options(session):
-    row = session.execute(text("""
+    row = session.execute(text(f"""
         select array_agg(distinct nullif(trim(city), '') order by nullif(trim(city), '')) as cities,
                array_agg(distinct store_status order by store_status) as statuses,
                array_agg(distinct service_type order by service_type) as services,
                count(*) filter (where active) as active_count,
                count(*) filter (where not active) as inactive_count,
-               count(*) filter (where active and (latitude is null or longitude is null)) as missing_count
+               count(*) filter (where active and ({INVALID_STORE_POINT})) as missing_count
         from stores
     """)).mappings().one()
     return {key: values if key.endswith("_count") else [item for item in (values or []) if item]

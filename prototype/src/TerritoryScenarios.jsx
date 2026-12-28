@@ -1,3 +1,4 @@
+import { located } from './storePoint'
 import {SectionHint} from './ContextHelp'
 import React, {lazy, Suspense, useEffect, useState} from 'react'
 import SectionActions from './SectionActions'
@@ -13,8 +14,7 @@ const GeographicMap = lazy(()=>import('./GeographicMap'))
 const layers = {pmt:'PMT', bet:'Brand Enhancement', calibration:'Calibration'}
 const layerOptions = Object.entries(layers).map(([value,label])=>({value,label}))
 const recipient = key=>!key ? null : /^\d+$/.test(key) ? Number(key) : key
-const located = item=>Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&
-  Math.abs(item.latitude)<=90 && Math.abs(item.longitude)<=180
+
 const changeColumns = {store:'Store', before:'Previous assignment', after:'Proposed assignment'}
 const name = row=>row.display_name || row.name+(typeof row.id==='string'?' (planning)':' · #'+row.id)
 const input = event=>Object.fromEntries(new FormData(event.currentTarget))

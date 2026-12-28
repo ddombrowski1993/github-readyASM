@@ -318,6 +318,9 @@ def validate_import_location(latitude, longitude, row_number):
 
 
 def validate_store_axes(state, latitude, longitude, *, row_number=None):
+    if latitude == 0 and longitude == 0:
+        prefix = f"Row {row_number}. " if row_number is not None else ""
+        raise ValueError(prefix + "The point (0, 0) is a placeholder. Enter the store's actual coordinates.")
     # A reversed eastern US pair can pass both global coordinate bounds.
     if latitude is None or longitude is None or not (-90 <= latitude <= -66 and 24 <= longitude <= 50):
         return
