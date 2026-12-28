@@ -2,6 +2,12 @@
 
 Started 27 December 2026 on `field-planner-2.0`. GitHub checkpoint `checkpoint/field-planner-audit-20261227-8aa6359` and branch both resolved to `8aa6359a3a1dd445ddbb3e3567fe3d01febb0d0a`. The separate main branch was at `b0ed16c13397`.
 
+## Results
+
+Completed the development audit on 27 December 2026. The ten application findings comprised one critical, eight high and one medium severity issue. Two low severity findings concerned the test suite. The changes are confined to the development branch. No production deployment, database change or independent legacy site update was performed.
+
+**745 passed, six skipped and no outstanding reproducible failures across 751 distinct pytest cases.** This aggregate reconciles the initial run, the enabled opt-in checks, the 14 new cases and targeted reruns by test identifier. All six initial failures passed together in a final run against the clean production build. A second complete run of all 751 tests on the final commit was not performed. The training player checks, Node scripts and independent calculations are separate from these counts.
+
 ## Progress tracker
 
 | Area | Coverage | Status |
@@ -15,7 +21,7 @@ Started 27 December 2026 on `field-planner-2.0`. GitHub checkpoint `checkpoint/f
 | Compatibility | Existing and fresh schemas, repeated migrations, backup, release checks, API, legacy navigation | Restore, storage readiness, database guards and connection recovery passed |
 | Help and training | Contextual links, video controls, captions, desktop and touch | All 46 lessons passed both player layouts and catalog verification |
 
-The baseline contains 737 collected cases. Each browser test uses a local React build. PostgreSQL tests use disposable socket-only instances with isolated fixture databases. Unit fixtures also use temporary SQLite and in-memory data. No production credentials or operational databases are needed. A passing build alone is insufficient evidence of working workflows.
+Browser tests used local builds of React and the local compatibility gateway where applicable. PostgreSQL tests use disposable socket-only instances with isolated fixture databases. Unit fixtures also use temporary SQLite and in-memory data. No production credentials or operational databases are needed. A passing build alone is insufficient evidence of working workflows.
 
 ## Findings and verification
 
@@ -80,3 +86,62 @@ The preference test treated BET's read-only capacity check as a save because it 
 The API refused startup with an omitted API database URL even when a generic database URL was available. SQLite, another database identity and a non-local HTTP origin were also rejected. The health response exposed the expected 12-character build identifier with a test deployment variable. A second health check succeeded after deliberately terminating the idle test connection, and the pool had no checked out connections at shutdown.
 
 All 13 ASM regression cases passed. The live public geocoding and weather smoke test used only the public Seattle test address and public city names. The 100,002-row XLSX round trip passed, including the final work order identifier.
+
+## Detailed coverage
+
+| Workflow | What was exercised |
+| --- | --- |
+| Getting Started and accounts | New registration into an isolated schema, blank workspace, sample actions, first sign-in, recovery, password changes, signed-out access, account status and revoked sessions. The new account had personal visit and GPS storage and could not open the other account's dashboard. |
+| Manager and Admin tools | Individual and managed scopes, shared and hidden modules, direct requests, permission changes during a write, support coverage, impersonation boundaries, navigation and user preferences. |
+| Stores, employees and teams | CSV and Excel detection, remapping, duplicates, overwrites, replacement previews, rollback, inactive and reactivated staff, reassignment, retained records, employee profiles, home coordinates and team editing. |
+| ASM ownership | Normalized store numbers, overlap and conflict handling, pool and owner requests, concurrent claims, reversal, stale review rejection, retained work, independent recipient permissions and transfer history. |
+| Areas, Maps and scenarios | Service layers, markers and selection, boundary drafts, map history search, pagination, saved comparisons, transfer previews and schedule handoffs. External tiles were blocked in several deterministic tests. |
+| PMT, BET and Calibration | Monthly limits, assignment changes, drafts, order changes, route direction, publishing, corrections, completed and unfinished stops, deferred orders, carryover, reconciliation, technician departure and receiving capacity. |
+| All Schedules and Call-Off & PTO | Published versus historical work, filters, technician and shared-team assignments, conflict and absence impacts, workday limits, reports and undo. |
+| Dashboard and Manager summaries | Card totals and drill-down records, service coverage, daily progress, managed totals, work priorities, recorded travel and readiness. |
+| Equipment, work orders and reports | Snapshot comparisons, technician classifications, roster aliases, outstanding work, eligibility denominators, history, work order groups, leadership and managed report scope, download authorization and saved results. |
+| GPS and field visits | Duplicate and overlapping activity, vehicle and driver attribution, measured time, missing information, DST, map and timeline pagination, linked schedules and privacy. |
+| Site Visits and Mobile Field Mode | Annual plans, check-ins and corrections, uploads, quick records and history, route preferences, locked stops, save and reload, Rethink preview, accept and restore, remaining stops, stale edits, export order and a lost confirmation after commit. |
+| Follow-Ups, deferred work, Landscaping | Managed and local filters, create and edit, attachments, completion, reports, schedule links and return navigation. |
+| Weather and snow | Public city smoke test, provider failures, partial coverage, 286-store fixture, zone and DST windows, model extension, alert bands and totals. Storm and provider failure scenarios use controlled inputs. |
+| Search, Help and legacy links | Global search including a 100,001-entry fixture, keyboard navigation, contextual help, training visibility, mobile navigation and local gateway transitions in both directions with workspace, month, technician and selected schedule retained. |
+| Downloads | Reopened spreadsheets, verified CSV data, extracted PDF text and inspected HTML map contents against fixtures. Tested representative downloads, including large files, role restrictions and freshness checks. |
+
+## Numerical cross-checks
+
+* The eight-stop Ohio fixture evaluated all 40,320 orders. The straight-line reference round trip was 323.0 miles compared with 480.3 in input order. Further tests included 100 stops, locked slots, changed endpoints, custom order and one-way road tables. A separate deterministic exercise used seed 141, three to eight stops, three locking patterns, three endpoint choices and three route preferences. All 162 results matched exhaustive comparison by distance then time.
+* For 2026–2032, both the scheduler and the PMT monthly generator agreed with independently enumerated Monday–Friday dates excluding the configured company holidays. Annual counts were 254, 255, 254, 253, 253, 253 and 256. This validates the configured calendar and makes no assumption about observed holidays.
+* For 150 four-day snow series in inches, centimetres and millimetres, the peak qualifying totals matched direct sums of four consecutive six-hour periods. In 50 GPS examples, the exact union of occupied minutes agreed with the reported store minutes after adding duplicate and overlapping stops.
+* The 90-day GPS exercise used 12 trucks, 450 generated store rows and 43,200 miles. The 200,402-row two-snapshot equipment exercise checked 501 matched changes, the final detail page and two workbook exports. The separate 100,002-order workbook measured 4,155,961 bytes. These were concurrent correctness checks on a shared test machine. Their timings are unsuitable for production capacity estimates.
+
+## Build and release boundary
+
+* Used the clean tracked baseline, a second working copy, an offline lockfile install, Vite 6.4.6 and a local production bundle. A fresh output directory matched the tested revised distribution byte for byte, including the training assets. The updated entry was `index-kzy-jbyQ.js`.
+* Local runtime used Python 3.12.3, Node 18.19.1 and PostgreSQL 16.16. Exact hosting versions, live schemas, proxy behavior, external tile availability, actual road-provider availability and live backup retention were outside this run. The local gateway checked both React and the compatibility interface. The independent legacy site was untouched.
+* No DDL, migration script, deployment configuration or infrastructure changes are included. R1 strengthens detection of an already malformed workspace. Before any separately authorized release, run the existing read-only schema preflight against the intended instance. If it flags a workspace, identify the missing defaults, verify a restorable backup and obtain approval for the specific repair. A passing health endpoint alone does not establish workspace readiness.
+* No historical employee corrections were attempted. If previous uploads contained shared employee names, compare the directory and assignments with the original numbered employee list. The application cannot safely infer the previous contact or owner from a name alone.
+
+## Evidence and limits
+
+The seven independent initial test groups used the GitHub checkpoint. They collected 737 unique pytest cases, with 722 passes, six failures and nine skips. The six failures were the module registry assertion, PMT import controls, PMT compatibility navigation, managed area compatibility navigation, territory history and remembered scheduling preferences. Follow-up testing used updated source files and the rebuilt web bundle. The large operations, GPS and public city provider checks were enabled separately.
+
+The 14 new automated cases live in `tests/test_release_regression.py`, `tests/test_operational_regression.py`, `tests/test_import_regression.py` and `tests/test_equipment_reporting.py`. The joint run of all 14, ten personal routing cases and the API registry check passed. Other focused runs included the dashboard, employee lifecycle, registration and recovery, new and existing workspaces, store ownership, import, reporting and field workflows. The SQL safety check, five assignment color checks and the visit lookup script also passed.
+
+Desktop and phone coverage used Chromium automation, including 390-pixel touch emulation and desktop sizes of 1280 and 1440 pixels. Selected tests used tablet dimensions. Both player layouts exercised all 46 recordings with play, pause, rate, volume, captions, fullscreen and chapter seeking. The catalog verifier checked 191 chapters and 2,385 caption cues against the scripts. No changes to the recorded workflows were necessary. This was sample playback and metadata verification, without a full narration review of each recording.
+
+One managed compatibility run reported a browser event without a useful stack trace. The event did not recur in the diagnostic run, the unchanged rerun or the final combined run. A loaded employee lifecycle rerun timed out while opening the employee status panel. Both the baseline and a later focused rerun passed without changing that test. These intermittent observations remain worth monitoring. Streamlit emitted compatibility warnings, including deprecated container width settings, and the Python suite emitted deprecation warnings. Legacy modernization is outside this audit.
+
+Six cases were left unexecuted. Three require the original equipment XLSM workbook, two require private GPS input files, and the SQLite variant of a PostgreSQL row-lock test is inapplicable. Its PostgreSQL counterpart passed. No owner records were used as substitutes. The results cover exercised interactions, without a guarantee for every combination, real mobile hardware, Safari, Firefox, all external integrations or live traffic.
+
+## Development checkpoints
+
+| Commit | Change |
+| --- | --- |
+| `ce88e91` | Opened the audit tracker after verifying the GitHub checkpoint |
+| `bace8bd` | Checked personal route storage and backup recovery |
+| `009a8f9` | Corrected save confirmation and local calendar behavior, updated access coverage |
+| `503d7ed` | Reconciled current work across the dashboard and absence review |
+| `56c0e0d` | Corrected ASM previews and tested database startup and connection recovery |
+| `3d7482b` | Protected employee identities, assignment matches and coordinates |
+| `946804e` | Corrected abbreviated role classification |
+| `85ebd96` | Updated browser interactions and verified preference changes leave operational data untouched |
