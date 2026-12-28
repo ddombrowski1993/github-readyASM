@@ -551,19 +551,23 @@ def sheet_names(uploaded_file):
     return pd.ExcelFile(uploaded_file).sheet_names
 
 
-def scan_workbook(uploaded_file, import_type, *, sample_once=False):
+def scan_workbook(uploaded_file, import_type, *, sample_once=False, private_diagnostics=False):
+    """API adapters opt out of raw workbook names and parser diagnostics."""
     results = []
     if uploaded_file is None:
         return [empty_scan_result("Upload", error="No file was uploaded.")]
     try:
         names = sheet_names(uploaded_file)
     except Exception as exc:
-        LOGGER.exception("Import scan could not open uploaded file %s", getattr(uploaded_file, "name", "unknown"))
+        if private_diagnostics:
+            LOGGER.error("Import scan open failed (%s)", type(exc).__name__)
+        else:
+            LOGGER.exception("Import scan could not open uploaded file %s", getattr(uploaded_file, "name", "unknown"))
         return [
             empty_scan_result(
                 "Upload",
                 error="The file could not be opened. Check that it is a normal CSV or Excel file and is not password protected or corrupt.",
-                technical_detail=safe_error_detail(exc),
+                technical_detail="" if private_diagnostics else safe_error_detail(exc),
             )
         ]
     if not names:
@@ -573,12 +577,15 @@ def scan_workbook(uploaded_file, import_type, *, sample_once=False):
         try:
             raw = read_raw_sheet(uploaded_file, name)
         except Exception as exc:
-            LOGGER.exception("Import scan skipped unreadable sheet %s in %s", name, getattr(uploaded_file, "name", "unknown"))
+            if private_diagnostics:
+                LOGGER.error("Import scan sheet failed (%s)", type(exc).__name__)
+            else:
+                LOGGER.exception("Import scan skipped unreadable sheet %s in %s", name, getattr(uploaded_file, "name", "unknown"))
             results.append(
                 empty_scan_result(
                     name,
                     error="This sheet could not be read and was skipped.",
-                    technical_detail=safe_error_detail(exc),
+                    technical_detail="" if private_diagnostics else safe_error_detail(exc),
                 )
             )
             continue

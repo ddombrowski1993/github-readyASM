@@ -229,7 +229,7 @@ def workbook_identity_mapped(mapping, kind):
 def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
     upload = BytesIO(content)
     upload.name = filename
-    scans = scan_workbook(upload, kind, sample_once=True)
+    scans = scan_workbook(upload, kind, sample_once=True, private_diagnostics=True)
     usable = [scan for scan in scans if not scan["df"].empty]
     if not usable:
         raise ValueError("No usable sheet was found. Check the file type and include a header row.")
