@@ -66,3 +66,36 @@ def test_manage_submissions_browser(clients, monkeypatch):
     draft = call(manager, "start", form=f)
     call(manager, "submit", form=f, id=draft["id"], revision=0, requestId="ok", data=ANS)
     run_browser_workflow(monkeypatch, "manage_submissions.cjs")
+
+
+def test_deleted_guest_photo_and_invitation(clients):
+    from io import BytesIO
+    import json
+    from urllib.parse import quote
+    from PIL import Image
+    from test_forms_api import GUEST, P
+
+    admin, guest = clients("admin"), clients()
+    call(admin, "external", enabled=True)
+    form = create(admin, dict(title="Inspection", sections=[dict(id="s",title="Evidence",questions=[
+        dict(id="pic", type="photo", text="Photograph", required=True)
+    ])]))
+    link = call(admin, "link", form=form, audience="anyone", recipient="Fiction")
+    ctx = dict(GUEST, token=link["token"])
+    ctx["id"] = call(guest,"start",**ctx)["id"]
+    blob = BytesIO()
+    Image.new("RGB", (40,40), "green").save(blob,"JPEG")
+    upload = guest.post(P+"upload", content=blob.getvalue(),
+                        headers={"X-Form-Data":quote(json.dumps(dict(ctx,name="photo.jpg")))})
+    assert upload.is_success
+    file = upload.json()
+    path = P+"file/"+file["id"]
+    r = call(guest,"submit",**ctx,data=dict(answers=dict(pic=[file])),revision=0,requestId="photo")
+    assert admin.get(path).is_success
+    args = dict(form=form,id=r["id"])
+    call(admin,"delete-response",**args,revision=r["revision"])
+    assert admin.get(path).status_code == 404
+    assert call(admin,"open",form=form)["links"][0]["completed"] == 0
+    call(admin,"restore-response",**args,revision=r["revision"]+1)
+    assert admin.get(path).is_success
+    assert call(admin,"open",form=form)["links"][0]["completed"] == 1
