@@ -425,3 +425,30 @@
 @container (max-width: 420px) {
   .fa button.fa-survey {gap: 10px; padding: 12px}
 }
+
+.fa-shortcuts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 2px 6px;
+  border-top: 1px solid var(--fa-line);
+  padding-top: 8px;
+}
+.fa .fa-shortcuts button {
+  padding: 6px 8px;
+  color: var(--fa-accent);
+  font-size: 13px;
+  border-color: transparent;
+  text-align: left;
+}
+.fa .fa-shortcuts button:hover {background: var(--fa-soft)}
+@container (min-width:670px) {
+  .fa-list > .fa-item:has(.fa-shortcuts) {
+    display: grid;
+    grid-template-columns: auto minmax(140px, 1fr) minmax(0, auto);
+  }
+  :is(.fa-list,.fa-single) > .fa-item > .fa-row:nth-child(3) {justify-content: flex-end}
+}
+
+.fa [data-form-panel] {scroll-margin-top: 86px}

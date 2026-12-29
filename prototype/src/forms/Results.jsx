@@ -506,6 +506,8 @@ export default function Results({ form, request }) {
         </>
       )}
       {!id && form.canRemove && <DeletedSubmissions
+        purge={form.canPurge ? (item, confirmation) => request('purge-response',
+          {id:item.id,revision:item.revision,...confirmation}) : undefined}
         load={async offset=>(await request('deleted',{offset})).items}
         restore={async item=>{
           await request('restore-response',{id:item.id,revision:item.revision})

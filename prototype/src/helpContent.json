@@ -473,7 +473,7 @@
       "title": "Forms · Inspect equipment",
       "items": [
         {
-          "text": "Choose **Inspection**. Add sections in walking order and use **Design & settings** to choose the layout, spacing and progress style. For a finding, use **Pass / Fail**. Beside Fail, add a required **Photo** and a separate required explanation. Under **Scoring & review**, flag Fail for review. This records a finding without opening a work order."
+          "text": "Choose **Inspection**. Add sections in walking order and use **Design & settings** in the editor or **Settings** on the form card to choose the layout, spacing and progress style. For a finding, use **Pass / Fail**. Beside Fail, add a required **Photo** and a separate required explanation. Under **Scoring & review**, flag Fail for review. This records a finding without opening a work order."
         },
         {
           "text": "For multiple units, start with a **Quantity** question. Add a **Repeating group** and select that quantity under **Number of entries**. Use matching limits, then add fields for manufacturer, model, serial number, location, condition and photo. Try four units in Preview. Choose manual entries instead if the count is unknown, then use **Add another** in the field. Check each unit carefully before lowering the quantity."
@@ -593,7 +593,10 @@
           "text": "Choose **My Forms → Create New**, then select a survey, inspection, quiz or checklist. Build and preview the questions. **Publish** freezes a version. Your first publication stays private until you share, assign or issue a link."
         },
         {
-          "text": "Managers and admins with individual review access can open **Results → Records**, choose a submission and select **Delete submission**. If this was the only submission, the assignment reopens. Use **Results → Deleted submissions** to restore it before a replacement attempt starts."
+          "text": "To erase an entire archived form, open **My Forms → Archived → Delete permanently**. Admins need permission to archive the form and review all of its responses. Check the counts, type **DELETE**, then select **Confirm deletion**. This cannot be undone. Independent copies stay intact."
+        },
+        {
+          "text": "Managers and admins with individual review access can open **Results → Records**, choose a submission and select **Delete submission**. If this was the only submission, the assignment reopens. Use **Results → Deleted submissions** to restore it before a replacement attempt starts. An admin with individual review access can choose **Delete permanently** there to erase that submission and its files."
         },
         {
           "text": "Use the three dots on your form to preview, duplicate or archive it. A duplicate starts as a new private draft with its own results. Filter by **Archived** to restore it. Reopen a previously published form when you are ready to accept responses again."
@@ -608,7 +611,7 @@
           "text": "In **My Forms**, open **Shared Forms Library**. Search by title or creator, choose a category or sort by recent changes or use. Select the star to save a favorite. The **Official Forms** tab contains approved versions. An assignment shows up separately under **Assigned to Me**."
         },
         {
-          "text": "To contribute, open the published form and choose **Assign & Share → Share to library**. Choose **Share as a template** when another area needs its own copy. A library copy omits responses, files from submissions, collaborator permissions and grading keys. Check scoring and any directory questions in your new copy before publishing."
+          "text": "To contribute, go to **My Forms** and select **Share to library** on a published form. Choose **Share as a template** when another area needs its own copy. A library copy omits responses, files from submissions, collaborator permissions and grading keys. Check scoring and any directory questions in your new copy before publishing."
         },
         {
           "text": "Choose **Share a live form** for one collection of responses. Use the people or group selector, check the recipients and confirm the audience. Everyone is a separate choice. Use **Who can see results?** to check reviewers. Stop sharing to remove the listing. Review assignments and revoke response links separately."
@@ -620,7 +623,7 @@
       "title": "Forms · Manage collaborators and results",
       "items": [
         {
-          "text": "Open **Manage access** from the form’s three dots. Find the people or group and choose a preset. **Viewer** can see the questionnaire. **Editor** can change wording, settings and rules without receiving grading keys or results. **Respondent** can fill it in. **Results reviewer** can see individual submissions and summaries."
+          "text": "Choose **Permissions** on the form card. Find the people or group and choose a preset. **Viewer** can see the questionnaire. **Editor** can change wording, settings and rules without receiving grading keys or results. **Respondent** can fill it in. **Results reviewer** can see individual submissions and summaries."
         },
         {
           "text": "Use **Customize permissions** for scoring, publishing, assignments, sharing, exports or access management. Full questionnaire editing, scoring and copying with keys are sensitive. Check each permission before applying the replacement selection."
@@ -635,7 +638,7 @@
       "title": "Forms · Request official approval",
       "items": [
         {
-          "text": "Preview the published questionnaire, then choose **Assign & Share → Submit for Official Approval**. Select the template or live collection, subject and scope. Describe its purpose, intended audience, benefit and proposed result visibility. Confirm the version and choose **Send for review**."
+          "text": "Preview the published questionnaire, then choose **My Forms → Request official approval**. You can also use **Assign & Share → Submit for Official Approval**. Select the template or live collection, subject and scope. Describe its purpose, intended audience, benefit and proposed result visibility. Confirm the version and choose **Send for review**."
         },
         {
           "text": "Check the request on **Assign & Share**. If changes are requested, review the feedback, edit and publish the revision, then submit it. A review covers one published version. Until a replacement is approved, the previous official questionnaire stays available while the form is open. Approval preserves existing response permissions and creates no mandatory tasks."
@@ -679,7 +682,7 @@
         {"text": "Inside, check the restaurant and equipment separately. Count indoor extinguishers and exit signs. Use **0** for a confirmed zero. If you need to check a count later, leave it blank. Add a note to the question for anything worth explaining."},
         {"text": "Autosave starts after you enter the five digits and clear any history prompt. Wait for **Saved** before closing the page. If the connection drops, stay on the page. Saving resumes when you reconnect. Choose **Retry** if a save fails. Use **Save and exit** to pause. Find the store again and tap **Continue** to resume a confirmed draft."},
         {"text": "Open **Review survey → Show unanswered only**. Tap a missing response to finish it. Optional questions can stay blank. Check the address and notes. Choose **Complete Survey** and wait for confirmation."},
-        {"text": "Managers and admins can open a completed survey and choose **Delete submission**. This removes it from reports and revokes coordinator sharing. Open **Deleted submissions → Restore** to recover a survey. Share it again if a coordinator still needs access."},
+        {"text": "Managers and admins can open a completed survey and choose **Delete submission**. This removes it from reports and revokes coordinator sharing. Open **Deleted submissions → Restore** to recover a survey. Share it again if a coordinator still needs access. Admins can choose **Delete permanently** for a deleted survey unless a later revision depends on it."},
         {"text": "Search by store number or location. Open **View** for the inspection date you need. Use **Export Excel** for the question form or **Export PDF** for a report to share. Use **Revise** to correct that inspection. Start another survey for a later visit."}
       ]
     },

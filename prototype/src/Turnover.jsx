@@ -508,6 +508,8 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
     </div>}
     {canRemove && <DeletedSubmissions key={JSON.stringify(scope)}
       load={async offset=>(await api(path+'?'+params({...scope,deleted:1,offset,limit:21}))).rows}
+      purge={actor.role==='Admin' ? (item,confirmation)=>post('workspaces/'+item.workspace_id+'/turnover',
+        {action:'purge',id:item.id,version:item.version,...confirmation}) : undefined}
       restore={item=>changeSubmission(item,'restore')}/>}
     <Filters {...{filter,set,data,managed}}/>
     {list.error ? <div className="ts-alert" role="alert">{list.error} <button className="ts-link" onClick={exit}>Retry</button></div> :

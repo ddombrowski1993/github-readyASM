@@ -1,5 +1,7 @@
+import PermanentDelete from '../PermanentDelete'
 import React, { useState, useEffect, useRef } from 'react'
 import {
+  Archive,
   ArrowLeft,
   FolderOpen,
   LockKeyhole,
@@ -55,7 +57,7 @@ function Badge({ category }) {
   )
 }
 
-function Studio({ initial, library, api, back, duplicate, entry }) {
+function Studio({ initial, library, api, back, duplicate, entry, policy }) {
   const [form, set] = useState(initial),
     [doc, update] = useState(form.doc),
     [tab, go] = useState(
@@ -63,9 +65,11 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
         ? edits(initial)
           ? 'Build'
           : 'Versions'
-        : ['Sharing', 'Access'].includes(entry)
+        : ['Sharing', 'Access', 'Library', 'Approval'].includes(entry)
           ? 'Assign & Share'
-          : entry,
+          : entry === 'Settings'
+            ? 'Build'
+            : entry,
     )
   const [preview, test] = useState(entry === 'Preview' ? initial.doc : null),
     [error, fail] = useState(''),
@@ -74,6 +78,16 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
   const [publishing, confirm] = useState(false),
     [summary, note] = useState('')
   const scroll = useRef(0)
+  const studio = useRef(null)
+  useEffect(() => {
+    const panel = { Settings: 'settings', Library: 'library', Approval: 'library', Access: 'permissions' }[entry]
+    if (!panel) return
+    const section = studio.current?.querySelector('[data-form-panel="' + panel + '"]')
+    if (section && section.getBoundingClientRect().top > window.innerHeight / 3) {
+      section.focus({ preventScroll: true })
+      section.scrollIntoView({ block: 'start' })
+    }
+  }, [entry])
   const request = (action, d) => api(action, { ...d, form: form.id })
   const writer = useWriter(form.revision, (patch) => request('draft', patch))
   const edit = edits(form),
@@ -114,6 +128,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
     test(d)
     window.scrollTo(0, 0)
   }
+  const distribution = <Distribution access={entry === 'Access'} form={form} request={request} refresh={refresh} />
   const choices = [
     edit && 'Build',
     assign && 'Assign & Share',
@@ -132,7 +147,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
           }}
         />
       )}
-      <div hidden={!!preview}>
+      <div ref={studio} hidden={!!preview}>
         <div className="fa-stack">
           <div className="fa-row fa-between">
             <button onClick={() => run(back)}>
@@ -283,6 +298,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
           {edit && (
             <div hidden={tab !== 'Build'}>
               <Builder
+                initialSettings={entry === 'Settings'}
                 role={library.user.role}
                 rights={form.rights}
                 doc={doc}
@@ -297,18 +313,20 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
           {tab !== 'Build' && <h2>{doc?.title || form.title || 'Untitled form'}</h2>}
           {tab === 'Assign & Share' && assign && (
             <>
-              {published && share && !links && (
+              {published && share && !links && !['Access', 'Library', 'Approval'].includes(entry) && (
                 <button className="primary" onClick={() => collect(true)}>
                   <QrCode size={18}/> Create a link or QR code
                 </button>
               )}
               {published && share && (
                 <div hidden={!links}>
-                  <Links form={form} request={request} refresh={refresh} external={library.external} />
+                  <Links policy={library.admin ? () => run(policy) : null} form={form} request={request} refresh={refresh} external={library.external} />
                 </div>
               )}
-              {share && <Sharing form={form} request={request} refresh={refresh} />}
-              <Distribution access={entry === 'Access'} form={form} request={request} refresh={refresh} />
+              {entry === 'Access' && distribution}
+              {share && <Sharing form={form} request={request} refresh={refresh} entry={entry} />}
+              {share && !form.version && <small>Publish your first version to share in the library or request official approval. Publishing keeps the form private.</small>}
+              {entry !== 'Access' && distribution}
               {published && some(form, 'assign') && <Reminder form={form} />}
             </>
           )}
@@ -461,6 +479,7 @@ function Home({ navigate, portal, initial }) {
       localStorage.setItem(key + '.recent', JSON.stringify(ids))
     } catch {}
     remember(ids)
+    window.scrollTo(0, 0)
     open({
       form,
       entry:
@@ -499,6 +518,16 @@ function Home({ navigate, portal, initial }) {
         <button onClick={() => showReceipt(null)}>Back to assignments</button>
       </Confirmation>
     )
+  if (studio?.form.status === 'archived')
+    return (
+      <div className="fa-stack">
+        <div className="fa-row">
+          <button onClick={back}><ArrowLeft size={16} /> Archived forms</button>
+          <h2>{studio.form.title}</h2>
+        </div>
+        <Results form={studio.form} request={(action, data) => request(action, { ...data, form: studio.form.id })} />
+      </div>
+    )
   if (studio)
     return (
       <Studio
@@ -506,6 +535,11 @@ function Home({ navigate, portal, initial }) {
         initial={studio.form}
         entry={studio.entry}
         library={lib}
+        policy={() => {
+          back()
+          change('Access')
+          window.scrollTo(0, 0)
+        }}
         api={request}
         back={back}
         duplicate={(doc) => create({ ...doc, title: doc.title.slice(0, 243) + ' · Copy' })}
@@ -519,13 +553,15 @@ function Home({ navigate, portal, initial }) {
     dup = tab === 'Duplicate Existing Form',
     access = tab === 'Access'
   const matches = (v) => v?.toLowerCase().includes(q.trim().toLowerCase())
+  const canPurge = f => lib.admin && !f.regional && some(f, 'review') && some(f, 'retire')
+  const archived = lib.items.filter(f => f.status === 'archived' && (f.owned || canPurge(f))).length
   const list = lib.items
     .filter(
       (f) =>
         matches(f.title || 'Untitled form') &&
         (status ? f.status === status : f.status !== 'archived') &&
         (mine
-          ? f.owned
+          ? f.owned || (status === 'archived' && canPurge(f))
           : tab === tabs[2]
             ? !f.owned && f.direct
             : tab === tabs[3]
@@ -599,11 +635,19 @@ function Home({ navigate, portal, initial }) {
       {error && <p role="alert">{error.message}</p>}
       {mine && lib.user.creator && (
         <div className="fa-row fa-between">
-          <small>New forms are private. Choose who can use them in Assign &amp; Share.</small>
+          <small>New forms are private. Publish to collect responses, share in the library or request official approval.</small>
+          <div className="fa-row">
+          {archived > 0 && <button aria-pressed={status === 'archived'} onClick={()=>{
+            find('')
+            filter(status === 'archived' ? '' : 'archived')
+          }}>
+            <Archive size={17}/>Archived ({archived})
+          </button>}
           <button onClick={() => change('shared')}>
             <FolderOpen size={17} />
             Shared Forms Library
           </button>
+          </div>
         </div>
       )}
       {lib.user.creator && [tabs[3], 'shared', 'pending', 'policies'].includes(tab) ? (
@@ -825,7 +869,7 @@ function Home({ navigate, portal, initial }) {
                 </button>
               )}
               {mine && list.length > 0 && (
-                <h2>{list.some((f) => recent.includes(f.id)) ? 'Recently opened' : 'Your forms'}</h2>
+                <h2>{status === 'archived' ? 'Archived forms' : list.some((f) => recent.includes(f.id)) ? 'Recently opened' : 'Your forms'}</h2>
               )}
               {dup && <h2>Choose a form to duplicate</h2>}
               <div className={'fa-' + layout + (list.length === 1 ? ' fa-single' : '')}>
@@ -836,6 +880,17 @@ function Home({ navigate, portal, initial }) {
                     some(f, 'copy') &&
                     (readable(f) || !!f.version)
                   const editForm = readable(f) || distributes(f) || some(f, 'retire')
+                  const shortcuts = []
+                  if (!dup && !library && f.status !== 'archived') {
+                    if (some(f, 'settings')) shortcuts.push(['Settings', 'Settings', Settings])
+                    if (some(f, 'manage', 'visibility')) shortcuts.push(['Access', 'Permissions', Users])
+                    if (some(f, 'share') && f.status === 'published') {
+                      if (f.version !== f.approved_version)
+                        shortcuts.push(['Library', f.shared_version ? 'Update library' : 'Share to library', FolderOpen])
+                      shortcuts.push(['Approval', f.nominated ? 'Approval pending' :
+                        f.version === f.approved_version ? 'Official status' : 'Request official approval', ShieldCheck])
+                    }
+                  }
                   const more =
                     !dup &&
                     !library &&
@@ -913,7 +968,8 @@ function Home({ navigate, portal, initial }) {
                       </div>
                       <div className="fa-row">
                         {f.status === 'archived' ? (
-                          some(f, 'retire') && (
+                          <>
+                          {some(f, 'retire') && (
                             <button
                               onClick={() =>
                                 run(async () => {
@@ -924,7 +980,15 @@ function Home({ navigate, portal, initial }) {
                             >
                               Restore
                             </button>
-                          )
+                          )}
+                          {reports(f) && <button onClick={() => run(() => edit(f.id, 'Results'))}>Results</button>}
+                          {canPurge(f) && <PermanentDelete target={f.id} title={f.title || 'Untitled form'}
+                            inspect={() => request('purge-preview', {form:f.id})}
+                            remove={async confirmation=>{
+                              await request('purge-form',{form:f.id,...confirmation})
+                              await refresh()
+                            }}/>}
+                          </>
                         ) : (
                           <>
                             {editForm && !dup && (
@@ -962,6 +1026,15 @@ function Home({ navigate, portal, initial }) {
                           </>
                         )}
                       </div>
+                      {!!shortcuts.length && (
+                        <div className="fa-shortcuts">
+                          {shortcuts.map(([entry, label, Icon]) => (
+                            <button key={entry} onClick={() => run(() => edit(f.id, entry))}>
+                              <Icon size={16} /> {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </article>
                   )
                 })}

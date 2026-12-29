@@ -123,7 +123,7 @@ function moved(items, from, to) {
 const deferredCard = { contentVisibility: 'auto', containIntrinsicBlockSize: 'auto 54px' }
 const deferredConditional = { ...deferredCard, containIntrinsicBlockSize: 'auto 96px' }
 
-export default function Builder({ doc, onChange, role, rights }) {
+export default function Builder({ doc, onChange, role, rights, initialSettings = false }) {
   const authorized = (key) => !rights || rights.includes('edit') || rights.includes(key)
   const can = Object.fromEntries(['questions', 'settings', 'logic', 'scoring'].map((k) => [k, authorized(k)]))
   const permissions = { questions: 'questions', settings: 'settings', logic: 'branching', scoring: 'scoring' }
@@ -150,7 +150,7 @@ export default function Builder({ doc, onChange, role, rights }) {
   }
   const [current, set] = useState(list[0]?.id || null)
   const [tree, show] = useState(false),
-    [settings, tune] = useState(can.settings && !can.questions)
+    [settings, tune] = useState(can.settings && (initialSettings || !can.questions))
   const [focus, pin] = useState(null),
     [zoom, scale] = useState(1),
     [search, find] = useState('')
@@ -523,7 +523,7 @@ export default function Builder({ doc, onChange, role, rights }) {
           </button>
         )}
       </div>
-      <div className="fb-card fb-intro">
+      <div className="fb-card fb-intro" data-form-panel="settings" tabIndex={-1}>
         {can.settings ? (
           <>
             <textarea

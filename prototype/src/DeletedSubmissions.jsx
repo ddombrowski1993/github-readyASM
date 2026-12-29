@@ -1,3 +1,4 @@
+import PermanentDelete from './PermanentDelete'
 import React, {useState} from 'react'
 import {Trash2, RotateCcw} from 'lucide-react'
 import './deletedSubmissions.css'
@@ -23,7 +24,7 @@ export function RemoveSubmission({label, remove, turnover=false}) {
   </div>
 }
 
-export default function DeletedSubmissions({load, restore}) {
+export default function DeletedSubmissions({load, restore, purge}) {
   const [items, set] = useState(null)
   const [offset, page] = useState(0)
   const [error, fail] = useState('')
@@ -54,11 +55,15 @@ export default function DeletedSubmissions({load, restore}) {
         const label = [store && 'Store '+store, item.asm || item.respondent,
           new Date(item.completed_at || item.submitted_at).toLocaleString(),
           item.attempt && 'Attempt '+item.attempt].filter(Boolean).join(' · ')
-        return <div key={item.id}>
+        return <div key={(item.workspace_id || "")+":"+item.id+":"+(item.version || item.revision)}>
           <span>{label}</span>
           <button type="button" disabled={busy} onClick={()=>{
             if(window.confirm('Restore '+label+' to results and exports?')) read(0,item)
           }}><RotateCcw size={16}/>Restore</button>
+          {purge && <PermanentDelete disabled={busy} target={item.id} title={label + ' · Ref ' + item.id.slice(-8)} remove={async confirmation=>{
+            await purge(item,confirmation)
+            await read(items.length===1 ? Math.max(0,offset-20) : offset)
+          }}/>}
         </div>
       })}
       {offset>0 && <button disabled={busy} onClick={()=>read(offset-20)}>Previous</button>}

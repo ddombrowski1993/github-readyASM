@@ -326,8 +326,8 @@ function PublishListing({ form, nominate, cancel, save }) {
   )
 }
 
-export function Sharing({ form, request, refresh }) {
-  const [dialog, open] = useState('')
+export function Sharing({ form, request, refresh, entry }) {
+  const [dialog, open] = useState(entry === 'Library' ? 'library' : entry === 'Approval' ? 'approval' : '')
   const { busy, run, say, feedback } = useOperation()
   const pending = form.proposal?.status === 'pending' || form.nominated
   const shared = form.shared_version,
@@ -345,19 +345,19 @@ export function Sharing({ form, request, refresh }) {
   const showShare = active && official !== form.version
   const canNominate = active && !pending && official !== form.version
   return (
-    <div className="fd fc fa-box">
+    <div className="fd fc fa-box" data-form-panel="library" tabIndex={-1}>
       <fieldset disabled={busy} className="fd-stack">
         <div className="fa-row fa-between">
           <h3 className="fa-row">
             <FolderOpen size={20} />
-            Organization library
+            Library &amp; official approval
           </h3>
           <span className="fa-pill">Version {form.version}</span>
         </div>
         {!shared && !official && !pending && (
           <p>
-            Keep this form private to its collaborators, share a published version or request official
-            approval.
+            Share with colleagues now or ask a reviewer to add this version to Official Forms.
+            Both options keep results permissions unchanged.
           </p>
         )}
         {form.dirty && <small>Unpublished changes stay in your draft.</small>}
@@ -416,7 +416,7 @@ export function Sharing({ form, request, refresh }) {
             )}
           </div>
         )}
-        {dialog ? (
+        {(dialog === 'approval' ? canNominate : dialog === 'library' && showShare) ? (
           <PublishListing form={form} nominate={dialog === 'approval'} cancel={() => open('')} save={save} />
         ) : (
           <div className="fa-row">

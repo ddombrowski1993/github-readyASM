@@ -224,7 +224,7 @@ function Grants({ form, request, refresh, run, busy }) {
   return (
     <div className="fd-stack">
       <h3>Who can do what?</h3>
-      <p>Assignments give access to the assigned task. Use these permissions for additional access.</p>
+      <p>Editing a form does not grant access to responses. Assignments only give access to the assigned task.</p>
       <div className="fd-stack fd-scroll">
         {!form.grants.length && <small>Only the owner has direct access.</small>}
         {form.grants.map((g) => (
@@ -255,7 +255,9 @@ function Grants({ form, request, refresh, run, busy }) {
           </div>
         ))}
       </div>
+      <strong>1. Choose people</strong>
       <People people={people} ids={ids} select={select} owner={form.owner} />
+      <strong>2. Choose a role or customize permissions</strong>
       <div className="fa-row">
         {Object.entries(presets)
           .filter(([, items]) => items.every(canGive))
@@ -980,7 +982,7 @@ export default function Distribution({ form, request, refresh, access }) {
   const props = { form, request, refresh, busy, run }
   if (!can && !manage) return null
   return (
-    <div className="fd-stack fa-box fd">
+    <div className="fd-stack fa-box fd" data-form-panel="permissions" tabIndex={-1}>
       <div className="fa-row">
         {[
           ['assign', 'Assign', UserPlus, can],

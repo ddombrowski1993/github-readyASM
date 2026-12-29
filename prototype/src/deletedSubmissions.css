@@ -10,3 +10,23 @@
 .submission-trash button:hover,.submission-remove button:hover {background:var(--hover)}
 .submission-remove button,.fa .submission-remove button {color:var(--red-text,#b42318)}
 [data-theme=dark] .submission-remove button {color:#ffa9a9}
+
+:is(.ts-root,.fa) button.purge-action {color:var(--red-text,#ad2534);font-weight:600}
+dialog.purge-dialog {
+  width:min(450px,calc(100% - 24px)); max-height:90dvh; overflow:auto; margin:auto;
+  padding:clamp(16px,4vw,24px); border:1px solid var(--track); border-radius:18px;
+  color:var(--ink); background:var(--surface); box-shadow:0 18px 70px #030e2733;
+  overflow-wrap:anywhere; text-align:left; line-height:1.5; font-size:15px
+}
+.purge-dialog::backdrop {background:#07142799}
+.purge-dialog form {display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.purge-dialog :is(h2,p,dl,dd) {margin:0}
+.purge-dialog h2 {font-size:20px;line-height:1.25}
+.purge-dialog dl {padding:10px 14px;border-radius:10px;background:var(--base);font-size:14px}
+.purge-dialog dl div {display:flex;gap:8px;justify-content:space-between;padding:2px 0}
+.purge-dialog dd {font-weight:700}
+.purge-dialog input {display:block;box-sizing:border-box;width:100%;min-width:0;margin-top:6px;font-size:16px;background:var(--surface);color:var(--ink);border:1px solid var(--muted);padding:10px;border-radius:8px}
+.purge-dialog footer {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.purge-dialog footer button {min-height:44px;padding:10px 14px;border-radius:10px;cursor:pointer}
+.purge-dialog footer button[type=submit] {background:#ac2137;color:white;border:0}
+.purge-dialog footer button:disabled {opacity:.52;cursor:default}

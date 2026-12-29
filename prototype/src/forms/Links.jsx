@@ -15,7 +15,7 @@ function status(link) {
   if (link.settings.maximum && link.completed >= link.settings.maximum) return 'Full'
   return link.recipient && link.completed != null ? (link.completed ? 'Completed' : 'Waiting') : 'Active'
 }
-export default function Links({ form, request, refresh, external }) {
+export default function Links({ form, request, refresh, external, policy }) {
   const [settings, set] = useState({ audience: 'authenticated' })
   const [created, keep] = useState(null),
     [busy, wait] = useState(false)
@@ -212,6 +212,7 @@ export default function Links({ form, request, refresh, external }) {
               {!external && ' Account-free collection is disabled by an administrator.'}
             </small>
           )}
+          {!external && policy && <button onClick={policy} type="button">Manage account-free links in Access</button>}
           <details>
             <summary>Invitation, expiration & response limits</summary>
             <div className="fd-stack">
