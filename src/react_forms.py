@@ -14,7 +14,7 @@ from src import forms_access as access
 from src import forms_catalog as catalog
 from src import forms_collect as collection
 from src.forms_access import one, rows, require, uid
-from src import forms_policy as policy, forms_removal
+from src import forms_policy as policy, forms_removal, forms_cleanup
 from src.forms_engine import evaluate, validate, public_doc
 from src.react_api import ApiError, require_origin, limit_auth_attempts, json_payload, safe_json
 from src.react_turnover import _string, _schema, _record, DETAIL, _download, _uuid
@@ -160,6 +160,7 @@ def details(db, f, a, enabled, rights, areas, d):
         approved=f["approved"],
         locked=f["locked"],
         canRemove=forms_removal.authorized(a, enabled, rights),
+        canPurge=catalog.administrator(a, enabled) and "review" in rights,
         canDelegateCopy=f["explicit_copy"],
         regional=areas is not None,
         maps=enabled[modules.MAPS],
@@ -554,6 +555,8 @@ def dispatch(req, db, d, action, file):
             "listing",
             "edit-policy",
             "ownership",
+            "purge-form",
+            "purge-response",
             "delete-response",
             "restore-response",
         )
@@ -637,7 +640,9 @@ def dispatch(req, db, d, action, file):
         if not rights & (policy.EDIT | {"publish", "view"}) and f["version"]:
             f["title"] = collection.version(db, fid, f["version"])["title"]
         return details(db, f, a, enabled, rights, areas, d)
-    if action in ("deleted", "delete-response", "restore-response"):
+    if action in ("purge-preview", "purge-form"):
+        return forms_cleanup.archive(db, f, a, enabled, rights, areas, action, d)
+    if action in ("deleted", "delete-response", "restore-response", "purge-response"):
         return forms_removal.manage(db, f, a, enabled, rights, areas, action, d)
     if action == "followup":
         from src.forms_followup import followup

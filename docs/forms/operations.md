@@ -46,3 +46,12 @@ Install WebKit and its system libraries before that replay. Set FORMS_SHOTS to a
 - **Capacity.** Large exports run synchronously. Test application worker memory and timeout budgets, connection limits and backup times on the intended host. Investigate queued exports and asynchronous media processing before a high-volume release. Check privacy for small cohorts, authorization of template contents and shared operational text. Review third-party map tile settings separately. The local test blocked outbound map tiles and used stored fictional coordinates only.
 
 No release decision, remote push, main change, production account change or infrastructure modification is part of this work.
+
+## Permanent deletion by administrators
+
+The cleanup actions use existing tables and require no database migration. Archive and recoverable submission removal remain separate operations. No automatic purge runs at startup or on deployment.
+
+* **My Forms → Archived → Delete permanently** requires enabled admin controls, archive permission and unrestricted individual review access for that form. A locked form, official listing or pending review blocks deletion. Review the counts and attachment size before typing DELETE. A change to the form revision, owner, policy or summary requires a fresh confirmation.
+* **Results → Deleted submissions → Delete permanently** requires enabled admin controls and individual review permission in the applicable reporting scope. For New Site Turnover, open Deleted submissions in the survey history or authorized management view. An original survey is protected while another revision depends on it. The turnover questionnaire itself is retained.
+* The server checks the record ID and current state under lock. Deletion removes the selected responses, saved edits and stored uploads in one transaction. Deleting an entire form also removes versions, links, grants, listings, assignment plans, responsibilities and per-form event history. Independent copies and operational Follow-Ups survive. An individual response deletion leaves the assignment and invitation in place.
+* A minimal deletion record remains in the form event log or, for whole forms and turnover records, in app_metadata under forms.purge. It contains identifiers and counts without answer content. Follow the organization's retention rules before confirming. PostgreSQL can reuse freed space after vacuum. Allocated disk usage may stay the same. Backups and downloaded files have separate retention.

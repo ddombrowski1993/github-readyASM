@@ -367,7 +367,7 @@ def _remove(request, data, actor):
     # Only question IDs are accepted by _questionnaire. Reserved metadata stays
     # server-side and never enters answers, exports or restored questionnaire notes.
     identifier = _uuid(data.get("id"))
-    restoring = data["action"] == "restore"
+    needs_deleted = data["action"] in ("restore", "purge")
     with request.app.state.engine.begin() as db:
         sources, _, _ = _scope(db, actor, request)
         owner = int(request.path_params["workspace"])
@@ -382,12 +382,24 @@ def _remove(request, data, actor):
         row = _locked_record(db, table, identifier, owner)
         if not row or row["status"] != "completed":
             raise ApiError(404, "Completed survey not found.")
-        if row["version"] != data.get("version") or restoring != ("_deleted" in row["notes"]):
+        if row["version"] != data.get("version") or needs_deleted != ("_deleted" in row["notes"]):
             raise ApiError(409, "This survey changed. Refresh and try again.")
+        if data["action"] == "purge":
+            from src import forms_cleanup
+            if actor["account_role"] != "Admin" or not request.state.modules["Admin controls"]:
+                raise ApiError(403, "Only administrators can permanently delete surveys.")
+            forms_cleanup.confirm(data, identifier)
+            if db.scalar(text(f"select exists(select from {table} where source_id=cast(:id as uuid))"),
+                         dict(id=identifier)):
+                raise ApiError(409, "A later revision depends on this survey. Keep the original while that revision exists.")
+            forms_cleanup.audit(db, actor["id"], "turnover", identifier, workspace=owner)
+            db.execute(text(f"delete from {table} where id=cast(:id as uuid) and workspace_id=:owner"),
+                       dict(id=identifier, owner=owner))
+            return JSONResponse({"ok": True})
         notes = dict(row["notes"])
         notes.setdefault("_removals", []).append(dict(actor=actor["id"], action=data["action"],
                                                       at=db.scalar(text("select now()")).isoformat()))
-        if restoring:
+        if data["action"] == "restore":
             notes.pop("_deleted")
         else:
             notes["_deleted"] = True
@@ -403,7 +415,7 @@ def _remove(request, data, actor):
 
 def _save(request, data):
     actor = auth_required(request)
-    if data.get("action") in ("delete", "restore"):
+    if data.get("action") in ("delete", "restore", "purge"):
         return _remove(request, data, actor)
     owner = actor["id"]
     if str(owner) != request.path_params["workspace"]:

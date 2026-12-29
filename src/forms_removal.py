@@ -1,7 +1,7 @@
 """Recoverable removal of submissions. The caller locks the form before mutations."""
 from sqlalchemy import text
 
-from src import forms_catalog as catalog
+from src import forms_catalog as catalog, forms_cleanup
 from src.forms_access import one, rows, require
 
 
@@ -25,6 +25,14 @@ def manage(db, form, actor, enabled, rights, areas, action, data):
             order by r.updated_at desc,r.id limit 21 offset :offset""", offset=offset, **args))
 
     r = one(db, "select r.* " + source + " and r.id=:id for update of r", id=data["id"], **args)
+    if action == "purge-response":
+        require(catalog.administrator(actor, enabled))
+        require(r["superseded"] and r["revision"] == data.get("revision"),
+                "Only a deleted submission can be permanently removed. Refresh and try again.", 409)
+        forms_cleanup.confirm(data, r["id"])
+        catalog.event(db, form, actor, action, r["version"], response=r["id"])
+        forms_cleanup.remove_responses(db, form["id"], r["id"])
+        return dict(ok=True)
     restoring = action == "restore-response"
     require(r["revision"] == data.get("revision") and r["superseded"] == restoring,
             "This submission changed. Refresh before continuing.", 409)
