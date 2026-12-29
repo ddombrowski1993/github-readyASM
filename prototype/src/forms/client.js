@@ -19,6 +19,16 @@ export function client(portal = false) {
       throw Object.assign(Error(body.error || 'Could not complete this request.'), { status: res.status })
     }
     if (res.headers.get('Content-Type')?.includes('application/json')) return res.json()
+    if (action === 'qr' && params.preview) {
+      const png = await res.blob()
+      if (png.type !== 'image/png') throw Error('QR code unavailable.')
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(Error('QR code unavailable.'))
+        reader.readAsDataURL(png)
+      })
+    }
     const link = document.createElement('a')
     link.href = URL.createObjectURL(await res.blob())
     link.download =

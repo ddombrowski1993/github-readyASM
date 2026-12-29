@@ -80,3 +80,12 @@
 .fa .fd [role='alert'] {
   color: var(--red-text);
 }
+.fd-collection {scroll-margin-top: 85px}
+.fd-collection .fd-qr {
+  display: block;
+  width: min(100%, 224px);
+  justify-self: center;
+  margin: 0 auto;
+  image-rendering: pixelated;
+  border-radius: 8px;
+}

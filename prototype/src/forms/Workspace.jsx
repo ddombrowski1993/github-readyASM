@@ -13,7 +13,7 @@ import {
   Users,
   LayoutGrid,
   List,
-  Link2,
+  QrCode,
   Eye,
   Search,
   Clock3,
@@ -167,7 +167,7 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
                     })
                   }
                 >
-                  <Link2 size={16} />
+                  <QrCode size={18} aria-hidden="true" />
                   Collect Responses
                 </button>
               )}
@@ -297,6 +297,11 @@ function Studio({ initial, library, api, back, duplicate, entry }) {
           {tab !== 'Build' && <h2>{doc?.title || form.title || 'Untitled form'}</h2>}
           {tab === 'Assign & Share' && assign && (
             <>
+              {published && share && !links && (
+                <button className="primary" onClick={() => collect(true)}>
+                  <QrCode size={18}/> Create a link or QR code
+                </button>
+              )}
               {published && share && (
                 <div hidden={!links}>
                   <Links form={form} request={request} refresh={refresh} external={library.external} />
@@ -950,7 +955,7 @@ function Home({ navigate, portal, initial }) {
                             )}
                             {!dup && some(f, 'share') && f.status === 'published' && (
                               <button onClick={() => run(() => edit(f.id, 'Assign & Share'))}>
-                                <Link2 size={15} />
+                                <QrCode size={17} aria-hidden="true" />
                                 Collect Responses
                               </button>
                             )}

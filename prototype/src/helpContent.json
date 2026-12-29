@@ -524,7 +524,7 @@
           "text": "An administrator can enable **Anyone with the link**. Use it only for material suitable for anyone who receives a copy. Check all wording, photos and choices before sharing. An invitation label tracks one invitation. It cannot establish who actually submitted it. Browser restrictions cannot enforce one response per person. Leave requested contact fields empty for anonymous collection and avoid identifiable content in questions, uploads and free text."
         },
         {
-          "text": "Open **Invitation, expiration & response limits** to choose an expiry, response limit and permitted edits. Choose **Create link**, then **Copy link**, download the QR code or open an email draft in your configured mail app. Keep the address now. Field Planner does not send the invitation. Revoke an individual link to stop further access. Closing the form pauses all collection. Recheck earlier links before reopening, since they retain the version they were issued against."
+          "text": "Open **Invitation, expiration & response limits** to choose an expiry, response limit and permitted edits. Choose **Create link** to activate the link and show a scannable QR code. Select **Copy link**, download the QR code or open an email draft in your configured mail app. Keep the address now. Field Planner does not send the invitation. Revoke an individual link to stop further access. Closing the form pauses all collection. Recheck earlier links before reopening, since they retain the version they were issued against."
         }
       ]
     },

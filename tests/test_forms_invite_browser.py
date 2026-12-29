@@ -53,3 +53,14 @@ def test_collect_and_review_browser(clients, monkeypatch):
     assert len(links) == links[0]["completed"] == 1
     assert links[0]["recipient"] == "Walkthrough A"
     assert call(owner, "results", form=f)["totals"]["submissions"] == 1
+
+
+def test_share_without_ownership(clients, monkeypatch):
+    owner, manager = clients("member"), clients("manager")
+    form = create(owner)
+    call(owner, "grant", form=form, people=[2], rights=["share"])
+    run_browser_workflow(monkeypatch, "delegated_link.cjs")
+    assert len(call(owner, "open", form=form)["links"]) == 1
+    call(manager,"results",403,form=form)
+    call(owner,"grant",form=form,people=[2],rights=[])
+    call(manager,"link",403,form=form,audience="authenticated")

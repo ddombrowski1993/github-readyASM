@@ -49,6 +49,9 @@ async function run(browser) {
   assert.ok(new URL(url).hash.startsWith('#collect='))
   const mail = await owner.locator('.fd-preview a[href^="mailto:"]').getAttribute('href')
   assert.ok(decodeURIComponent(mail).includes(url))
+  const qr = owner.getByRole('img', {name:'Scan to open the response form'})
+  await qr.waitFor()
+  assert(await qr.evaluate(async img=>{await img.decode();return img.naturalWidth>200}))
   await download(owner, 'Download QR code', '.png')
   await owner.close()
 

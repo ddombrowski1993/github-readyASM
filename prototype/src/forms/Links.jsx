@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Link2, Copy, QrCode, Mail, Share2 } from 'lucide-react'
+import { Copy, QrCode, Mail, Share2 } from 'lucide-react'
 import './distribution.css'
 
 const audiences = {
@@ -20,6 +20,8 @@ export default function Links({ form, request, refresh, external }) {
     [busy, wait] = useState(false)
   const [message, say] = useState(''),
     [error, fail] = useState('')
+  const [qr, setQr] = useState(null)
+  const panel = useRef(null)
   const [invitation, write] = useState('')
   const url = useRef(null)
   const patch = (value) => set({ ...settings, ...value })
@@ -86,7 +88,12 @@ export default function Links({ form, request, refresh, external }) {
     )
       return
     const result = await request('link', { ...settings, expires })
+    setQr(null)
     keep(result)
+    request('qr', {token: result.token, preview: true})
+      .then(image => setQr({id: result.id, image}))
+      .catch(() => setQr({id: result.id}))
+    requestAnimationFrame(() => panel.current?.scrollIntoView({block:'start'}))
     write(
       [
         'Please complete “' + subject + '”.',
@@ -99,19 +106,23 @@ export default function Links({ form, request, refresh, external }) {
     )
     await refresh()
   }
-  if (!form.owned) return null
+  if (!form.rights.includes('share')) return null
   return (
-    <div className="fa-box fd fd-stack">
+    <div ref={panel} className="fa-box fd fd-stack fd-collection">
       <h3>
-        <Link2 size={17} /> Collect Responses
+        <QrCode size={20} /> Response link &amp; QR code
       </h3>
       {created ? (
         <div className="fd-preview fd-stack">
+          <strong role="status">Link created · {audiences[settings.audience]}</strong>
+          {qr?.id !== created.id ? <small>Preparing QR code…</small> : qr.image ?
+            <img className="fd-qr" alt="Scan to open the response form" src={qr.image}/> :
+            <small>Preview unavailable. Try Download QR code.</small>}
           <label>
             Shareable link
             <input ref={url} readOnly value={created.url} onFocus={(e) => e.target.select()} />
           </label>
-          <small>Save this link or its QR code now. The full address is available only on this screen.</small>
+          <small>This link is active. Save it or the QR code before choosing Done. You can revoke it later.</small>
           <div className="fa-row">
             <button className="primary" onClick={() => copy(created.url)}>
               <Copy size={16} />
@@ -145,6 +156,7 @@ export default function Links({ form, request, refresh, external }) {
           <button
             onClick={() => {
               keep(null)
+              setQr(null)
               patch({ recipient: '' })
               say('')
               fail('')
@@ -155,6 +167,7 @@ export default function Links({ form, request, refresh, external }) {
         </div>
       ) : form.status === 'published' ? (
         <>
+          <small>Choose an audience, then create a link to display a scannable QR code.</small>
           <label>
             Who can open this link?
             <select value={settings.audience} onChange={(e) => patch({ audience: e.target.value })}>
@@ -238,7 +251,7 @@ export default function Links({ form, request, refresh, external }) {
           </details>
           <div>
             <button className="primary" disabled={busy} onClick={() => run(issue)}>
-              Create link
+              <QrCode size={17} aria-hidden="true" /> Create link
             </button>
           </div>
           <small>
@@ -251,6 +264,9 @@ export default function Links({ form, request, refresh, external }) {
       )}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
+      {!created && form.links?.length > 0 && (
+        <small>Full links and QR codes are shown only when created. If you lost one, create a new link and revoke the old one if needed.</small>
+      )}
       {form.links?.length > 0 && (
         <details open>
           <summary>Response links ({form.links.length})</summary>
