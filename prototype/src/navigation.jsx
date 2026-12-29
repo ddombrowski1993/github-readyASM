@@ -30,7 +30,8 @@ function visibleGroups(session) {
     // The three PMT modules have independent switches. Keep an entry when the planner is off.
     const links = group.key==='Planning' && !available(session,pmt)
       ? [...sections.map(key=>[key,CalendarDays]),...group.links] : group.links
-    return {...group,links:links.filter(([key])=>available(session,key))}
+    return {...group,links:links.filter(([key])=>available(session,key) &&
+      (key!=='New Site Turnover Survey' || !available(session,'Forms & Assessments')))}
   }).filter(group=>group.links.length)
 }
 export function landing(session) {
@@ -165,7 +166,7 @@ export function Navigation({session,page,navigate,expanded,toggleGroup,compact})
     if(navigate(id,'',context)) setQuery('')
   }
   const link = ([id,Icon])=>{
-    const active = page===id || (id===pmt && sections.includes(page))
+    const active = page===id || (!search && id==='Forms & Assessments' && page==='New Site Turnover Survey') || (id===pmt && sections.includes(page))
     return <button key={id} className={'nav-link'+(active?' active':'')} title={label(id)}
       aria-current={active?'page':undefined} onClick={()=>go(id)}><Icon size={18}/><span>{label(id)}</span></button>
   }

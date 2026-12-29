@@ -474,7 +474,9 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
   </div>
   return <div className="ts-root ts-landing">
     <div className="ts-heading">
-      <div><div className="ts-kicker"><ClipboardCheck size={18}/>{managed?'Manager Tools':'Additional Tools'}</div>
+      <div>{!managed && !restricted && enabled('Forms & Assessments')
+          ? <button className="ts-link" onClick={()=>navigate('Forms & Assessments')}><ChevronLeft size={17}/>My Forms</button>
+          : <div className="ts-kicker"><ClipboardCheck size={18}/>{managed?'Manager Tools':'Additional Tools'}</div>}
         <h1>{managed?'New Site Turnover Surveys':title}</h1></div>
       {canEdit && <button className="ts-primary" disabled={busy || list.pending||!!list.error} onClick={()=>start(initial?.storeNumber && /^\d{1,5}$/.test(initial.storeNumber)?String(initial.storeNumber).padStart(5,'0'):'')}><Plus size={20}/>New Survey</button>}
     </div>

@@ -546,6 +546,7 @@ function Home({ navigate, portal, initial }) {
     </button>
   )
   const showTurnover = lib.turnover && !portal && navigate
+  const pinnedSurvey = mine && showTurnover && matches(survey) && (!status || status === 'published')
   return (
     <div className="fa-stack">
       <div className="fa-row fa-between">
@@ -808,6 +809,16 @@ function Home({ navigate, portal, initial }) {
                       .map((t) => newCard(t.title, t.description, t.category, () => run(() => create(t))))}
                 </div>
               )}
+              {pinnedSurvey && (
+                <button className="fa-survey" aria-label={survey} onClick={() => navigate(survey)}>
+                  <Badge category="Inspection" />
+                  <span>
+                    <strong>{survey}</strong>
+                    <small>Official · Start a survey, resume a draft or view history</small>
+                  </span>
+                  <ArrowRight size={20} />
+                </button>
+              )}
               {mine && list.length > 0 && (
                 <h2>{list.some((f) => recent.includes(f.id)) ? 'Recently opened' : 'Your forms'}</h2>
               )}
@@ -950,7 +961,7 @@ function Home({ navigate, portal, initial }) {
                   )
                 })}
               </div>
-              {!list.length && !library && (
+              {!list.length && !library && !pinnedSurvey && (
                 <div className="fa-empty">
                   <Files size={28} />
                   <h2>{mine && !q && !status ? 'Start with a question' : 'No matching forms'}</h2>

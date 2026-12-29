@@ -664,7 +664,7 @@
       "module": "New Site Turnover Survey",
       "title": "Walk a new site or changeover",
       "items": [
-        {"text": "Open **Additional Tools → New Site Turnover Survey** in your own workspace. Tap **New Survey**. Check the date and choose New to Industry or Changeover."},
+        {"text": "Open **Additional Tools → Forms & Assessments → My Forms → New Site Turnover Survey** in your own workspace. Tap **New Survey**. Check the date and choose New to Industry or Changeover."},
         {"text": "Enter all five digits, including any leading zero. Check the matched address and any earlier inspections. Use **Start another survey** for a new visit. If the store is new, enter its address here. This leaves the store directory and scheduling assignments unchanged. Once there’s a match, open the completed survey and choose **Link store and keep surveyed address**."},
         {"text": "Start outside with landscaping, the canopy, exterior extinguishers and equipment. Check water systems on the way inside. On the original form, answer both potable well questions during the same check."},
         {"text": "Inside, check the restaurant and equipment separately. Count indoor extinguishers and exit signs. Use **0** for a confirmed zero. If you need to check a count later, leave it blank. Add a note to the question for anything worth explaining."},
@@ -756,7 +756,7 @@
       "requires": "New Site Turnover Survey",
       "title": "Edit turnover questions",
       "items": [
-        {"text": "Open **Additional Tools → New Site Turnover Survey → Edit questions**. Select a section and choose **Add question** or **Edit**. The store number and address stay required and keep their original formats."},
+        {"text": "Open **Additional Tools → Forms & Assessments → My Forms → New Site Turnover Survey → Edit questions**. Select a section and choose **Add question** or **Edit**. The store number and address stay required and keep their original formats."},
         {"text": "Set **Response format** to **Choice buttons**, **Whole number** or **Short text**. Enter each choice on its own line. Clear **Required answer** for an optional question."},
         {"text": "Set **Show when** to **Always** or select an earlier choice question and its **Match answer**. For example, show pond location when the inspector answers **Yes** to the retention pond question. Choose **Apply question**."},
         {"text": "Use **Move up** or **Move down** to reorder questions. Use **Edit → Move to section** to change sections, then apply the change. Keep follow-ups after their controlling question. **Remove** retires a question for future surveys."},

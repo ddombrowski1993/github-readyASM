@@ -409,3 +409,19 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.fa button.fa-survey {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  white-space: normal;
+}
+.fa-survey strong {display: block; font-size: 17px}
+.fa-survey small {display: block; margin-top: 4px; font-weight: 500}
+.fa-survey > svg {color: var(--fa-accent)}
+@container (max-width: 420px) {
+  .fa button.fa-survey {gap: 10px; padding: 12px}
+}

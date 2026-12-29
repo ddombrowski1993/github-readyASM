@@ -1,6 +1,79 @@
-.training{margin:14px 0;border:1px solid var(--track);border-radius:12px;overflow:hidden}
-.training summary{padding:15px 18px;background:var(--mint-bg);color:var(--mint-text);cursor:pointer;font-weight:650}
-.training summary strong{display:block;color:var(--ink);font-size:17px;margin-top:5px}
+.training-section {
+  container-type: inline-size;
+  margin: 32px 0 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.training-section h3[data-guide] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 0 4px;
+  font-size: clamp(21px, 2.5cqi, 25px);
+  line-height: 1.3;
+  letter-spacing: -.025em;
+  color: var(--ink);
+  border-inline-start: 5px solid var(--mint-text);
+  padding-inline-start: 13px;
+  scroll-margin-top: 88px;
+}
+.training-section h3 span {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--muted);
+  letter-spacing: normal;
+}
+.training {
+  border: 1px solid color-mix(in srgb, var(--muted) 32%, var(--surface));
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 2px 5px #0c274009;
+}
+.training summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+.training summary::-webkit-details-marker {display: none}
+.training summary:hover, .training[open] summary {background: var(--mint-bg)}
+.training summary:focus-visible {outline: 3px solid var(--mint-text); outline-offset: -4px}
+.training summary strong {
+  display: block;
+  font-size: 19px;
+  line-height: 1.35;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.training-meta {display: block; margin-top: 6px; font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--muted)}
+.training-play {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: var(--mint-bg);
+  color: var(--mint-text);
+  border-radius: 50%;
+}
+.training-chevron {color: var(--muted)}
+.training[open] .training-chevron {transform: rotate(180deg)}
+@container (max-width: 520px) {
+  .training-section .training summary {padding: 16px 12px; gap: 10px}
+  .training summary strong {font-size: 17px}
+  .training-play {width: 32px; height: 32px}
+  .training-meta {font-size: 13px}
+}
+@container (max-width: 330px) {
+  .training summary .training-play {display: none}
+  .training-section .training summary {grid-template-columns: minmax(0,1fr) auto}
+}
 .training-body{padding:16px;max-width:1060px;margin:auto}
 .training video{display:block;background:#101b2e;width:100%;aspect-ratio:16/9;border-radius:9px;margin:14px auto}
 .training-tools{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;color:var(--muted)}
@@ -9,4 +82,4 @@
 .training button{display:flex;align-items:center;text-align:left;gap:10px;border:none;background:var(--base);padding:10px;border-radius:8px;width:100%;min-height:44px}
 .training button:hover{background:var(--hover)}
 .training button b{font-variant-numeric:tabular-nums;color:var(--mint-text)}
-@media(max-width:540px){.training-body,.training summary{padding:10px}}
+@media(max-width:540px){.training-body{padding:10px}}

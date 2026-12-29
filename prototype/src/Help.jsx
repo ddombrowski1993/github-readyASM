@@ -29,6 +29,8 @@ export default function Help({topic,navigate,role,playbook,page,close,lessonNumb
     [item.title,item.module && label(item.module),...item.items.map(row=>row.text)].some(value=>
       value && value.replaceAll('**','').toLowerCase().includes(filter)))
   const groups = playbook ? [] : trainingLibrary(id=>enabled(id) && permitted({user:{role}},id),page,filter)
+    .map(group=>lessonNumber ? {...group,lessons:group.lessons.filter(item=>item.number===lessonNumber)} : group)
+    .filter(group=>group.lessons.length)
   const library=useRef(null)
   function jump(value) {
     if (!value) return
@@ -39,9 +41,11 @@ export default function Help({topic,navigate,role,playbook,page,close,lessonNumb
     destination.focus({preventScroll:true})
     destination.scrollIntoView({block:'start'})
   }
-  const videos = groups.map(({category,lessons})=><section key={category}>
-    <h3 tabIndex={-1} data-guide="videos">{category}</h3>
-    {lessons.filter(item=>!lessonNumber || item.number===lessonNumber).map(lesson=><TrainingVideo initialOpen={!!lessonNumber} key={lesson.id} lesson={lesson}/>)}
+  const videos = groups.map(({category,lessons})=><section className="training-section" key={category}>
+    <h3 tabIndex={-1} data-guide="videos">{category}
+      <span>{lessons.length} {lessons.length===1?'video':'videos'}</span>
+    </h3>
+    {lessons.map(lesson=><TrainingVideo initialOpen={!!lessonNumber} key={lesson.id} lesson={lesson}/>)}
   </section>)
   const resources=[
     ['Reporting & Analytics', ['equipment','Work Order Analytics','GPS Activity & Store Visits','Report generation']],

@@ -2,7 +2,7 @@ New Site Turnover Survey
 Walk a property on your phone, pause and resume a draft, check missing answers and export a completed survey.
 # Start at the property
 intro|Let's walk a new store and prepare a survey for the office.
-menu|On your phone, open the menu. Under Additional Tools, tap New Site Turnover Survey.|reveal|~360|+b:Open navigation|+b:Additional Tools|+b:New Site Turnover Survey
+menu|On your phone, open the menu. Under Additional Tools, open Forms and Assessments. In My Forms, tap New Site Turnover Survey.|reveal|~360|+b:Open navigation|+b:Additional Tools|+b:Forms & Assessments|+b:New Site Turnover Survey
 create|Tap New Survey. Check the date. For this new location, choose New to Industry.|+b:New Survey|+b:New to Industry
 lookup|Enter all five digits, including a leading zero if there is one. Check the address before you continue.|#c:.ts-question[data-q="1"] input=>20405|~720|?c:.ts-question[data-q="2"]
 manual|If the store isn't listed yet, enter its address here. This leaves your store directory unchanged.|?l:Store address|?l:City|?l:State

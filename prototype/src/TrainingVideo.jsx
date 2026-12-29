@@ -1,4 +1,5 @@
 import React, {useRef, useState} from 'react'
+import {ChevronDown, Play} from 'lucide-react'
 import './training.css'
 
 function clock(seconds) {
@@ -17,11 +18,17 @@ export default function TrainingVideo({lesson,initialOpen=false}) {
     video.focus({preventScroll:true})
   }
   return <details open={open} className="training" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Video {lesson.number} · {clock(lesson.duration)} · {lesson.level}
-      <strong>{lesson.title}</strong>
+    <summary>
+      <span className="training-play"><Play size={18} fill="currentColor" aria-hidden="true"/></span>
+      <span>
+        <strong>{lesson.title.replace(/^Field Planner — /, '')}</strong>
+        <span className="training-meta">Video {lesson.number} · {clock(lesson.duration)} · {lesson.level}</span>
+      </span>
+      <ChevronDown className="training-chevron" aria-hidden="true" size={21}/>
     </summary>
     {open && <div className="training-body">
       <p>{lesson.description}</p>
+      {lesson.number==='47' && <p><strong>Updated location</strong> · Forms &amp; Assessments → My Forms → New Site Turnover Survey</p>}
       <video ref={player} aria-label={lesson.title} controls playsInline preload="none"
         poster={base+'.jpg'} src={base+'.mp4'}>
         <track kind="captions" src={base+'.vtt'} srcLang="en" label="English"/>
