@@ -1,5 +1,6 @@
 """Read-only deployment preflight, with an explicit additive migration action."""
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -203,9 +204,41 @@ def turnover_readiness(connection):
     return shared and bool(areas) and ready == len(areas)
 
 
+def forms_readiness(connection):
+    required = set("""
+        fa_settings fa_members fa_sessions fa_forms fa_versions fa_grants fa_links
+        fa_assignments fa_responses fa_edits fa_files fa_turnover fa_followups
+        fa_membership fa_membership_history fa_catalog_events fa_favorites
+        fa_employee fa_own fa_granted fa_link_form fa_inbox fa_area fa_counts
+        fa_participant fa_job fa_person fa_invitation fa_evidence fa_membership_issuer
+        fa_membership_jobs fa_folder fa_official fa_editors fa_catalog_activity
+        fa_queue fa_delegated fa_live_adoption fa_needs_review
+    """.split())
+    found = set(connection.scalars(text("""
+        select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        left join pg_index i on i.indexrelid=c.oid
+        where n.nspname='public' and c.relname like 'fa%'
+          and (c.relkind='r' or i.indisvalid)
+    """)))
+    columns = set(connection.scalars(text("""
+        select column_name from information_schema.columns
+        where table_schema='public' and table_name='fa_forms'
+    """)))
+    expected = set("""last_save shared_version approved_version nominated locked admin_editors
+        policy_revision creator_id creator_name proposal sharing official rules allow_copy""".split())
+    ready = (required <= found and expected <= columns and connection.scalar(text("""
+        select exists(select from public.fa_settings where id) and exists(
+            select from information_schema.columns where table_schema='public'
+            and table_name='fa_responses' and column_name='superseded')
+    """)))
+    print("Forms schema ready." if ready else "Forms schema pending.")
+    return ready
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--forms", action="store_true", help="Select only Forms and Assessments storage.")
     scope.add_argument("--turnover", action="store_true", help="Select only New Site Turnover Survey storage.")
     scope.add_argument("--personal-visits", action="store_true", help="Select only personal Site Visits storage.")
     scope.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
@@ -228,12 +261,19 @@ def main():
             if not args.apply:
                 connection.execute(text("set transaction read only"))
             check_identity(connection, expected)
+            if args.forms and args.apply:
+                connection.execute(text("set local lock_timeout = '5s'"))
+                connection.execute(text("select pg_advisory_xact_lock(347722, 1)"))
+                if forms_readiness(connection):
+                    return 0
             if not permissions(connection):
                 raise ValueError("The connected role did not pass the permission preflight.")
             if expected == PRODUCTION_ID:
                 report_credential_dependencies(connection)
             check, files, label = readiness, MIGRATIONS, "Both migrations"
-            if args.gps:
+            if args.forms:
+                check, files, label = forms_readiness, ("react_forms_v1.sql",), "Forms migration"
+            elif args.gps:
                 check, files, label = gps_readiness, ("gps.sql",), "GPS migration"
             elif args.turnover:
                 check, files, label = turnover_readiness, ("react_turnover_v1.sql",), "Turnover survey migration"
@@ -245,7 +285,13 @@ def main():
                 connection.execute(text("set local lock_timeout = '5s'"))
                 connection.execute(text("set local statement_timeout = '45s'"))
                 for filename in files:
-                    connection.execute(text((ROOT / "database_migrations" / filename).read_text()))
+                    sql = (ROOT / "database_migrations" / filename).read_text()
+                    # Startup approval covers only this reviewed migration.
+                    if args.forms and sha256(sql.encode()).hexdigest() != (
+                        "f7e39f7c9a2b285a27b0a67b1be3de53cde9ea248c8449a4704e559083874e0d"
+                    ):
+                        raise ValueError("Forms migration differs from the approved release.")
+                    connection.execute(text(sql))
             ready = check(connection)
             if args.apply and not ready:
                 raise ValueError("Schema verification failed. The transaction was rolled back.")

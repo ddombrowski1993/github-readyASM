@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 
 const port = Number(process.env.PORT || '10000')
 const apiPort = Number(process.env.FIELD_PLANNER_INTERNAL_API_PORT || '8761')
@@ -13,6 +13,15 @@ if (!Number.isInteger(port) || ![port, apiPort, legacyPort].every(value => value
   throw new Error('Configure an explicit deployment origin, PostgreSQL URL, and distinct service ports.')
 }
 const python = process.env.FIELD_PLANNER_PYTHON || 'python'
+// Prepare the approved Forms schema before either application accepts traffic.
+if (origin.origin === 'https://github-readyasm.onrender.com') {
+  if (process.env.FIELD_PLANNER_DATABASE_INSTANCE_ID !== 'field-planner-production') {
+    throw new Error('Expected the Field Planner production database identity.')
+  }
+  execFileSync(python, ['deploy/database.py', '--forms', '--apply'], {
+    stdio: 'inherit', timeout: 120000,
+  })
+}
 const children = new Set()
 const sockets = new Set()
 let stopping = false

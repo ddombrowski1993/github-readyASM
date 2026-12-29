@@ -92,3 +92,9 @@ Restore **Branch** to `main`. Leave **Root Directory** blank. Restore **Build Co
 ## Verification boundary
 
 The integration tests use disposable PostgreSQL and sample accounts on localhost. A local resource measurement is not a production workload test. The preflight must pass with the new unexposed Render credential before the cutover. Registration and recovery use legacy forms, and the source branch continues to serve all original Streamlit pages under `/legacy/`. React navigation links to complete legacy workflows where its integrated screen supports a narrower set of actions.
+
+## Forms & Assessments release
+
+Deploy the latest commit of `field-planner-2.0` on the existing service. A deploy of an older commit will still show just the original turnover survey. Verify a current, restorable database backup before rollout. Keep the existing start command. At the documented production origin only, the gateway runs `python deploy/database.py --forms --apply` before starting either listener. It verifies the Render PostgreSQL host, database name and instance marker, serializes startup checks, skips an already prepared schema and restricts installation to the approved SQL digest. A failed transaction stops the new process. Do not change credentials to bypass a failed check.
+
+For a read-only check run `python deploy/database.py --forms`. Exit 0 means ready, 2 means pending. The original turnover storage has a separate `--turnover` check. Sign in and check Additional Tools → Forms & Assessments, then confirm the original turnover shortcut. Guest collection starts disabled. For application rollback redeploy the previous working revision and retain all new tables and submissions. See docs/forms/operations.md for recovery guidance.
