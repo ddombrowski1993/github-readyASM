@@ -29,7 +29,7 @@ def followup(req, db, actor, enabled, fid, areas, data):
           join public.fa_versions v on v.form_id=r.form_id and v.version=r.version
           join public.fa_assignments a on a.id=r.assignment_id and a.form_id=r.form_id
           join public.app_users u on u.id=a.area_id and u.active=1
-         where r.form_id=:form and r.id=:id and r.status='submitted'
+         where r.form_id=:form and r.id=:id and r.status='submitted' and not r.superseded
            and v.doc->>'category'='Inspection' and a.store<>''
     """
         + (" for update of r" if creating else ""),

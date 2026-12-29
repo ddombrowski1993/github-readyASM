@@ -14,7 +14,7 @@ from src import forms_access as access
 from src import forms_catalog as catalog
 from src import forms_collect as collection
 from src.forms_access import one, rows, require, uid
-from src import forms_policy as policy
+from src import forms_policy as policy, forms_removal
 from src.forms_engine import evaluate, validate, public_doc
 from src.react_api import ApiError, require_origin, limit_auth_attempts, json_payload, safe_json
 from src.react_turnover import _string, _schema, _record, DETAIL, _download, _uuid
@@ -58,7 +58,7 @@ def turnover(db, a, d, action, directory):
                 db,
                 f"""with completed as (select id,store_number,survey_date,completed_at,
                row_number() over(order by completed_at desc,id) recency from "{schema}".turnover_surveys
-               where workspace_id=:i and status='completed')
+               where workspace_id=:i and status='completed' and not (notes ? '_deleted'))
                select id::text,store_number,survey_date from completed c
                where recency<=100 or exists(select 1 from public.fa_turnover t where t.area_id=:i and t.survey=c.id)
                order by recency""",
@@ -77,7 +77,7 @@ def turnover(db, a, d, action, directory):
         one(
             db,
             f"""select 1 from "{schema}".turnover_surveys where id=cast(:id as uuid)
-             and workspace_id=:i and status='completed'""",
+             and workspace_id=:i and status='completed' and not (notes ? '_deleted') for share""",
             id=identifier,
             i=a["id"],
         )
@@ -103,7 +103,7 @@ def turnover(db, a, d, action, directory):
         one(
             db,
             f"""select {DETAIL} from "{schema}".turnover_surveys where
-        id=cast(:s as uuid) and workspace_id=:a and status='completed'""",
+        id=cast(:s as uuid) and workspace_id=:a and status='completed' and not (notes ? '_deleted')""",
             s=identifier,
             a=grant["area_id"],
         ),
@@ -159,6 +159,7 @@ def details(db, f, a, enabled, rights, areas, d):
         template=f["template"],
         approved=f["approved"],
         locked=f["locked"],
+        canRemove=forms_removal.authorized(a, enabled, rights),
         canDelegateCopy=f["explicit_copy"],
         regional=areas is not None,
         maps=enabled[modules.MAPS],
@@ -187,7 +188,7 @@ def details(db, f, a, enabled, rights, areas, d):
             db,
             """select v.version,author,summary,published_at,
             (select count(*) from public.fa_responses r where r.form_id=v.form_id and r.version=v.version
-              and status='submitted') as responses from public.fa_versions v where form_id=:f order by version desc""",
+              and status='submitted' and not r.superseded) as responses from public.fa_versions v where form_id=:f order by version desc""",
             f=fid,
         )
         if areas is not None or not rights.intersection({"aggregate", "review"}):
@@ -225,7 +226,7 @@ def details(db, f, a, enabled, rights, areas, d):
         info["links"] = rows(
             db,
             """select l.id,audience,l.version,recipient,expires,active,settings,
-            (select count(*) from public.fa_responses r where r.link_id=l.id and status='submitted') as completed
+            (select count(*) from public.fa_responses r where r.link_id=l.id and status='submitted' and not r.superseded) as completed
             from public.fa_links l where form_id=:f order by created_at desc""",
             f=fid,
         )
@@ -330,7 +331,7 @@ def library(db, a, enabled, d, external):
             totals = dict(
                 db.execute(
                     text(f"""select form_id,count(*) from public.fa_responses
-                where status='submitted' and form_id=any(:ids) {extra} group by form_id"""),
+                where status='submitted' and not superseded and form_id=any(:ids) {extra} group by form_id"""),
                     dict(ids=ids),
                 ).all()
             )
@@ -343,7 +344,7 @@ def library(db, a, enabled, d, external):
         """select j.id,j.store,j.period,j.due,j.status,j.form_id,v.doc->>'title' title,
         j.starts,j.closes, count(*) over() as total,
         coalesce((v.doc->>'maxAttempts')::int,0) > (select count(*) from public.fa_responses r
-            where r.assignment_id=j.id and (r.status='submitted' or r.superseded)) can_retry,
+            where r.assignment_id=j.id and ((r.status='submitted' and not r.superseded) or (r.status='draft' and r.superseded))) can_retry,
         (now() at time zone coalesce(j.info->>'timezone','UTC'))::date today,
         coalesce((j.info->>'late')::boolean,true) late, j.due < (now() at time zone (j.info->>'timezone'))::date overdue,
         j.due <= (now() at time zone (j.info->>'timezone'))::date+coalesce((j.info->>'reminder')::int,3) soon
@@ -432,7 +433,7 @@ def dispatch(req, db, d, action, file):
         row = one(
             db,
             """select r.*,v.doc from public.fa_responses r join public.fa_versions v using(form_id,version)
-            where r.user_id=:i and r.assignment_id=:j and r.status='submitted' order by attempt desc limit 1""",
+            where r.user_id=:i and r.assignment_id=:j and r.status='submitted' and not r.superseded order by attempt desc limit 1""",
             i=a["id"],
             j=d["assignment"],
         )
@@ -451,7 +452,7 @@ def dispatch(req, db, d, action, file):
             (select count(*) from public.fa_forms f where (f.owner=:i or exists(
                 select 1 from public.fa_grants g where g.form_id=f.id and g.user_id=:i
                 and 'review'=any(g.rights) and not g.regional)) and exists(
-                select 1 from public.fa_responses r where r.form_id=f.id and r.status='submitted'
+                select 1 from public.fa_responses r where r.form_id=f.id and r.status='submitted' and not r.superseded
                 and (r.data->'flags'!='[]'::jsonb or r.data->'score'->'pending'!='[]'::jsonb))) review
             from jobs""",
             i=a["id"],
@@ -533,7 +534,7 @@ def dispatch(req, db, d, action, file):
             db,
             """select r.user_id,r.form_id,r.status,j.area_id,t.name,t.mime,t.id from public.fa_files t
             join public.fa_responses r on r.id=t.response_id left join public.fa_assignments j on j.id=r.assignment_id
-            where t.id=:id and t.attached""",
+            where t.id=:id and t.attached and not r.superseded""",
             id=req.path_params["identifier"],
         )
         d["form"] = info["form_id"]
@@ -553,6 +554,8 @@ def dispatch(req, db, d, action, file):
             "listing",
             "edit-policy",
             "ownership",
+            "delete-response",
+            "restore-response",
         )
         else "for share"
     )
@@ -634,6 +637,8 @@ def dispatch(req, db, d, action, file):
         if not rights & (policy.EDIT | {"publish", "view"}) and f["version"]:
             f["title"] = collection.version(db, fid, f["version"])["title"]
         return details(db, f, a, enabled, rights, areas, d)
+    if action in ("deleted", "delete-response", "restore-response"):
+        return forms_removal.manage(db, f, a, enabled, rights, areas, action, d)
     if action == "followup":
         from src.forms_followup import followup
 
@@ -651,7 +656,7 @@ def dispatch(req, db, d, action, file):
         r = one(
             db,
             """select * from public.fa_responses where form_id=:f and id=:id
-              and status='submitted' for update""",
+              and status='submitted' and not superseded for update""",
             f=fid,
             id=d["id"],
         )

@@ -1,0 +1,12 @@
+.submission-trash,.submission-remove {margin-block: 12px; min-width: 0}
+.submission-trash > div {padding: 12px; border: 1px solid var(--track); border-radius: 12px}
+.submission-trash > div > div {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:10px; overflow-wrap:anywhere}
+.submission-trash > div > div + div {border-top:1px solid var(--track)}
+.submission-trash button,.submission-remove button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:10px 12px;
+  min-height:44px; border:1px solid var(--track); border-radius:10px; color:var(--ink);
+  background:var(--surface); font:inherit; font-weight:600; cursor:pointer;
+}
+.submission-trash button:hover,.submission-remove button:hover {background:var(--hover)}
+.submission-remove button,.fa .submission-remove button {color:var(--red-text,#b42318)}
+[data-theme=dark] .submission-remove button {color:#ffa9a9}

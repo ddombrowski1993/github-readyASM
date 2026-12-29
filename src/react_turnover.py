@@ -187,6 +187,8 @@ def _record(row, labels):
     result = {key: (value.isoformat() if isinstance(value, date) else
                     str(value) if isinstance(value, UUID) else value)
               for key, value in row.items() if key not in ("request_id", "request_digest")}
+    if "notes" in result:
+        result["notes"] = {k: v for k,v in result["notes"].items() if k != "_removals"}
     result["region"] = labels.get(row["workspace_id"], "")
     return result
 
@@ -253,6 +255,11 @@ def read_surveys(request):
         db.execute(text("set transaction read only"))
         sources, labels, page = _scope(db, actor, request)
         own = page["editable"]
+        deleted = params.get("deleted") == "1"
+        if deleted:
+            _require_removal(request, actor)
+            if output or "id" in params:
+                raise ApiError(400, "Restore the survey before opening or exporting it.")
         if "lookup" in params:
             if not own:
                 raise ApiError(403, "Only the responsible ASM can match a store.")
@@ -270,9 +277,10 @@ def read_surveys(request):
             return JSONResponse(dict(page, total=0, counts=dict(draft=0, completed=0, nti=0, changeover=0), rows=[]))
 
         # Whitelisted schema names and database IDs only. Project summaries without answer JSON.
+        removal_filter = "notes ? '_deleted'" if deleted else "not (notes ? '_deleted')"
         def union(columns):
             return " union all ".join(
-                f'select {columns} from "{schema}".turnover_surveys where workspace_id={int(key)}'
+                f'select {columns} from "{schema}".turnover_surveys where workspace_id={int(key)} and {removal_filter}'
                 for key, schema in sources.items()
             )
 
@@ -348,8 +356,55 @@ def _locked_record(db, table, identifier, owner):
     """), dict(id=identifier, owner=owner)).mappings().first()
 
 
+def _require_removal(request, actor):
+    role = actor["account_role"]
+    if not ((role == "Admin" and request.state.modules["Admin controls"]) or
+            (role == "Manager" and request.state.modules[modules.MANAGER])):
+        raise ApiError(403, "Only authorized managers and administrators can remove surveys.")
+
+
+def _remove(request, data, actor):
+    # Only question IDs are accepted by _questionnaire. Reserved metadata stays
+    # server-side and never enters answers, exports or restored questionnaire notes.
+    identifier = _uuid(data.get("id"))
+    restoring = data["action"] == "restore"
+    with request.app.state.engine.begin() as db:
+        sources, _, _ = _scope(db, actor, request)
+        owner = int(request.path_params["workspace"])
+        if owner not in sources:
+            raise ApiError(403, "Select an authorized workspace.")
+        schema = sources[owner]
+        actor = confirm_connection_access(request, db, actor, schema[3:])
+        _require_removal(request, actor)
+        if owner != actor["id"] and not request.state.modules[modules.MANAGER]:
+            raise ApiError(403, "Manager tools are disabled.")
+        table = f'"{schema}".turnover_surveys'
+        row = _locked_record(db, table, identifier, owner)
+        if not row or row["status"] != "completed":
+            raise ApiError(404, "Completed survey not found.")
+        if row["version"] != data.get("version") or restoring != ("_deleted" in row["notes"]):
+            raise ApiError(409, "This survey changed. Refresh and try again.")
+        notes = dict(row["notes"])
+        notes.setdefault("_removals", []).append(dict(actor=actor["id"], action=data["action"],
+                                                      at=db.scalar(text("select now()")).isoformat()))
+        if restoring:
+            notes.pop("_deleted")
+        else:
+            notes["_deleted"] = True
+            if db.scalar(text("select to_regclass('public.fa_turnover') is not null")):
+                # Do not revive coordinator sharing when a deleted survey is restored.
+                db.execute(text("delete from public.fa_turnover where area_id=:area and survey=cast(:id as uuid)"),
+                           dict(area=owner, id=identifier))
+        db.execute(text(f"""update {table} set notes=cast(:notes as jsonb),version=version+1
+                           where workspace_id=:owner and id=cast(:id as uuid)"""),
+                   dict(notes=json.dumps(notes), owner=owner, id=identifier))
+    return JSONResponse({"ok": True})
+
+
 def _save(request, data):
     actor = auth_required(request)
+    if data.get("action") in ("delete", "restore"):
+        return _remove(request, data, actor)
     owner = actor["id"]
     if str(owner) != request.path_params["workspace"]:
         raise ApiError(403, "Only the responsible ASM can edit a survey.")
@@ -369,6 +424,8 @@ def _save(request, data):
         db.execute(text("select pg_advisory_xact_lock(hashtext(:key))"),
                    {"key": f"turnover:{owner}:{identifier}"})
         current = _locked_record(db, table, identifier, owner)
+        if current and "_deleted" in current["notes"]:
+            raise ApiError(404, "Survey not found.")
         if current and str(current["request_id"]) == request_id and current["request_digest"] == digest:
             return JSONResponse(dict(_record(current, {}), template=get_template(db, current["template_version"])))
         if version != (current["version"] if current else 0) or (current and str(current["request_id"]) == request_id):
@@ -392,7 +449,7 @@ def _save(request, data):
             if action == "revise":
                 source_id = _uuid(data.get("source_id"))
                 source = _locked_record(db, table, source_id, owner)
-                if not source or source["status"] != "completed":
+                if not source or source["status"] != "completed" or "_deleted" in source["notes"]:
                     raise ApiError(404, "Completed survey not found.")
                 data = dict(_record(source, {}), section=0)
             template = get_template(db, current["template_version"] if current else data.get("template_version", 1))

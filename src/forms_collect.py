@@ -283,7 +283,7 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
                 raise ApiError(409, "A response has already been submitted.")
             if link and opts["maximum"]:
                 count = db.scalar(
-                    text("select count(*) from public.fa_responses where link_id=:l and status='submitted'"),
+                    text("select count(*) from public.fa_responses where link_id=:l and status='submitted' and not superseded"),
                     key,
                 )
                 require(count < opts["maximum"], "This invitation is complete.", 409)
@@ -368,7 +368,7 @@ def collect(db, f, user, rights, d, action, link=None, file=None):
     require(done or not submitted, "Submit your edits together.", 409)
     if done and link and opts["maximum"] and not submitted:
         count = db.scalar(
-            text("select count(*) from public.fa_responses where link_id=:l and status='submitted'"), key
+            text("select count(*) from public.fa_responses where link_id=:l and status='submitted' and not superseded"), key
         )
         require(count < opts["maximum"], "This invitation is complete.", 409)
     identity = {}

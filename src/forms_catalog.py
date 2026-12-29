@@ -52,6 +52,8 @@ def event(db, form, actor, operation, version, **details):
         "restore",
         "link",
         "revoke",
+        "delete-response",
+        "restore-response",
     ):
         slug = db.scalar(text("select account_slug from public.app_users where id=:i"), dict(i=actor["id"]))
         if slug:

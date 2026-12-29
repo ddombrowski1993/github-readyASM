@@ -1,3 +1,4 @@
+import DeletedSubmissions, {RemoveSubmission} from '../DeletedSubmissions'
 import React, { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -504,12 +505,24 @@ export default function Results({ form, request }) {
           {individual && <Filters params={p} set={set} />}
         </>
       )}
+      {!id && form.canRemove && <DeletedSubmissions
+        load={async offset=>(await request('deleted',{offset})).items}
+        restore={async item=>{
+          await request('restore-response',{id:item.id,revision:item.revision})
+          refresh()
+        }}/>}
       {error && (
         <div role="alert">
           {error} <button onClick={refresh}>Refresh</button>
         </div>
       )}
       {!data && !error && <p role="status">Loading results…</p>}
+      {id && data?.fields && form.canRemove && <RemoveSubmission key={data.id}
+        label={'the submission by '+data.person+' (attempt '+data.attempt+')'}
+        remove={async ()=>{
+          await request('delete-response',{id:data.id,revision:data.revision})
+          reset()
+        }}/>}
       {id && data?.fields && data.inspection && data.store && !form.portal && (
         <Handoff key={data.id} record={data} request={request} />
       )}

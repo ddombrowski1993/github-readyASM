@@ -587,6 +587,9 @@
           "text": "Choose **My Forms → Create New**, then select a survey, inspection, quiz or checklist. Build and preview the questions. **Publish** freezes a version. Your first publication stays private until you share, assign or issue a link."
         },
         {
+          "text": "Managers and admins with individual review access can open **Results → Records**, choose a submission and select **Delete submission**. If this was the only submission, the assignment reopens. Use **Results → Deleted submissions** to restore it before a replacement attempt starts."
+        },
+        {
           "text": "Use the three dots on your form to preview, duplicate or archive it. A duplicate starts as a new private draft with its own results. Filter by **Archived** to restore it. Reopen a previously published form when you are ready to accept responses again."
         }
       ]
@@ -670,6 +673,7 @@
         {"text": "Inside, check the restaurant and equipment separately. Count indoor extinguishers and exit signs. Use **0** for a confirmed zero. If you need to check a count later, leave it blank. Add a note to the question for anything worth explaining."},
         {"text": "Autosave starts after you enter the five digits and clear any history prompt. Wait for **Saved** before closing the page. If the connection drops, stay on the page. Saving resumes when you reconnect. Choose **Retry** if a save fails. Use **Save and exit** to pause. Find the store again and tap **Continue** to resume a confirmed draft."},
         {"text": "Open **Review survey → Show unanswered only**. Tap a missing response to finish it. Optional questions can stay blank. Check the address and notes. Choose **Complete Survey** and wait for confirmation."},
+        {"text": "Managers and admins can open a completed survey and choose **Delete submission**. This removes it from reports and revokes coordinator sharing. Open **Deleted submissions → Restore** to recover a survey. Share it again if a coordinator still needs access."},
         {"text": "Search by store number or location. Open **View** for the inspection date you need. Use **Export Excel** for the question form or **Export PDF** for a report to share. Use **Revise** to correct that inspection. Start another survey for a later visit."}
       ]
     },

@@ -1,3 +1,4 @@
+import DeletedSubmissions, {RemoveSubmission} from './DeletedSubmissions'
 import React, {lazy, Suspense, useEffect, useRef, useState} from 'react'
 import {Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, FileSpreadsheet,
   FileText, History, ListChecks, MapPin, Minus, NotebookPen, Pencil, Plus, Search, SlidersHorizontal} from 'lucide-react'
@@ -295,7 +296,7 @@ function DownloadButton({path,format,onExpired,children}) {
   </>
 }
 
-function Details({path,scope,row,template,canEdit,open,act,exit,fresh,start,onExpired,busy}) {
+function Details({path,scope,row,template,canEdit,open,act,exit,fresh,start,onExpired,busy,canRemove,changeSubmission}) {
   const stores=useEnabled()('Stores')
   const {data,error}=useResource(path+'?'+params({...scope,number:row.store_number,limit:5}),onExpired)
   const lookup=useResource(canEdit && stores && !row.store_id?path+'?lookup='+row.store_number:null,onExpired)
@@ -323,6 +324,9 @@ function Details({path,scope,row,template,canEdit,open,act,exit,fresh,start,onEx
         <DownloadButton path={exportPath} format="xlsx" onExpired={onExpired}>Export Excel</DownloadButton>
         <DownloadButton path={exportPath} format="pdf" onExpired={onExpired}>Export PDF</DownloadButton>
       </div>
+    {row.status==='completed' && canRemove && <RemoveSubmission key={row.id} turnover
+      label={'the survey for store '+row.store_number+' from '+row.survey_date}
+      remove={()=>changeSubmission(row,'delete')}/>}
       {canEdit && <div className="ts-actions">
         <button className="ts-link" disabled={busy} onClick={()=>act('revise')}><Pencil size={16}/>Revise</button>
         <button className="ts-link" onClick={()=>start(row.store_number)}><Plus size={16}/>New Survey</button>
@@ -411,6 +415,13 @@ const limit=12
 export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
   const enabled=useEnabled()
   const leadership=enabled('Manager tools') && ['Manager','Admin'].includes(actor.role)
+  const canRemove=(actor.role==='Admin' && enabled('Admin controls')) || (actor.role==='Manager' && leadership)
+  async function changeSubmission(item, action) {
+    await post('workspaces/'+item.workspace_id+'/turnover',{action,id:item.id,version:item.version})
+    page(0)
+    if(action==='delete') exit()
+    else refresh(r=>r+1)
+  }
   const managed=Boolean(leadership && initial?.managed)
   const path=managed?'managed-turnover':'workspaces/'+workspace+'/turnover'
   const [filter,setFilter]=useState(initial?.storeNumber?{q:String(initial.storeNumber).padStart(5,'0')}:{})
@@ -470,7 +481,8 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
   if(row) return <div className="ts-root" aria-label={title}>{alert}
     {row.status==='draft' ? <Editor key={row.id+':'+row.version} {...{path,initial:row,exit,open}}
       template={row.template} completed={r=>{show(r);setFresh(true);scrollTop()}}/> :
-      <Details key={row.id+':'+row.version} {...{path,scope,row,canEdit,open,act,exit,fresh,start,onExpired,busy}} template={row.template}/>}
+      <Details key={row.id+':'+row.version} {...{path,scope,row,canEdit,open,act,exit,fresh,start,onExpired,busy,canRemove,changeSubmission}} template={row.template}/>}
+
   </div>
   return <div className="ts-root ts-landing">
     <div className="ts-heading">
@@ -494,6 +506,9 @@ export default function Turnover({workspace,actor,onExpired,initial,navigate}) {
       {restricted?<span><strong>{counts.draft}</strong>In progress · area total</span>:stat('In progress',counts.draft,{status:'draft'},filter.status==='draft')}
       {restricted && types.map((t,i)=>stat(t,i?counts.changeover:counts.nti,{type:t},filter.type===t))}
     </div>}
+    {canRemove && <DeletedSubmissions key={JSON.stringify(scope)}
+      load={async offset=>(await api(path+'?'+params({...scope,deleted:1,offset,limit:21}))).rows}
+      restore={item=>changeSubmission(item,'restore')}/>}
     <Filters {...{filter,set,data,managed}}/>
     {list.error ? <div className="ts-alert" role="alert">{list.error} <button className="ts-link" onClick={exit}>Retry</button></div> :
       list.pending ? <p role="status">Loading surveys…</p> :
