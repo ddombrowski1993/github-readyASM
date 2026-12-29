@@ -89,3 +89,6 @@
   image-rendering: pixelated;
   border-radius: 8px;
 }
+
+.fd-qr-access {text-align: center; line-height: 1.5}
+.fd-qr-access strong {display: block; font-size: 18px}

@@ -521,6 +521,12 @@
           "text": "Choose **Collect Responses**. Use authenticated collection for operational questions. Choose **People with response permission** to limit the audience, then grant **Respond on demand** under Permissions. For mandatory work, send people to **Assigned to Me**. A link response does not complete a separate assignment."
         },
         {
+          "text": "For a visitor without an account, choose **Anyone with the link** before you create the link. Check for **No sign-in required** above the QR code. Match the last six characters in its download name to the reference in **Response links**. Enabling account-free links leaves existing sign-in requirements unchanged."
+        },
+        {
+          "text": "If a scan opens the regular Field Planner login or says **Incomplete form link**, ask the sender for the full address from **Copy link**. If the form says **Sign in to respond**, ask for a new QR code that allows visitors without accounts."
+        },
+        {
           "text": "An administrator can enable **Anyone with the link**. Use it only for material suitable for anyone who receives a copy. Check all wording, photos and choices before sharing. An invitation label tracks one invitation. It cannot establish who actually submitted it. Browser restrictions cannot enforce one response per person. Leave requested contact fields empty for anonymous collection and avoid identifiable content in questions, uploads and free text."
         },
         {

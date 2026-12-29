@@ -308,7 +308,7 @@ function Fill({ session, context, request, back, restart, portal, role }) {
   )
 }
 
-export function SignIn({ onDone, portal = true }) {
+export function SignIn({ onDone, portal = true, collection = false }) {
   const [error, fail] = useState(''),
     [limited, toggle] = useState(portal)
   async function login(e) {
@@ -332,6 +332,7 @@ export function SignIn({ onDone, portal = true }) {
   return (
     <form className="fa-stack fa-box fa-confirm" onSubmit={login}>
       <h2>{limited ? 'Forms portal' : 'Sign in to respond'}</h2>
+      {collection && <p>This link requires an account. If you expected to respond without signing in, ask the sender for an “Anyone with the link” QR code.</p>}
       {!portal && (
         <button type="button" onClick={() => toggle(!limited)}>
           {limited ? 'Use Field Planner account' : 'Use forms-only account'}
@@ -393,6 +394,7 @@ export default function Participate({ context, back, portal = false, role }) {
     return (
       <SignIn
         portal={false}
+        collection={!!context.token}
         onDone={(mode) => {
           set(mode)
           start(false, mode)

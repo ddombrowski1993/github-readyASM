@@ -7,6 +7,7 @@ const audiences = {
   selected: 'People with response permission',
   anyone: 'Anyone with the link',
 }
+const accessLabel = audience => audience === 'anyone' ? 'No sign-in required' : 'Sign-in required'
 const contact = { name: 'Name', email: 'Email address', employee: 'Employee identifier' }
 function status(link) {
   if (!link.active) return 'Revoked'
@@ -89,7 +90,7 @@ export default function Links({ form, request, refresh, external }) {
       return
     const result = await request('link', { ...settings, expires })
     setQr(null)
-    keep(result)
+    keep({ ...result, audience: result.audience || settings.audience })
     request('qr', {token: result.token, preview: true})
       .then(image => setQr({id: result.id, image}))
       .catch(() => setQr({id: result.id}))
@@ -97,7 +98,7 @@ export default function Links({ form, request, refresh, external }) {
     write(
       [
         'Please complete “' + subject + '”.',
-        guest ? '' : 'Sign in to Field Planner to respond.',
+        (result.audience || settings.audience) === 'anyone' ? 'No sign-in required.' : 'Sign in to Field Planner to respond.',
         expires ? 'Please submit before ' + new Date(expires).toLocaleString() + '.' : '',
         result.url,
       ]
@@ -114,7 +115,10 @@ export default function Links({ form, request, refresh, external }) {
       </h3>
       {created ? (
         <div className="fd-preview fd-stack">
-          <strong role="status">Link created · {audiences[settings.audience]}</strong>
+          <div className="fd-qr-access" role="status">
+            <strong>{accessLabel(created.audience)}</strong>
+            <small>{audiences[created.audience]} · Ref {created.id.slice(-6)}</small>
+          </div>
           {qr?.id !== created.id ? <small>Preparing QR code…</small> : qr.image ?
             <img className="fd-qr" alt="Scan to open the response form" src={qr.image}/> :
             <small>Preview unavailable. Try Download QR code.</small>}
@@ -122,7 +126,7 @@ export default function Links({ form, request, refresh, external }) {
             Shareable link
             <input ref={url} readOnly value={created.url} onFocus={(e) => e.target.select()} />
           </label>
-          <small>This link is active. Save it or the QR code before choosing Done. You can revoke it later.</small>
+          <small>Save this link or QR code before choosing Done. You can revoke it later.</small>
           <div className="fa-row">
             <button className="primary" onClick={() => copy(created.url)}>
               <Copy size={16} />
@@ -139,6 +143,9 @@ export default function Links({ form, request, refresh, external }) {
               </button>
             )}
           </div>
+          {external && created.audience !== 'anyone' && (
+            <small>Need a public QR code? Save this one first, then choose Done and select Anyone with the link. Each code keeps its own access setting.</small>
+          )}
           <label>
             Invitation draft
             <textarea rows={5} value={invitation} onChange={(e) => write(e.target.value)} />
@@ -167,10 +174,9 @@ export default function Links({ form, request, refresh, external }) {
         </div>
       ) : form.status === 'published' ? (
         <>
-          <small>Choose an audience, then create a link to display a scannable QR code.</small>
           <label>
             Who can open this link?
-            <select value={settings.audience} onChange={(e) => patch({ audience: e.target.value })}>
+            <select disabled={busy} value={settings.audience} onChange={(e) => patch({ audience: e.target.value })}>
               {Object.entries(audiences)
                 .filter(([k]) => external || k !== 'anyone')
                 .map(([k, v]) => (
@@ -180,6 +186,14 @@ export default function Links({ form, request, refresh, external }) {
                 ))}
             </select>
           </label>
+          <div className="fa-row">
+            <strong>{accessLabel(settings.audience)}</strong>
+            {external && !guest && (
+              <button type="button" disabled={busy} onClick={() => patch({audience:'anyone'})}>
+                Switch to anyone with the link
+              </button>
+            )}
+          </div>
           {settings.audience === 'selected' && (
             <small>
               Use Permissions to grant “Respond on demand” to specific people or groups. For mandatory work,
@@ -194,7 +208,7 @@ export default function Links({ form, request, refresh, external }) {
             </small>
           ) : (
             <small>
-              Responses include the account identity.
+              This QR code will ask respondents to sign in to Field Planner.
               {!external && ' Account-free collection is disabled by an administrator.'}
             </small>
           )}
@@ -278,7 +292,7 @@ export default function Links({ form, request, refresh, external }) {
                     {link.recipient || audiences[link.audience]} · {status(link)}
                   </b>
                   <small>
-                    {link.recipient && audiences[link.audience] + ' · '}Version {link.version} ·{' '}
+                    {accessLabel(link.audience)} · {link.recipient && audiences[link.audience] + ' · '}Version {link.version} ·{' '}
                     {link.completed != null ? link.completed + ' submitted · ' : ''}Ref {link.id.slice(-6)}
                     {link.expires && ' · Expires ' + new Date(link.expires).toLocaleString()}
                   </small>

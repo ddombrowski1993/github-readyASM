@@ -674,11 +674,14 @@ function App() {
   </div></DailyProvider></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
 }
 
-const collection = location.hash.match(/^#collect=([A-Za-z0-9_-]{43})$/)
+// Some mobile readers encode the separator or append tracking parameters.
+const collection = location.hash.match(/^#collect(?:=|%3[dD])([A-Za-z0-9_-]{43})(?:[?&].*)?$/)
+const incompleteScan = !collection && (location.hash.startsWith('#collect') ||
+  new URLSearchParams(location.search).get('respond') === '1')
 const assignedForm = location.hash.match(/^#assignment=([0-9a-f]{32})\.([0-9a-f]{32})$/)
 const portal = location.hash === '#portal'
-const directForm = collection || portal || assignedForm
-const formAddress = /^#(?:portal$|collect=|assignment=)/
+const directForm = collection || portal || assignedForm || incompleteScan
+const formAddress = /^#(?:portal$|collect|assignment=)/
 window.addEventListener('hashchange', event => {
   if (formAddress.test(new URL(event.oldURL).hash) || formAddress.test(location.hash)) window.location.reload()
 })
@@ -686,5 +689,9 @@ if (directForm) {
   document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
   document.title = 'Forms · Field Planner'
 }
-createRoot(document.getElementById('root')).render(directForm ?
+createRoot(document.getElementById('root')).render(incompleteScan ?
+  <main className="content"><section className="panel" role="alert">
+    <h1>Incomplete form link</h1>
+    <p>Open the full link from the sender in your browser. If you scanned a QR code, try your phone’s camera or ask the sender to use Copy link.</p>
+  </section></main> : directForm ?
   <Suspense fallback={<p>Opening form…</p>}><Forms token={collection?.[1]} direct={assignedForm && {form:assignedForm[1],assignment:assignedForm[2]}} portal={portal}/></Suspense> : <App />)

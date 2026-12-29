@@ -17,7 +17,17 @@ from src.react_api import ApiError
 from src.react_turnover import _string
 
 
-def qr(url):
+def response_url(origin, token, audience):
+    # The non-secret marker lets the browser recognize an incomplete scan.
+    # Only the fragment contains the credential. The database decides access.
+    marker = "?respond=1" if audience == "anyone" else ""
+    return f"{origin}/{marker}#collect={token}"
+
+
+def qr(origin, token, link):
+    url = response_url(origin, token, link["audience"])
+    access = "no-sign-in" if link["audience"] == "anyone" else "sign-in-required"
+    filename = f"Form-{access}-{link['id'][-6:]}.png"
     from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
 
     code = QRCode(None, QRErrorCorrectLevel.M)
@@ -34,7 +44,7 @@ def qr(url):
     return Response(
         b.getvalue(),
         media_type="image/png",
-        headers={"Content-Disposition": 'attachment; filename="Form.png"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -71,7 +81,7 @@ def issue_link(db, f, d, external, origin):
             s=json.dumps(settings),
         ),
     )
-    return dict(token=token, id=key, url=origin + "/#collect=" + token)
+    return dict(token=token, id=key, audience=audience, url=response_url(origin, token, audience))
 
 
 def link_for(db, token, lock=True):

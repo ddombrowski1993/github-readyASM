@@ -727,8 +727,9 @@ def dispatch(req, db, d, action, file):
             return {"ok": True}
         require(f["status"] == "published", "Publish or reopen the form first.", 409)
         if action == "qr":
-            require(collection.link_for(db, d["token"])["form_id"] == fid)
-            return collection.qr(req.app.state.origin + "/#collect=" + d["token"])
+            issued = collection.link_for(db, d["token"])
+            require(issued["form_id"] == fid)
+            return collection.qr(req.app.state.origin, d["token"], issued)
         if d.get("audience") == "anyone":
             external = db.scalar(text("select external from public.fa_settings for share"))
         return collection.issue_link(db, f, d, external, req.app.state.origin)
